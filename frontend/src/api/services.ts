@@ -51,6 +51,8 @@ export const marketplaceApi = {
     http
       .post<Quote>(`${API.marketplace}/v1/quotes`, { listing_id, start_at, end_at })
       .then((r) => r.data),
+  getQuote: (id: string) =>
+    http.get<Quote>(`${API.marketplace}/v1/quotes/${id}`).then((r) => r.data),
   confirmBooking: (quote_id: string, idempotency_key: string) =>
     http
       .post<Booking>(`${API.marketplace}/v1/bookings`, { quote_id, idempotency_key })

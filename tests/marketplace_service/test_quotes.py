@@ -119,3 +119,26 @@ async def test_quote_requires_aware_datetimes(
         },
     )
     assert resp.status_code == 422
+
+
+async def test_get_quote_returns_own_quote(
+    authed_client: httpx.AsyncClient, listing: Listing
+) -> None:
+    created = (await quote(authed_client, listing.id, at(10), at(12))).json()
+    resp = await authed_client.get(f"/v1/quotes/{created['id']}")
+    assert resp.status_code == 200
+    assert resp.json() == created  # includes total and expires_at
+
+
+async def test_get_quote_of_other_driver_forbidden(
+    authed_client: httpx.AsyncClient, authed_client_b: httpx.AsyncClient, listing: Listing
+) -> None:
+    created = (await quote(authed_client, listing.id, at(10), at(12))).json()
+    resp = await authed_client_b.get(f"/v1/quotes/{created['id']}")
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "FORBIDDEN"
+
+
+async def test_get_missing_quote_404(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.get("/v1/quotes/00000000-0000-0000-0000-000000000000")
+    assert resp.status_code == 404

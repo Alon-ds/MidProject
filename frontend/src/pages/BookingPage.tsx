@@ -26,7 +26,7 @@ export function BookingPage() {
   const end = params.get("end");
   const quoteParam = params.get("quote");
 
-  const [phase, setPhase] = useState<Phase>(quoteParam ? "quoted" : "quoting");
+  const [phase, setPhase] = useState<Phase>("quoting");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteId, setQuoteId] = useState<string | null>(quoteParam);
   const [booking, setBooking] = useState<Booking | null>(null);
@@ -59,12 +59,26 @@ export function BookingPage() {
     }
   }, [listingId, start, end]);
 
+  // Existing quote (AI confirm flow): load it so the user sees total, times and expiry first.
+  const loadQuote = useCallback(async (id: string) => {
+    try {
+      const q = await marketplaceApi.getQuote(id);
+      setQuote(q);
+      setNow(Date.now());
+      setPhase("quoted");
+    } catch (e) {
+      setError(`${he.booking.quoteFailed} ${errorMessage(e)}`);
+      setPhase("failed");
+    }
+  }, []);
+
   const quoteRequested = useRef(false);
   useEffect(() => {
-    if (quoteParam || quoteRequested.current) return;
+    if (quoteRequested.current) return;
     quoteRequested.current = true;
-    void requestQuote();
-  }, [quoteParam, requestQuote]);
+    if (quoteParam) void loadQuote(quoteParam);
+    else void requestQuote();
+  }, [quoteParam, requestQuote, loadQuote]);
 
   // Countdown to quote expiry.
   useEffect(() => {

@@ -7,9 +7,11 @@ import type { Booking } from "../types";
 import { BookingPage } from "./BookingPage";
 
 const confirmBooking = vi.fn();
+const getQuote = vi.fn();
 vi.mock("../api/services", () => ({
   marketplaceApi: {
     createQuote: vi.fn(),
+    getQuote: (...args: unknown[]) => getQuote(...args),
     confirmBooking: (...args: unknown[]) => confirmBooking(...args),
     cancelBooking: vi.fn(),
   },
@@ -30,6 +32,15 @@ const booking: Booking = {
 describe("BookingPage", () => {
   beforeEach(() => {
     confirmBooking.mockReset();
+    getQuote.mockReset();
+    getQuote.mockResolvedValue({
+      id: "q-1",
+      listing_id: "l1",
+      start_at: "2026-12-01T08:00:00Z",
+      end_at: "2026-12-01T10:00:00Z",
+      total: "20.00",
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
     let n = 0;
     vi.spyOn(crypto, "randomUUID").mockImplementation(() => `key-${++n}` as `${string}-${string}-${string}-${string}-${string}`);
   });
@@ -43,7 +54,7 @@ describe("BookingPage", () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole("button", { name: he.booking.confirm }));
+    await user.click(await screen.findByRole("button", { name: he.booking.confirm }));
     await user.click(await screen.findByRole("button", { name: he.booking.retryConfirm }));
     await waitFor(() => expect(screen.getByText(he.booking.confirmed)).toBeInTheDocument(), { timeout: 4000 });
 
@@ -62,7 +73,29 @@ describe("BookingPage", () => {
         <BookingPage />
       </MemoryRouter>,
     );
-    await user.click(screen.getByRole("button", { name: he.booking.confirm }));
+    await user.click(await screen.findByRole("button", { name: he.booking.confirm }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.booking.conflict);
+  });
+
+  it("loads the quote from /book?quote=<id> and shows total and expiry countdown", async () => {
+    render(
+      <MemoryRouter initialEntries={["/book?quote=q-1"]}>
+        <BookingPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId("countdown")).toBeInTheDocument();
+    expect(getQuote).toHaveBeenCalledWith("q-1");
+    expect(screen.getByText(/20\.00/)).toBeInTheDocument();
+  });
+
+  it("shows an error when the quote cannot be loaded", async () => {
+    getQuote.mockReset();
+    getQuote.mockRejectedValueOnce(new Error("nope"));
+    render(
+      <MemoryRouter initialEntries={["/book?quote=q-x"]}>
+        <BookingPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(he.booking.quoteFailed);
   });
 });
