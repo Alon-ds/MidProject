@@ -1,0 +1,544 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { API, errorMessage } from "../api/client";
+import { appealsApi } from "../api/services";
+import { he } from "../i18n/he";
+import type { Appeal, AppealsMeta, AppealSummary } from "../types";
+
+const t = he.appeals;
+const FIELD_ORDER = [
+  "ticket_number",
+  "authority",
+  "violation_date",
+  "violation_reason",
+  "vehicle_plate",
+  "location",
+  "amount",
+] as const;
+const REQUIRED = new Set(["ticket_number", "authority", "violation_date", "violation_reason"]);
+
+function newKey(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `k-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function formatDate(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function download(name: string, data: unknown): void {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function AppealsPage() {
+  const [meta, setMeta] = useState<AppealsMeta | null>(null);
+  const [list, setList] = useState<AppealSummary[]>([]);
+  const [appeal, setAppeal] = useState<Appeal | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+
+  const loadList = useCallback(async () => {
+    try {
+      setList(await appealsApi.list());
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    appealsApi.meta().then(setMeta, (e: unknown) => setError(errorMessage(e)));
+    void loadList();
+  }, [loadList]);
+
+  async function run(fn: () => Promise<Appeal | void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await fn();
+      if (next) setAppeal(next);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onUpload(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!file) return;
+    await run(async () => {
+      const created = await appealsApi.upload(file);
+      void loadList();
+      return created;
+    });
+  }
+
+  return (
+    <section className="stack narrow wide">
+      <h1>{t.title}</h1>
+      <p className="warning" role="note">
+        {meta?.disclaimer ?? appeal?.disclaimer}
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {!appeal && (
+        <>
+          <p className="muted">{t.intro}</p>
+          <form className="card stack" onSubmit={onUpload}>
+            <label>
+              <span className="label">{t.upload}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <span className="muted small">{t.uploadHint}</span>
+            <button type="submit" disabled={busy || !file}>
+              {busy ? t.uploading : t.upload}
+            </button>
+          </form>
+          {list.length > 0 && (
+            <div className="card">
+              <h2>{t.mine}</h2>
+              <ul className="plain">
+                {list.map((a) => (
+                  <li key={a.id} className="routine-row" data-testid="appeal-row">
+                    <span>
+                      {a.ticket_number ?? "—"} · {t.statusValues[a.status]}
+                      {a.submission_reference && ` · ${a.submission_reference}`}
+                    </span>
+                    <button type="button" className="link" onClick={() => run(() => appealsApi.get(a.id))}>
+                      {t.open}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      {appeal && meta && (
+        <AppealFlow
+          appeal={appeal}
+          meta={meta}
+          busy={busy}
+          run={run}
+          onClose={() => {
+            setAppeal(null);
+            void loadList();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+interface FlowProps {
+  appeal: Appeal;
+  meta: AppealsMeta;
+  busy: boolean;
+  run: (fn: () => Promise<Appeal | void>) => Promise<void>;
+  onClose: () => void;
+}
+
+function AppealFlow({ appeal, meta, busy, run, onClose }: FlowProps) {
+  const locked = appeal.status === "submitted_by_user" || appeal.status === "cancelled";
+  const fieldsConfirmed = !["uploaded", "extracted"].includes(appeal.status);
+  return (
+    <>
+      <div className="row">
+        <span className="badge private">{t.statusValues[appeal.status]}</span>
+        <button type="button" className="link" onClick={onClose}>
+          {t.newAppeal}
+        </button>
+      </div>
+      {!appeal.extraction_ok && appeal.status === "uploaded" && <p className="note">{t.extractionFailed}</p>}
+      <FieldsStep appeal={appeal} meta={meta} busy={busy || locked} run={run} />
+      {fieldsConfirmed && <QuestionsStep appeal={appeal} meta={meta} busy={busy || locked} run={run} />}
+      {appeal.draft && <DraftStep appeal={appeal} busy={busy || locked} run={run} />}
+      {appeal.draft?.approved && <SendStep appeal={appeal} busy={busy} run={run} />}
+      {!locked && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => window.confirm(t.cancelConfirm) && run(() => appealsApi.cancel(appeal.id))}
+        >
+          {t.cancel}
+        </button>
+      )}
+    </>
+  );
+}
+
+function FieldsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) {
+  const initial = Object.fromEntries(
+    FIELD_ORDER.map((k) => [k, appeal.fields[k]?.value ?? ""]),
+  ) as Record<string, string>;
+  const [values, setValues] = useState(initial);
+  useEffect(() => setValues(initial), [appeal.id, appeal.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function viewFile() {
+    await run(async () => {
+      const blob = await appealsApi.document(appeal.id);
+      window.open(URL.createObjectURL(blob), "_blank", "noopener");
+    });
+  }
+
+  return (
+    <form
+      className="card stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(() =>
+          appealsApi.updateFields(appeal.id, {
+            ticket_number: values.ticket_number.replace(/\D/g, ""),
+            authority: values.authority,
+            violation_date: values.violation_date,
+            violation_reason: values.violation_reason,
+            vehicle_plate: values.vehicle_plate || null,
+            location: values.location || null,
+            amount: values.amount || null,
+          }),
+        );
+      }}
+    >
+      <h2>{t.stepFields}</h2>
+      {FIELD_ORDER.map((k) => {
+        const f = appeal.fields[k];
+        return (
+          <label key={k} data-testid={`field-${k}`}>
+            <span className="label">
+              {t.fieldLabels[k]}{" "}
+              {f?.uncertain && <span className="badge status-LIMITED">{t.uncertain}</span>}
+              {f?.source === "user" && <span className="muted small">{t.byUser}</span>}
+              {f && f.source === "extracted" && f.value !== null && (
+                <span className="muted small">
+                  {" "}
+                  {t.confidence} {Math.round(f.confidence * 100)}%
+                </span>
+              )}
+            </span>
+            {k === "authority" ? (
+              <select
+                value={values[k]}
+                required
+                onChange={(e) => setValues({ ...values, [k]: e.target.value })}
+              >
+                <option value="">—</option>
+                {meta.authorities.map((a) => (
+                  <option key={a.key} value={a.key}>
+                    {a.label}
+                  </option>
+                ))}
+                {values[k] && !meta.authorities.some((a) => a.key === values[k]) && (
+                  <option value={values[k]}>{values[k]}</option>
+                )}
+              </select>
+            ) : (
+              <input
+                type={k === "violation_date" ? "date" : "text"}
+                value={values[k]}
+                required={REQUIRED.has(k)}
+                dir={k === "ticket_number" || k === "vehicle_plate" ? "ltr" : undefined}
+                onChange={(e) => setValues({ ...values, [k]: e.target.value })}
+              />
+            )}
+          </label>
+        );
+      })}
+      <div className="booking-actions">
+        <button type="submit" disabled={busy}>
+          {t.confirmFields}
+        </button>
+        {appeal.document && !appeal.document.deleted && (
+          <>
+            <button type="button" className="link" onClick={viewFile}>
+              {t.viewFile}
+            </button>
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                window.confirm(t.deleteFileConfirm) &&
+                run(async () => {
+                  await appealsApi.deleteDocument(appeal.id);
+                  return appealsApi.get(appeal.id);
+                })
+              }
+            >
+              {t.deleteFile}
+            </button>
+          </>
+        )}
+        {appeal.document?.deleted && <span className="muted small">{t.fileDeleted}</span>}
+      </div>
+    </form>
+  );
+}
+
+function QuestionsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) {
+  const [ground, setGround] = useState(appeal.ground ?? "");
+  const [facts, setFacts] = useState(appeal.facts ?? "");
+  const [evidence, setEvidence] = useState(appeal.evidence ?? "");
+  const rv = appeal.review;
+  return (
+    <div className="card stack">
+      <h2>{t.stepQuestions}</h2>
+      {rv.deadline && (
+        <p className={rv.deadline.status === "ok" ? "note" : "warning"} data-testid="deadline">
+          {t.deadline}: {formatDate(rv.deadline.deadline)} ·{" "}
+          {rv.deadline.status === "passed" ? t.deadlinePassed : `${rv.deadline.days_left} ${t.daysLeft}`}
+        </p>
+      )}
+      {rv.warnings.map((w) => (
+        <p key={w} className="warning">
+          {w}
+        </p>
+      ))}
+      {rv.route && (
+        <div>
+          <p className="label">{t.route}</p>
+          <p>{rv.route.text}</p>
+        </div>
+      )}
+      {rv.questions.length > 0 && (
+        <div>
+          <p className="label">{t.questions}</p>
+          <ul data-testid="questions">
+            {rv.questions.map((q) => (
+              <li key={q.key}>{q.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(() => appealsApi.updateAnswers(appeal.id, { ground, facts, evidence }));
+        }}
+      >
+        <fieldset>
+          <legend className="label">{t.ground}</legend>
+          {meta.grounds.map((g) => (
+            <label key={g.key} className="row">
+              <input
+                type="radio"
+                name="ground"
+                value={g.key}
+                checked={ground === g.key}
+                onChange={() => setGround(g.key)}
+              />
+              {g.label}
+            </label>
+          ))}
+        </fieldset>
+        <label>
+          <span className="label">{t.facts}</span>
+          <textarea rows={3} value={facts} onChange={(e) => setFacts(e.target.value)} />
+        </label>
+        <label>
+          <span className="label">{t.evidence}</span>
+          <input value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+        </label>
+        <div className="booking-actions">
+          <button type="submit" disabled={busy || !ground}>
+            {t.saveAnswers}
+          </button>
+          <button
+            type="button"
+            disabled={busy || !rv.can_draft}
+            onClick={() => run(() => appealsApi.createDraft(appeal.id))}
+          >
+            {t.makeDraft}
+          </button>
+        </div>
+      </form>
+      <details>
+        <summary>{t.rules}</summary>
+        {rv.rules.map((r) => (
+          <p key={r.id} className="small">
+            <strong>{r.title}</strong> ({r.source}): {r.text}
+          </p>
+        ))}
+      </details>
+    </div>
+  );
+}
+
+function DraftStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
+  const draft = appeal.draft!;
+  const [body, setBody] = useState(draft.body);
+  useEffect(() => setBody(draft.body), [draft.id, draft.body]);
+  const dirty = body !== draft.body;
+  return (
+    <div className="card stack">
+      <h2>{t.stepDraft}</h2>
+      <p className="muted small">{t.draftHint}</p>
+      <textarea
+        aria-label={t.stepDraft}
+        rows={16}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+      />
+      {draft.unfilled_placeholders.length > 0 && (
+        <p className="warning" data-testid="placeholders">
+          {t.placeholders} {draft.unfilled_placeholders.join(", ")}
+        </p>
+      )}
+      <div className="booking-actions">
+        <button type="button" disabled={busy || !dirty} onClick={() => run(() => appealsApi.editDraft(appeal.id, body))}>
+          {t.saveDraft}
+        </button>
+        <button
+          type="button"
+          disabled={busy || dirty || draft.approved || draft.unfilled_placeholders.length > 0}
+          onClick={() => run(() => appealsApi.approve(appeal.id, draft.id, draft.text_hash))}
+        >
+          {t.approve}
+        </button>
+        {draft.approved && <span className="success">{t.approved}</span>}
+      </div>
+      <details>
+        <summary>{t.citations}</summary>
+        <ul className="plain">
+          {draft.citations.map((c) => (
+            <li key={c.id}>
+              <strong>{c.title}</strong>: {c.quote} <span className="muted">({c.source})</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+function SendStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
+  const draft = appeal.draft!;
+  const [target, setTarget] = useState<"demo" | "authority">(
+    (appeal.autofill_target as "demo" | "authority" | null) ?? "demo",
+  );
+  const [fullName, setFullName] = useState("");
+  const [idNumber, setIdNumber] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [prepared, setPrepared] = useState(appeal.status === "pending_user_submit");
+  const [ref, setRef] = useState("");
+  const [reportConsent, setReportConsent] = useState(false);
+  const [key] = useState(newKey);
+  const fileName = `appeal-${appeal.id}.json`;
+
+  if (appeal.status === "submitted_by_user") {
+    return (
+      <div className="card">
+        <p className="success" data-testid="submitted">
+          {t.submitted} <strong dir="ltr">{appeal.submission_reference}</strong>{" "}
+          {appeal.autofill_target === "demo" && t.demoNote}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card stack">
+      <h2>{t.stepSend}</h2>
+      <p className="note">{t.sendIntro}</p>
+      <fieldset>
+        <legend className="label">{t.target}</legend>
+        {appeal.autofill_sites.map((s) => (
+          <label key={s} className="row">
+            <input type="radio" name="target" checked={target === s} onChange={() => setTarget(s)} />
+            {s === "demo" ? t.targetDemo : t.targetAuthority}
+          </label>
+        ))}
+      </fieldset>
+      <label>
+        <span className="label">{t.fullName}</span>
+        <input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" />
+      </label>
+      <label>
+        <span className="label">{t.idNumber}</span>
+        <input
+          value={idNumber}
+          inputMode="numeric"
+          dir="ltr"
+          onChange={(e) => setIdNumber(e.target.value.replace(/\D/g, "").slice(0, 9))}
+        />
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+        {t.consent}
+      </label>
+      <button
+        type="button"
+        disabled={busy || !consent}
+        onClick={() =>
+          run(async () => {
+            const pkg = await appealsApi.autofill(appeal.id, {
+              text_hash: draft.text_hash,
+              target,
+              confirm: true,
+              full_name: fullName || undefined,
+              id_number: idNumber.length >= 5 ? idNumber : undefined,
+            });
+            download(fileName, pkg);
+            setPrepared(true);
+            return appealsApi.get(appeal.id);
+          })
+        }
+      >
+        {t.download}
+      </button>
+      {prepared && (
+        <div className="stack">
+          <p className="small">
+            {t.runHint} <code dir="ltr">python scripts/appeal_autofill.py {fileName}</code>
+          </p>
+          <p className="muted small" dir="rtl">
+            {t.runSetup}
+          </p>
+          <a href={`${API.appeals}/v1/appeals/demo-form`} target="_blank" rel="noreferrer">
+            {t.openDemo}
+          </a>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(() => appealsApi.markSubmitted(appeal.id, ref.trim(), key));
+            }}
+          >
+            <h3>{t.reportTitle}</h3>
+            <label>
+              <span className="label">{t.confirmationNumber}</span>
+              <input value={ref} dir="ltr" onChange={(e) => setRef(e.target.value)} />
+            </label>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={reportConsent}
+                onChange={(e) => setReportConsent(e.target.checked)}
+              />
+              {t.reportConsent}
+            </label>
+            <button type="submit" disabled={busy || !reportConsent || ref.trim().length < 3}>
+              {t.report}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
