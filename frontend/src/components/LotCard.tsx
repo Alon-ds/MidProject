@@ -44,6 +44,12 @@ export function LotCard({ lot, selected }: { lot: Lot; selected?: boolean }) {
       )}
 
       <dl className="facts">
+        {lot.free_spots != null && lot.capacity != null && !forecast && !noData && (
+          <>
+            <dt>{he.lot.freeSpots}</dt>
+            <dd data-testid="free-spots">{he.lot.freeSpotsValue(lot.free_spots, lot.capacity)}</dd>
+          </>
+        )}
         <dt>{he.lot.tariffDay}</dt>
         <dd>{tariff(lot.tariff_day)}</dd>
         <dt>{he.lot.tariffNight}</dt>

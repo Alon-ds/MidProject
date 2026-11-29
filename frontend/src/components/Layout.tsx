@@ -11,7 +11,12 @@ export function Layout() {
         <nav aria-label="ראשי">
           <NavLink to="/">{he.nav.search}</NavLink>
           <NavLink to="/bookings">{he.nav.bookings}</NavLink>
-          {hasRole("host") && <NavLink to="/host">{he.nav.host}</NavLink>}
+          {hasRole("host") && (
+            <NavLink to="/host" end>
+              {he.nav.host}
+            </NavLink>
+          )}
+          {hasRole("host") && <NavLink to="/host/camera">{he.nav.camera}</NavLink>}
           <NavLink to="/chat">{he.nav.chat}</NavLink>
         </nav>
         {user && (

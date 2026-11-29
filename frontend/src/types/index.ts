@@ -30,6 +30,9 @@ export interface Lot {
   tariff_day: number | null;
   tariff_night: number | null;
   confidence: number;
+  /** Gate-camera lots only: total spots and free spots in the latest count. */
+  capacity?: number | null;
+  free_spots?: number | null;
   distance_m: number | null;
   score: number | null;
 }
@@ -147,4 +150,57 @@ export interface AssistantResponse {
 
 export interface ApiErrorBody {
   error: { code: string; message: string; details: unknown };
+}
+
+/** Gate camera (cv-edge-service + public-lots-service gate counting). */
+export interface GateCount {
+  lot_id: string;
+  capacity: number;
+  occupied: number;
+  free_spots: number;
+  status: LotStatus;
+  applied: boolean;
+}
+
+export interface CvVideo {
+  id: string;
+  filename: string;
+  size_bytes: number;
+  duration_s: number;
+  is_sample: boolean;
+}
+
+/** Normalised frame coordinates (0..1, origin top-left). */
+export interface GateLineDraft {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  invert: boolean;
+}
+
+export type CvRunStatus = "running" | "done" | "stopped" | "failed";
+
+export interface CvRunEvent {
+  type: "entered" | "exited";
+  track_id: number;
+  confidence: number;
+  video_time_s: number;
+  free_spots: number | null;
+  at: string;
+}
+
+export interface CvRun {
+  id: string;
+  lot_id: string;
+  video_id: string;
+  status: CvRunStatus;
+  frames_done: number;
+  frames_total: number;
+  video_time_s: number;
+  entered: number;
+  exited: number;
+  occupancy: GateCount | null;
+  events: CvRunEvent[];
+  error: string | null;
 }

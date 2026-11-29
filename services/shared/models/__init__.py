@@ -7,7 +7,14 @@ from services.shared.models.booking import (
     Quote,
 )
 from services.shared.models.listing import AvailabilityWindow, Listing, ListingState, PackageType
-from services.shared.models.public_lot import LotStat, LotStatus, OccupancySnapshot, PublicLot
+from services.shared.models.public_lot import (
+    GateEvent,
+    GateEventType,
+    LotStat,
+    LotStatus,
+    OccupancySnapshot,
+    PublicLot,
+)
 from services.shared.models.rag import RagChunk
 from services.shared.models.user import Routine, Trip, User
 
@@ -15,6 +22,8 @@ __all__ = [
     "AvailabilityWindow",
     "Booking",
     "BookingStatus",
+    "GateEvent",
+    "GateEventType",
     "Listing",
     "ListingState",
     "LotStat",

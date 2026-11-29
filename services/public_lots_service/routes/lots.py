@@ -43,14 +43,13 @@ def _lot_out(lot: PublicLot, reading: OccupancyReading) -> LotOut:
         tariff_day=lot.tariff_day,
         tariff_night=lot.tariff_night,
         confidence=reading.confidence,
+        capacity=lot.capacity if lot.cv_enabled else None,
+        free_spots=reading.free_spots if lot.cv_enabled else None,
     )
 
 
-@router.post("/ingest")
-async def ingest(
-    x_internal_key: str | None = Header(default=None),
-    session: AsyncSession = Depends(get_session),
-) -> dict[str, int]:
+def require_internal_key(x_internal_key: str | None = Header(default=None)) -> None:
+    """Service-to-service calls (GIS Lambda, cv-edge-service) carry the shared internal key."""
     expected = settings.INTERNAL_API_KEY
     if (
         not expected
@@ -58,6 +57,10 @@ async def ingest(
         or not hmac.compare_digest(x_internal_key.encode(), expected.encode())
     ):
         raise AppError(UNAUTHENTICATED, "Invalid internal key", 401)
+
+
+@router.post("/ingest", dependencies=[Depends(require_internal_key)])
+async def ingest(session: AsyncSession = Depends(get_session)) -> dict[str, int]:
     raws = await fetch_layer_970()
     if not raws:
         # Fail loudly (the Lambda then fails and retries) instead of reporting a silent success.

@@ -1,0 +1,156 @@
+"""Running car count per lot from gate-camera events (cv-edge-service)."""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.shared.errors import NOT_FOUND, AppError
+from services.shared.models import (
+    GateEvent,
+    GateEventType,
+    LotStatus,
+    OccupancySnapshot,
+    PublicLot,
+)
+
+CV_SOURCE = "cv"
+CV_NOT_ENABLED = "CV_NOT_ENABLED"
+# Share of occupied spots from which a counted lot shows "few spots left".
+LIMITED_RATIO = 0.9
+
+
+@dataclass(frozen=True)
+class CountState:
+    lot_id: str
+    capacity: int
+    occupied: int
+    status: LotStatus
+    applied: bool = True
+
+    @property
+    def free_spots(self) -> int:
+        return self.capacity - self.occupied
+
+
+def status_for(occupied: int, capacity: int) -> LotStatus:
+    if occupied >= capacity:
+        return LotStatus.FULL
+    if occupied / capacity >= LIMITED_RATIO:
+        return LotStatus.LIMITED
+    return LotStatus.AVAILABLE
+
+
+def _snapshot(state: CountState, at: datetime, confidence: float) -> OccupancySnapshot:
+    return OccupancySnapshot(
+        lot_id=state.lot_id,
+        observed_at=at,
+        fetched_at=datetime.now(UTC),
+        status=state.status,
+        confidence=confidence,
+        source=CV_SOURCE,
+        free_spots=state.free_spots,
+    )
+
+
+async def configure(
+    session: AsyncSession, lot_id: str, *, enabled: bool, capacity: int, occupied: int
+) -> CountState:
+    """Turn counting on/off for a lot and set its capacity and current count. Commits."""
+    if occupied > capacity:
+        raise AppError("VALIDATION", "occupied cannot exceed capacity", 422)
+    lot = await session.get(PublicLot, lot_id, with_for_update=True)
+    if lot is None:
+        raise AppError(NOT_FOUND, "Lot not found", 404)
+    lot.cv_enabled = enabled
+    lot.capacity = capacity
+    lot.occupied_count = occupied
+    state = CountState(lot.id, capacity, occupied, status_for(occupied, capacity))
+    if enabled:
+        lot.status = state.status
+        session.add(_snapshot(state, datetime.now(UTC), 1.0))
+    await session.commit()
+    return state
+
+
+async def apply_event(
+    session: AsyncSession,
+    lot_id: str,
+    *,
+    event_id: uuid.UUID,
+    type: GateEventType,
+    occurred_at: datetime,
+    confidence: float,
+) -> CountState:
+    """Apply one gate crossing atomically; a repeated ``event_id`` changes nothing. Commits.
+
+    The count is clamped to [0, capacity]: a camera that misses a car must not drive the
+    lot to a negative count or more cars than spots.
+    """
+    lot = await session.get(PublicLot, lot_id)
+    if lot is None:
+        raise AppError(NOT_FOUND, "Lot not found", 404)
+    if not lot.cv_enabled or lot.capacity is None:
+        raise AppError(CV_NOT_ENABLED, "Gate counting is not enabled for this lot", 409)
+
+    delta = 1 if type == GateEventType.ENTERED else -1
+    # Lock the row and move the count in one statement, so concurrent events serialise.
+    row = (
+        await session.execute(
+            update(PublicLot)
+            .where(PublicLot.id == lot_id, PublicLot.cv_enabled.is_(True))
+            .values(
+                occupied_count=func.least(
+                    PublicLot.capacity,
+                    func.greatest(0, func.coalesce(PublicLot.occupied_count, 0) + delta),
+                )
+            )
+            .returning(PublicLot.occupied_count, PublicLot.capacity)
+        )
+    ).one_or_none()
+    if row is None or row.capacity is None:
+        await session.rollback()
+        raise AppError(CV_NOT_ENABLED, "Gate counting is not enabled for this lot", 409)
+    occupied, capacity = int(row.occupied_count), int(row.capacity)
+
+    inserted = (
+        await session.execute(
+            insert(GateEvent)
+            .values(
+                id=event_id,
+                lot_id=lot_id,
+                type=type,
+                occurred_at=occurred_at,
+                confidence=confidence,
+                occupied_after=occupied,
+            )
+            .on_conflict_do_nothing(index_elements=["id"])
+            .returning(GateEvent.id)
+        )
+    ).scalar_one_or_none()
+    if inserted is None:
+        # Duplicate delivery: undo the count change and report the current state.
+        await session.rollback()
+        await session.refresh(lot)
+        current = lot.occupied_count or 0
+        return CountState(lot_id, capacity, current, status_for(current, capacity), applied=False)
+
+    state = CountState(lot_id, capacity, occupied, status_for(occupied, capacity))
+    await session.execute(
+        update(PublicLot).where(PublicLot.id == lot_id).values(status=state.status)
+    )
+    session.add(_snapshot(state, occurred_at, confidence))
+    await session.commit()
+    return state
+
+
+async def cv_enabled_ids(session: AsyncSession, ids: list[str]) -> set[str]:
+    if not ids:
+        return set()
+    rows = await session.execute(
+        select(PublicLot.id).where(PublicLot.id.in_(ids), PublicLot.cv_enabled.is_(True))
+    )
+    return set(rows.scalars())
