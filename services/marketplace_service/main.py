@@ -1,7 +1,10 @@
 from fastapi import FastAPI
 
 from services.marketplace_service.routes import bookings, listings
+from services.shared.config import check_production_settings
 from services.shared.errors import register_error_handlers
+
+check_production_settings()
 
 app = FastAPI(title="marketplace-service")
 register_error_handlers(app)

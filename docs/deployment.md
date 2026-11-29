@@ -1,0 +1,114 @@
+# Deployment (single EC2 instance, systemd + nginx)
+
+No Docker in the cloud: four uvicorn services run under systemd behind nginx, which
+also serves the built React app. Docker Compose is for local development only.
+
+```
+Internet -> nginx :80 -> /            static files (/var/www/just4park)
+                         /api/users/       -> 127.0.0.1:8001 (prefix stripped)
+                         /api/lots/        -> 127.0.0.1:8002
+                         /api/marketplace/ -> 127.0.0.1:8003
+                         /api/assistant/   -> 127.0.0.1:8004 (120s read timeout)
+```
+
+## One-time EC2 setup (Ubuntu 24.04, user `ubuntu`)
+
+1. **Security group:** inbound 22 (your IP / GitHub runners), 80, and 443 if you add HTTPS.
+2. **Packages**
+
+   ```bash
+   sudo apt update
+   sudo apt install -y git rsync curl nginx python3.12 python3.12-venv \
+     postgresql-16 postgresql-16-pgvector
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+   sudo apt install -y nodejs
+   ```
+
+3. **Database** (same instance; for RDS just point `DATABASE_URL` at it and enable the
+   `vector` and `btree_gist` extensions there):
+
+   ```bash
+   sudo -u postgres psql <<'SQL'
+   CREATE USER just4park WITH PASSWORD 'CHANGE_ME';
+   CREATE DATABASE just4park OWNER just4park;
+   \c just4park
+   CREATE EXTENSION vector;
+   CREATE EXTENSION btree_gist;
+   SQL
+   ```
+
+4. **Code:**
+
+   ```bash
+   sudo mkdir -p /opt/just4park && sudo chown ubuntu:ubuntu /opt/just4park
+   git clone <repo-url> /opt/just4park
+   ```
+
+5. **Environment file:**
+
+   ```bash
+   sudo mkdir -p /etc/just4park
+   sudo cp /opt/just4park/deploy/env.example /etc/just4park/env
+   sudo chown root:ubuntu /etc/just4park/env && sudo chmod 640 /etc/just4park/env
+   sudo nano /etc/just4park/env   # fill in every CHANGE_ME and <domain>
+   ```
+
+   With `ENV=prod` the services refuse to start if `JWT_SECRET` is empty/the dev default
+   or `INTERNAL_API_KEY` is empty, and the dev-login endpoint is disabled.
+   In the Google Cloud console, add `https://<domain>/auth/callback` as an authorized
+   redirect URI.
+
+6. **First deploy** (builds the venv, migrates, builds the frontend, installs the units
+   and nginx site, restarts everything, health-checks):
+
+   ```bash
+   bash /opt/just4park/scripts/deploy.sh
+   ```
+
+7. **Seed data and RAG index** (once, after the first deploy):
+
+   ```bash
+   cd /opt/just4park && set -a && source /etc/just4park/env && set +a
+   .venv/bin/python -m scripts.seed_lots
+   .venv/bin/python -m services.ai_service.rag.indexer docs/rag
+   ```
+
+The units run as `ubuntu` (the owner of the checkout), and deploy.sh uses `sudo`, so the
+deploy user needs passwordless sudo (the EC2 default).
+
+## Automated deploys (GitHub Actions)
+
+`.github/workflows/cd.yml` runs after the **CI** workflow succeeds on a push to `main`
+(and can be started manually via *Run workflow*). It SSHes in, runs
+`git fetch && git reset --hard origin/main`, then `scripts/deploy.sh`. Until the secrets
+exist it skips with a notice instead of failing.
+
+Add under *Settings > Secrets and variables > Actions*:
+
+| Secret        | Value                                                        |
+| ------------- | ------------------------------------------------------------ |
+| `EC2_HOST`    | public DNS name or IP of the instance                        |
+| `EC2_USER`    | `ubuntu`                                                     |
+| `EC2_SSH_KEY` | private key (full PEM) whose public half is in `~/.ssh/authorized_keys` on the instance |
+
+## Optional HTTPS
+
+Point a DNS record at the instance, open 443, then:
+
+```bash
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d <domain>
+```
+
+Certbot edits the nginx site in place, but `deploy.sh` reinstalls `nginx/just4park.conf`
+on every run and would drop that. After enabling HTTPS, copy the certbot-edited site back into
+`nginx/just4park.conf` in the repo (or stop deploy.sh from overwriting it).
+
+## Operations
+
+```bash
+journalctl -u just4park-ai -f            # also: -user, -lots, -marketplace
+systemctl status just4park-user
+sudo nginx -t && sudo systemctl reload nginx
+curl -s http://127.0.0.1:8001/health
+```

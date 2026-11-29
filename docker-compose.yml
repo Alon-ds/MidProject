@@ -18,7 +18,7 @@ services:
 
   user-service:
     build: .
-    command: uvicorn services.user.main:app --host 0.0.0.0 --port 8001
+    command: uvicorn services.user_service.main:app --host 0.0.0.0 --port 8001
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -30,7 +30,7 @@ services:
 
   public-lots-service:
     build: .
-    command: uvicorn services.lots.main:app --host 0.0.0.0 --port 8002
+    command: uvicorn services.public_lots_service.main:app --host 0.0.0.0 --port 8002
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -42,7 +42,7 @@ services:
 
   marketplace-service:
     build: .
-    command: uvicorn services.marketplace.main:app --host 0.0.0.0 --port 8003
+    command: uvicorn services.marketplace_service.main:app --host 0.0.0.0 --port 8003
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -54,7 +54,7 @@ services:
 
   ai-service:
     build: .
-    command: uvicorn services.ai.main:app --host 0.0.0.0 --port 8004
+    command: uvicorn services.ai_service.main:app --host 0.0.0.0 --port 8004
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park

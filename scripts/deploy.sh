@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Deploys Just4Park on the EC2 host. Idempotent; run as the deploy user (ubuntu)
+# with passwordless sudo. See docs/deployment.md.
+#
+# Python deps are installed editable (`pip install -e .`): the services run from
+# the /opt/just4park checkout, so a `git reset` is all it takes to update code.
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-/opt/just4park}"
+ENV_FILE="${ENV_FILE:-/etc/just4park/env}"
+WEB_ROOT="${WEB_ROOT:-/var/www/just4park}"
+SERVICES=(user lots marketplace ai)
+# service:port pairs for the health check
+HEALTH_ENDPOINTS=(user:8001 lots:8002 marketplace:8003 ai:8004)
+
+log() { printf '==> %s\n' "$*"; }
+
+cd "$APP_DIR"
+
+log "Updating code"
+git fetch --prune origin
+git reset --hard origin/main
+
+log "Python environment"
+if [ ! -x .venv/bin/python ]; then
+  python3.12 -m venv .venv
+fi
+.venv/bin/pip install --quiet --upgrade pip
+.venv/bin/pip install --quiet -e .
+
+log "Database migrations"
+set -a
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+set +a
+.venv/bin/alembic upgrade head
+
+log "Building frontend"
+(
+  cd frontend
+  npm ci --no-audit --no-fund
+  npm run build
+)
+sudo mkdir -p "$WEB_ROOT"
+sudo rsync -a --delete frontend/dist/ "$WEB_ROOT"/
+
+log "Installing systemd units"
+for svc in "${SERVICES[@]}"; do
+  sudo install -m 644 "deploy/systemd/just4park-$svc.service" /etc/systemd/system/
+done
+sudo systemctl daemon-reload
+for svc in "${SERVICES[@]}"; do
+  sudo systemctl enable "just4park-$svc" >/dev/null 2>&1
+  sudo systemctl restart "just4park-$svc"
+done
+
+log "Reloading nginx"
+sudo install -m 644 nginx/just4park.conf /etc/nginx/sites-available/just4park
+sudo ln -sf /etc/nginx/sites-available/just4park /etc/nginx/sites-enabled/just4park
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t
+sudo systemctl reload nginx
+
+log "Health checks"
+failed=0
+for entry in "${HEALTH_ENDPOINTS[@]}"; do
+  name="${entry%%:*}"
+  port="${entry##*:}"
+  ok=0
+  for _ in $(seq 1 15); do
+    if curl -fsS "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    sleep 2
+  done
+  if [ "$ok" -eq 1 ]; then
+    log "$name (:$port) healthy"
+  else
+    log "$name (:$port) UNHEALTHY after 30s; see: journalctl -u just4park-$name -n 50"
+    failed=1
+  fi
+done
+if [ "$failed" -ne 0 ]; then
+  exit 1
+fi
+log "Deploy complete"
