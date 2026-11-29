@@ -1,0 +1,143 @@
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.marketplace_service.services import clock
+from services.marketplace_service.services.quotes import NOT_AVAILABLE, overlapping_bookings_stmt
+from services.shared.errors import CONFLICT, EXPIRED, FORBIDDEN, NOT_FOUND, AppError
+from services.shared.models import (
+    Booking,
+    BookingStatus,
+    Listing,
+    ListingState,
+    Payment,
+    PaymentStatus,
+    Quote,
+)
+from services.shared.schemas.booking import BookingOut
+
+PAYMENT_PROVIDER = "mock"
+
+
+async def _booking_out(session: AsyncSession, booking: Booking) -> BookingOut:
+    listing = await session.get(Listing, booking.listing_id)
+    payment = (
+        await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+    ).scalar_one()
+    assert listing is not None
+    return BookingOut(
+        id=booking.id,
+        listing_id=booking.listing_id,
+        start_at=booking.start_at,
+        end_at=booking.end_at,
+        status=booking.status.value,
+        payment_status=payment.status.value,
+        nav_lat=listing.lat,
+        nav_lon=listing.lon,
+        total=payment.amount,
+    )
+
+
+async def _replay(
+    session: AsyncSession, key: str, driver_id: uuid.UUID, quote_id: uuid.UUID
+) -> BookingOut | None:
+    """Idempotent replay of ``key``; a key bound to another driver or quote is a conflict."""
+    existing = (
+        await session.execute(select(Booking).where(Booking.idempotency_key == key))
+    ).scalar_one_or_none()
+    if existing is None:
+        return None
+    if existing.driver_id != driver_id or existing.quote_id != quote_id:
+        raise AppError(CONFLICT, "Idempotency key already used for a different request", 409)
+    return await _booking_out(session, existing)
+
+
+async def create_booking(
+    session: AsyncSession, driver_id: uuid.UUID, quote_id: uuid.UUID, idempotency_key: str
+) -> tuple[BookingOut, bool]:
+    """Returns ``(booking, created)``; ``created`` is False for an idempotent replay."""
+    quote = await session.get(Quote, quote_id)
+    if quote is None:
+        raise AppError(NOT_FOUND, "Quote not found", 404)
+    if quote.driver_id != driver_id:
+        raise AppError(FORBIDDEN, "Not your quote", 403)
+
+    # Serialize all bookings of this listing. Locking only overlapping booking rows would not
+    # stop two concurrent inserts when none exist yet; the listing row is always there.
+    listing = (
+        await session.execute(
+            select(Listing).where(Listing.id == quote.listing_id).with_for_update()
+        )
+    ).scalar_one()
+
+    replay = await _replay(session, idempotency_key, driver_id, quote_id)
+    if replay is not None:
+        await session.rollback()  # release the listing lock
+        return replay, False
+    if quote.expires_at <= clock.utcnow():
+        await session.rollback()
+        raise AppError(EXPIRED, "Quote has expired", 410)
+    if listing.state is not ListingState.ACTIVE:
+        await session.rollback()
+        raise AppError(NOT_AVAILABLE, "Listing is not available", 422)
+    clash = await session.execute(
+        overlapping_bookings_stmt(
+            [quote.listing_id], quote.start_at, quote.end_at
+        ).with_for_update()
+    )
+    if clash.first() is not None:
+        await session.rollback()
+        raise AppError(CONFLICT, "Requested time is already booked", 409)
+
+    booking = Booking(
+        listing_id=quote.listing_id,
+        driver_id=driver_id,
+        start_at=quote.start_at,
+        end_at=quote.end_at,
+        status=BookingStatus.CONFIRMED,
+        idempotency_key=idempotency_key,
+        quote_id=quote_id,
+    )
+    session.add(booking)
+    try:
+        await session.flush()
+        session.add(
+            Payment(
+                booking_id=booking.id,
+                amount=quote.total,
+                status=PaymentStatus.PAID,
+                provider=PAYMENT_PROVIDER,
+            )
+        )
+        await session.commit()
+    except IntegrityError as exc:
+        # Backstop: the exclusion constraint (or the unique key) rejected a racing insert.
+        await session.rollback()
+        raise AppError(CONFLICT, "Requested time is already booked", 409) from exc
+    return await _booking_out(session, booking), True
+
+
+async def cancel_booking(
+    session: AsyncSession, user_id: uuid.UUID, booking_id: uuid.UUID
+) -> BookingOut:
+    booking = (
+        await session.execute(select(Booking).where(Booking.id == booking_id).with_for_update())
+    ).scalar_one_or_none()
+    if booking is None:
+        raise AppError(NOT_FOUND, "Booking not found", 404)
+    if booking.driver_id != user_id:
+        await session.rollback()
+        raise AppError(FORBIDDEN, "Not your booking", 403)
+    if booking.status is not BookingStatus.CONFIRMED:
+        current = booking.status.value
+        await session.rollback()
+        raise AppError(CONFLICT, f"Cannot cancel a {current} booking", 409)
+    booking.status = BookingStatus.CANCELLED
+    payment = (
+        await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+    ).scalar_one()
+    payment.status = PaymentStatus.REFUNDED
+    await session.commit()
+    return await _booking_out(session, booking)

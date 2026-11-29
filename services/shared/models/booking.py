@@ -3,8 +3,8 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, String
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, String, text
+from sqlalchemy.dialects.postgresql import UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from services.shared.database import Base
@@ -28,11 +28,15 @@ class PaymentStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+BOOKING_NO_OVERLAP = "bookings_no_overlap"
+
+
 class Quote(Base):
     __tablename__ = "quotes"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     listing_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("listings.id"), index=True)
+    driver_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     total: Mapped[Decimal] = mapped_column(Numeric(10, 2))
@@ -44,6 +48,16 @@ class Booking(Base):
     """Reserves the half-open interval [start_at, end_at)."""
 
     __tablename__ = "bookings"
+    # DB-level guarantee: no two active bookings of one listing may overlap (needs btree_gist).
+    __table_args__ = (
+        ExcludeConstraint(
+            ("listing_id", "="),
+            (text("tstzrange(start_at, end_at, '[)')"), "&&"),
+            name=BOOKING_NO_OVERLAP,
+            using="gist",
+            where=text("status IN ('confirmed', 'in_use')"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     listing_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("listings.id"), index=True)
@@ -55,6 +69,9 @@ class Booking(Base):
         default=BookingStatus.QUOTED,
     )
     idempotency_key: Mapped[str] = mapped_column(String, unique=True)
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quotes.id"), index=True, default=None
+    )
 
 
 class Payment(Base):

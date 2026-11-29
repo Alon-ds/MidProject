@@ -1,5 +1,4 @@
 import hmac
-import math
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -17,6 +16,7 @@ from services.shared.auth import UNAUTHENTICATED, get_current_user
 from services.shared.config import settings
 from services.shared.database import get_session
 from services.shared.errors import NOT_FOUND, AppError
+from services.shared.geo import haversine_m
 from services.shared.models import PublicLot, User
 from services.shared.models.user import DEFAULT_CITY
 from services.shared.schemas.public_lot import LotOut, LotSearchResult
@@ -24,16 +24,8 @@ from services.shared.schemas.search import RankedOption
 
 router = APIRouter(prefix="/v1/lots", tags=["lots"])
 
-EARTH_RADIUS_M = 6_371_000.0
 # Forecast-only lots have no snapshot age; sort them after any live reading on ties.
 NO_FRESHNESS = 1e6
-
-
-def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dphi, dlmb = p2 - p1, math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlmb / 2) ** 2
-    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
 
 
 def _lot_out(lot: PublicLot, reading: OccupancyReading) -> LotOut:

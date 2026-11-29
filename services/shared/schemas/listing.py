@@ -1,0 +1,77 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Self
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+from services.shared.models.listing import ListingState, PackageType
+from services.shared.models.user import DEFAULT_CITY
+
+
+class AvailabilityWindowCreate(BaseModel):
+    start_at: AwareDatetime
+    end_at: AwareDatetime
+    package_type: PackageType
+    price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+
+    @model_validator(mode="after")
+    def _end_after_start(self) -> Self:
+        if self.end_at <= self.start_at:
+            raise ValueError("end_at must be after start_at")
+        return self
+
+
+class AvailabilityWindowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    start_at: datetime
+    end_at: datetime
+    package_type: PackageType
+    price: Decimal
+
+
+class ListingCreate(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    city: str = DEFAULT_CITY
+    access_type: str
+    parking_right_type: str
+    rental_eligibility: str
+    vehicle_limits: dict[str, Any] | None = None
+    availability_windows: list[AvailabilityWindowCreate] = Field(min_length=1)
+
+
+class ListingUpdate(BaseModel):
+    """Partial update: omitted fields are left unchanged."""
+
+    access_type: str | None = None
+    state: ListingState | None = None
+    vehicle_limits: dict[str, Any] | None = None
+    availability_windows: list[AvailabilityWindowCreate] | None = Field(default=None, min_length=1)
+
+
+class ListingOut(BaseModel):
+    id: uuid.UUID
+    host_id: uuid.UUID
+    lat: float
+    lon: float
+    city: str
+    access_type: str
+    state: ListingState
+    vehicle_limits: dict[str, Any] | None
+    parking_right_type: str | None
+    rental_eligibility: str | None
+    availability_windows: list[AvailabilityWindowOut]
+
+
+class ListingSearchItem(BaseModel):
+    id: uuid.UUID
+    lat: float
+    lon: float
+    city: str
+    access_type: str
+    package_type: PackageType
+    distance_m: float
+    total: Decimal
