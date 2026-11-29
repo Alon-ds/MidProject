@@ -1,8 +1,10 @@
 import inspect
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -60,6 +62,16 @@ def _time_range(start_at: str, end_at: str) -> tuple[datetime, datetime]:
     if end <= start:
         raise ToolError("זמן הסיום חייב להיות אחרי זמן ההתחלה")
     return start, end
+
+
+_LOT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _safe_lot_id(value: str) -> str:
+    """LLM-supplied ids go into a URL path: allowlist first, then percent-encode."""
+    if not _LOT_ID.fullmatch(value):
+        raise ToolError("מזהה החניון לא תקין")
+    return quote(value, safe="")
 
 
 def _parse_uuid(value: str, what: str) -> str:
@@ -255,7 +267,9 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         parts: list[str] = []
         sources: list[str] = []
         if lot_id:
-            lot = await api.request("החניונים הציבוריים", lots_url, "GET", f"/v1/lots/{lot_id}")
+            lot = await api.request(
+                "החניונים הציבוריים", lots_url, "GET", f"/v1/lots/{_safe_lot_id(lot_id)}"
+            )
             day, night = lot.get("tariff_day"), lot.get("tariff_night")
             parts.append(
                 f"חניון {lot['name']} (id={lot['id']}): "

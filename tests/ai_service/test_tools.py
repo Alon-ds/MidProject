@@ -1,3 +1,5 @@
+import pytest
+
 from services.ai_service.agent.context import AgentContext
 from services.ai_service.agent.tools import TEL_AVIV_PLACES, build_tools
 from tests.ai_service.fakes import LISTING_ID, MockServices
@@ -131,3 +133,12 @@ async def test_dizengoff_is_a_known_destination() -> None:
     lat, lon = TEL_AVIV_PLACES["דיזנגוף סנטר"]
     assert 32.0 < lat < 32.2 and 34.7 < lon < 34.85
     assert len(TEL_AVIV_PLACES) >= 8
+
+
+@pytest.mark.parametrize("bad", ["../../health", "x?radius_m=1", "a/b", "..", "a b", "x" * 65])
+async def test_tariff_rules_rejects_unsafe_lot_id_without_any_request(
+    bad: str, ctx: AgentContext, mock_services: MockServices
+) -> None:
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": bad})
+    assert out.startswith("שגיאה")
+    assert mock_services.requests == []
