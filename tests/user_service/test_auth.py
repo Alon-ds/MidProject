@@ -264,3 +264,52 @@ async def test_health(async_client: Callable[[object], httpx.AsyncClient]) -> No
     async with async_client(app) as client:
         resp = await client.get("/health")
     assert resp.json() == {"status": "ok", "service": "user-service"}
+
+
+async def test_dev_login_upserts_user_and_returns_token(
+    async_client: Callable[[object], httpx.AsyncClient],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "ENV", "dev")
+    async with async_client(app) as client:
+        first = await client.post(
+            "/auth/dev-login", json={"email": "dev@example.com", "roles": ["driver", "host"]}
+        )
+        second = await client.post(
+            "/auth/dev-login", json={"email": "dev@example.com", "roles": ["driver"]}
+        )
+    assert first.status_code == 200
+    assert first.json()["token_type"] == "bearer"
+    assert verify_jwt(first.json()["access_token"])["roles"] == ["driver", "host"]
+    assert (
+        verify_jwt(second.json()["access_token"])["sub"]
+        == (verify_jwt(first.json()["access_token"])["sub"])
+    )
+    rows = (await db_session.execute(select(User))).scalars().all()
+    assert [(u.google_sub, u.roles) for u in rows] == [("dev:dev@example.com", ["driver"])]
+
+
+async def test_dev_login_rejects_unknown_role(
+    async_client: Callable[[object], httpx.AsyncClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "ENV", "dev")
+    async with async_client(app) as client:
+        resp = await client.post(
+            "/auth/dev-login", json={"email": "x@example.com", "roles": ["admin"]}
+        )
+    assert resp.status_code == 422
+
+
+async def test_dev_login_is_404_outside_dev(
+    async_client: Callable[[object], httpx.AsyncClient],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "ENV", "prod")
+    async with async_client(app) as client:
+        resp = await client.post(
+            "/auth/dev-login", json={"email": "x@example.com", "roles": ["host"]}
+        )
+    assert resp.status_code == 404
+    assert (await db_session.execute(select(User))).scalars().all() == []
