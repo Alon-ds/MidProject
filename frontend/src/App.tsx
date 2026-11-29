@@ -1,0 +1,30 @@
+import { Route, Routes } from "react-router-dom";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
+import { Layout } from "./components/Layout";
+import { AuthCallbackPage } from "./pages/AuthCallbackPage";
+import { BookingPage } from "./pages/BookingPage";
+import { ChatPage } from "./pages/ChatPage";
+import { HostPage } from "./pages/HostPage";
+import { LoginPage } from "./pages/LoginPage";
+import { SearchPage } from "./pages/SearchPage";
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/callback" element={<AuthCallbackPage />} />
+      <Route
+        element={
+          <ProtectedRoute>
+            <Layout />
+          </ProtectedRoute>
+        }
+      >
+        <Route path="/" element={<SearchPage />} />
+        <Route path="/book" element={<BookingPage />} />
+        <Route path="/host" element={<HostPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+      </Route>
+    </Routes>
+  );
+}

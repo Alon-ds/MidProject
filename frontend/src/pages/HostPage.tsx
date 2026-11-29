@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { errorMessage } from "../api/client";
+import { marketplaceApi } from "../api/services";
+import { useAuth } from "../auth/AuthProvider";
+import { Map } from "../components/Map";
+import { he } from "../i18n/he";
+import { TEL_AVIV_CENTER } from "../lib/places";
+import { formatDateTime, localInputToUtcIso, toLocalInput } from "../lib/time";
+import type { Listing, PackageType } from "../types";
+
+interface WindowDraft {
+  start: string;
+  end: string;
+  package_type: PackageType;
+  price: string;
+}
+
+function defaultWindow(): WindowDraft {
+  const start = new Date(Date.now() + 3600_000);
+  return {
+    start: toLocalInput(start),
+    end: toLocalInput(new Date(start.getTime() + 8 * 3600_000)),
+    package_type: "hourly",
+    price: "10",
+  };
+}
+
+export function HostPage() {
+  const { hasRole } = useAuth();
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pin, setPin] = useState<{ lat: number; lon: number } | null>(null);
+  const [access, setAccess] = useState("gate");
+  const [windows, setWindows] = useState<WindowDraft[]>(() => [defaultWindow()]);
+  const [right, setRight] = useState("owned");
+  const [eligible, setEligible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+
+  const isHost = hasRole("host");
+
+  const load = useCallback(async () => {
+    try {
+      setListings(await marketplaceApi.myListings());
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorMessage(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isHost) void load();
+  }, [isHost, load]);
+
+  if (!isHost) {
+    return <p className="warning" role="alert">{he.host.needHost}</p>;
+  }
+
+  function updateWindow(i: number, patch: Partial<WindowDraft>) {
+    setWindows((ws) => ws.map((w, idx) => (idx === i ? { ...w, ...patch } : w)));
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setOk(false);
+    if (!pin) {
+      setError(he.host.pinMissing);
+      return;
+    }
+    const payload = windows.map((w) => ({
+      start_at: localInputToUtcIso(w.start),
+      end_at: localInputToUtcIso(w.end),
+      package_type: w.package_type,
+      price: Number(w.price),
+    }));
+    if (payload.some((w) => new Date(w.end_at) <= new Date(w.start_at))) {
+      setError(he.host.invalidWindow);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await marketplaceApi.createListing({
+        lat: pin.lat,
+        lon: pin.lon,
+        access_type: access,
+        parking_right_type: right,
+        rental_eligibility: eligible ? "permitted" : "unknown",
+        availability_windows: payload,
+      });
+      setOk(true);
+      setPin(null);
+      setWindows([defaultWindow()]);
+      setEligible(false);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(l: Listing) {
+    try {
+      await marketplaceApi.setListingState(l.id, l.state === "active" ? "paused" : "active");
+      await load();
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    }
+  }
+
+  return (
+    <div className="stack">
+      <form className="card stack" onSubmit={onSubmit}>
+        <h1>{he.host.createHeading}</h1>
+
+        <div>
+          <p className="label">{he.host.pin}</p>
+          <Map
+            height={280}
+            center={pin ? [pin.lat, pin.lon] : TEL_AVIV_CENTER}
+            pin={pin}
+            onMapClick={(lat, lon) => setPin({ lat, lon })}
+          />
+          {pin && (
+            <p className="muted small" dir="ltr">
+              {pin.lat.toFixed(5)}, {pin.lon.toFixed(5)}
+            </p>
+          )}
+        </div>
+
+        <label>
+          {he.host.access}
+          <select value={access} onChange={(e) => setAccess(e.target.value)}>
+            {Object.entries(he.host.accessOptions).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <fieldset>
+          <legend>{he.host.windows}</legend>
+          {windows.map((w, i) => (
+            <div className="window-row" key={i}>
+              <label>
+                {he.host.start}
+                <input type="datetime-local" required value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
+              </label>
+              <label>
+                {he.host.end}
+                <input type="datetime-local" required value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
+              </label>
+              <label>
+                {he.host.package}
+                <select value={w.package_type} onChange={(e) => updateWindow(i, { package_type: e.target.value as PackageType })}>
+                  {(Object.keys(he.listing.package) as PackageType[]).map((p) => (
+                    <option key={p} value={p}>
+                      {he.listing.package[p]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {he.host.price}
+                <input type="number" min="0" step="0.5" required value={w.price} onChange={(e) => updateWindow(i, { price: e.target.value })} />
+              </label>
+              {windows.length > 1 && (
+                <button type="button" className="secondary" onClick={() => setWindows((ws) => ws.filter((_, idx) => idx !== i))}>
+                  {he.host.removeWindow}
+                </button>
+              )}
+            </div>
+          ))}
+          <button type="button" className="secondary" onClick={() => setWindows((ws) => [...ws, defaultWindow()])}>
+            {he.host.addWindow}
+          </button>
+        </fieldset>
+
+        <label>
+          {he.host.right}
+          <select value={right} onChange={(e) => setRight(e.target.value)}>
+            {Object.entries(he.host.rightOptions).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={eligible} onChange={(e) => setEligible(e.target.checked)} />
+          {he.host.eligibility}
+        </label>
+
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {ok && <p className="success" role="status">{he.host.created}</p>}
+        <button type="submit" disabled={busy}>
+          {he.host.submit}
+        </button>
+      </form>
+
+      <section>
+        <h2>{he.host.mine}</h2>
+        {loadError && (
+          <p className="error" role="alert">
+            {loadError}
+          </p>
+        )}
+        {listings.length === 0 && !loadError && <p className="muted">{he.host.none}</p>}
+        <div className="cards">
+          {listings.map((l) => (
+            <article className="card" key={l.id} data-testid="my-listing">
+              <header className="card-head">
+                <h3>{he.host.accessOptions[l.access_type] ?? l.access_type}</h3>
+                <span className={`badge ${l.state === "active" ? "status-AVAILABLE" : "status-UNKNOWN"}`}>
+                  {he.host.state[l.state]}
+                </span>
+              </header>
+              <p className="muted small" dir="ltr">
+                {l.lat.toFixed(5)}, {l.lon.toFixed(5)}
+              </p>
+              <ul className="plain">
+                {l.availability_windows.map((w) => (
+                  <li key={w.id}>
+                    {formatDateTime(w.start_at)} - {formatDateTime(w.end_at)} · {he.listing.package[w.package_type]} ·{" "}
+                    {he.common.shekel}
+                    {Number(w.price).toFixed(2)}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="secondary" onClick={() => void toggle(l)}>
+                {l.state === "active" ? he.host.pause : he.host.resume}
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
