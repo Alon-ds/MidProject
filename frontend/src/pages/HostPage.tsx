@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
-import { marketplaceApi } from "../api/services";
+import { marketplaceApi, usersApi } from "../api/services";
 import { useAuth } from "../auth/AuthProvider";
 import { Map } from "../components/Map";
 import { he } from "../i18n/he";
 import { TEL_AVIV_CENTER } from "../lib/places";
 import { formatDateTime, localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { Listing, PackageType } from "../types";
+import type { Booking, Listing, PackageType } from "../types";
 
 interface WindowDraft {
   start: string;
@@ -27,7 +27,10 @@ function defaultWindow(): WindowDraft {
 }
 
 export function HostPage() {
-  const { hasRole } = useAuth();
+  const { hasRole, refresh } = useAuth();
+  const [bookings, setBookings] = useState<Record<string, Booking[]>>({});
+  const [becoming, setBecoming] = useState(false);
+  const [becomeError, setBecomeError] = useState<string | null>(null);
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pin, setPin] = useState<{ lat: number; lon: number } | null>(null);
@@ -43,8 +46,13 @@ export function HostPage() {
 
   const load = useCallback(async () => {
     try {
-      setListings(await marketplaceApi.myListings());
+      const mine = await marketplaceApi.myListings();
+      setListings(mine);
       setLoadError(null);
+      const entries = await Promise.all(
+        mine.map(async (l) => [l.id, await marketplaceApi.listingBookings(l.id).catch(() => [])] as const),
+      );
+      setBookings(Object.fromEntries(entries));
     } catch (e) {
       setLoadError(errorMessage(e));
     }
@@ -54,8 +62,34 @@ export function HostPage() {
     if (isHost) void load();
   }, [isHost, load]);
 
+  async function becomeHost() {
+    setBecoming(true);
+    setBecomeError(null);
+    try {
+      await usersApi.becomeHost();
+      await refresh(); // roles come from the DB; the current token keeps working
+    } catch (e) {
+      setBecomeError(`${he.host.becomeHostFailed} ${errorMessage(e)}`);
+    } finally {
+      setBecoming(false);
+    }
+  }
+
   if (!isHost) {
-    return <p className="warning" role="alert">{he.host.needHost}</p>;
+    return (
+      <section className="card stack narrow">
+        <p>{he.host.needHost}</p>
+        <p className="muted">{he.host.becomeHostHint}</p>
+        {becomeError && (
+          <p className="error" role="alert">
+            {becomeError}
+          </p>
+        )}
+        <button type="button" disabled={becoming} onClick={() => void becomeHost()}>
+          {he.host.becomeHost}
+        </button>
+      </section>
+    );
   }
 
   function updateWindow(i: number, patch: Partial<WindowDraft>) {
@@ -235,6 +269,20 @@ export function HostPage() {
                   </li>
                 ))}
               </ul>
+              <h4>{he.host.bookings}</h4>
+              {(bookings[l.id] ?? []).length === 0 ? (
+                <p className="muted small">{he.host.noBookings}</p>
+              ) : (
+                <ul className="plain">
+                  {(bookings[l.id] ?? []).map((b) => (
+                    <li key={b.id} data-testid="listing-booking">
+                      {formatDateTime(b.start_at)} - {formatDateTime(b.end_at)} ·{" "}
+                      {he.booking.statusValues[b.status] ?? b.status} · {he.common.shekel}
+                      {Number(b.total).toFixed(2)}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <button type="button" className="secondary" onClick={() => void toggle(l)}>
                 {l.state === "active" ? he.host.pause : he.host.resume}
               </button>

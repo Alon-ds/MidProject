@@ -54,6 +54,11 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .status-FULL { background: var(--red); }
 .status-CLOSED, .status-UNKNOWN { background: var(--grey); }
 .badge.private { background: var(--blue); }
+.badge.sample { background: var(--grey); }
+.suggestion { border-color: var(--primary); background: #eff6ff; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: space-between; }
+.suggestion p { margin: 0; font-weight: 600; }
+.routine-row { display: flex; justify-content: space-between; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px dashed var(--border); }
+.booking-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .4rem; }
 .warning { background: #fef3c7; border: 2px solid #d97706; color: #78350f; padding: .5rem .7rem; border-radius: 6px; margin: .4rem 0; }
 .note { background: #eff6ff; border: 1px solid #93c5fd; padding: .4rem .6rem; border-radius: 6px; margin: .4rem 0; font-size: .9rem; }
 .error { color: #b91c1c; margin: .3rem 0; }

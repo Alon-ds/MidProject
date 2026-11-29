@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
-import { lotsApi, marketplaceApi } from "../api/services";
+import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
 import { ListingCard } from "../components/ListingCard";
 import { LotCard } from "../components/LotCard";
+import { RoutinesPanel } from "../components/RoutinesPanel";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
 import { he } from "../i18n/he";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
+import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { ListingSearchItem, Lot } from "../types";
+import type { ListingSearchItem, Lot, Routine } from "../types";
 
 const CUSTOM = "custom";
 
@@ -31,6 +33,21 @@ export function SearchPage() {
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [routinesError, setRoutinesError] = useState<string | null>(null);
+
+  // Proactive suggestion: needs the saved routines as soon as the page opens.
+  useEffect(() => {
+    let cancelled = false;
+    routinesApi
+      .list()
+      .then((r) => !cancelled && setRoutines(r))
+      .catch(() => !cancelled && setRoutinesError(he.routines.loadFailed));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const suggestion = useMemo(() => todaySuggestion(routines), [routines]);
 
   const dest = useMemo(() => {
     if (placeId === CUSTOM && picked) return picked;
@@ -38,8 +55,21 @@ export function SearchPage() {
     return { lat: p.lat, lon: p.lon };
   }, [placeId, picked]);
 
-  async function onSubmit(e: FormEvent) {
+  function onSubmit(e: FormEvent) {
     e.preventDefault();
+    void runSearch(dest, when);
+  }
+
+  function applySuggestion() {
+    if (!suggestion) return;
+    const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
+    setPicked(target);
+    setPlaceId(CUSTOM);
+    setWhen(suggestion.when);
+    void runSearch(target, suggestion.when);
+  }
+
+  async function runSearch(target: { lat: number; lon: number }, whenLocal: string) {
     const durationH = Number(hours);
     if (!(durationH > 0)) {
       setError(he.search.invalidRange);
@@ -48,11 +78,11 @@ export function SearchPage() {
     setBusy(true);
     setError(null);
     setSelected(null);
-    const startAt = localInputToUtcIso(when);
+    const startAt = localInputToUtcIso(whenLocal);
     const endAt = new Date(new Date(startAt).getTime() + durationH * 3600_000).toISOString();
-    const base = { lat: dest.lat, lon: dest.lon, radius_m: Number(radius) };
+    const base = { lat: target.lat, lon: target.lon, radius_m: Number(radius) };
     const [lotsRes, listingsRes] = await Promise.allSettled([
-      lotsApi.search(base),
+      lotsApi.search({ ...base, at: startAt }),
       marketplaceApi.searchListings({
         ...base,
         start_at: startAt,
@@ -94,6 +124,15 @@ export function SearchPage() {
 
   return (
     <div className="search-layout">
+      <div className="stack">
+      {suggestion && (
+        <div className="card suggestion" data-testid="suggestion">
+          <p>{he.search.suggestion.leavingToday(suggestion.time, suggestion.destinationName)}</p>
+          <button type="button" onClick={applySuggestion} disabled={busy}>
+            {he.search.suggestion.action}
+          </button>
+        </div>
+      )}
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
         <label>
@@ -135,6 +174,8 @@ export function SearchPage() {
         )}
         <p className="muted small">{he.search.mapHint}</p>
       </form>
+      <RoutinesPanel routines={routines} onChange={setRoutines} picked={picked} loadError={routinesError} />
+      </div>
 
       <div className="map-col">
         <Map

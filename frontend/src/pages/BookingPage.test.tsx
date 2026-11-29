@@ -75,6 +75,10 @@ describe("BookingPage", () => {
     );
     await user.click(await screen.findByRole("button", { name: he.booking.confirm }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.booking.conflict);
+    // A retry cannot succeed: offer going back to the search instead.
+    expect(screen.queryByRole("button", { name: he.booking.retryConfirm })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: he.booking.confirm })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: he.booking.backToSearch })).toHaveAttribute("href", "/");
   });
 
   it("loads the quote from /book?quote=<id> and shows total and expiry countdown", async () => {

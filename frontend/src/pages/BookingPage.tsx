@@ -32,6 +32,8 @@ export function BookingPage() {
   const [booking, setBooking] = useState<Booking | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  // The slot was taken (409): retrying the confirm cannot succeed.
+  const [conflict, setConflict] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [busyCancel, setBusyCancel] = useState(false);
 
@@ -47,6 +49,7 @@ export function BookingPage() {
     setPhase("quoting");
     setError(null);
     setExpired(false);
+    setConflict(false);
     try {
       const q = await marketplaceApi.createQuote(listingId, start, end);
       setQuote(q);
@@ -107,6 +110,7 @@ export function BookingPage() {
         setExpired(true);
         setError(he.booking.gone);
       } else if (status === 409) {
+        setConflict(true);
         setError(he.booking.conflict);
       } else {
         setError(errorMessage(e));
@@ -191,6 +195,8 @@ export function BookingPage() {
               <span className="spinner" aria-hidden="true" />
               {he.booking.paying}
             </div>
+          ) : conflict ? (
+            <Link to="/">{he.booking.backToSearch}</Link>
           ) : isExpired ? (
             listingId ? (
               <button type="button" onClick={() => void requestQuote()}>

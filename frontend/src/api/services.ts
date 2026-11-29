@@ -7,6 +7,8 @@ import type {
   ListingState,
   LotSearchResult,
   Quote,
+  Routine,
+  RoutineCreate,
   TokenResponse,
   User,
 } from "../types";
@@ -16,6 +18,8 @@ export interface SearchParams {
   lat: number;
   lon: number;
   radius_m: number;
+  /** Arrival time (UTC ISO); more than 30 min ahead switches lots to the forecast. */
+  at?: string;
 }
 
 export const usersApi = {
@@ -29,6 +33,14 @@ export const usersApi = {
       })
       .then((r) => r.data),
   me: () => http.get<User>(`${API.users}/auth/me`).then((r) => r.data),
+  becomeHost: () => http.post<User>(`${API.users}/auth/me/become-host`).then((r) => r.data),
+};
+
+export const routinesApi = {
+  list: () => http.get<Routine[]>(`${API.users}/v1/routines`).then((r) => r.data),
+  create: (body: RoutineCreate) =>
+    http.post<Routine>(`${API.users}/v1/routines`, body).then((r) => r.data),
+  remove: (id: string) => http.delete(`${API.users}/v1/routines/${id}`).then(() => undefined),
 };
 
 export const lotsApi = {
@@ -56,6 +68,12 @@ export const marketplaceApi = {
   confirmBooking: (quote_id: string, idempotency_key: string) =>
     http
       .post<Booking>(`${API.marketplace}/v1/bookings`, { quote_id, idempotency_key })
+      .then((r) => r.data),
+  myBookings: () =>
+    http.get<Booking[]>(`${API.marketplace}/v1/bookings/mine`).then((r) => r.data),
+  listingBookings: (listingId: string) =>
+    http
+      .get<Booking[]>(`${API.marketplace}/v1/listings/${listingId}/bookings`)
       .then((r) => r.data),
   cancelBooking: (id: string) =>
     http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/cancel`).then((r) => r.data),

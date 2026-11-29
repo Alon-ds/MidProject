@@ -23,7 +23,7 @@ export interface Lot {
   lon: number;
   city: string;
   status: LotStatus;
-  /** "live" | "forecast" | "none" (see public_lots_service occupancy provider) */
+  /** "live" | "sample" (demo data) | "forecast" | "none" (see occupancy provider) */
   source: string;
   freshness_minutes: number | null;
   is_stale: boolean;
@@ -107,6 +107,27 @@ export interface Booking {
   nav_lat: number;
   nav_lon: number;
   total: string;
+}
+
+export interface Routine {
+  id: string;
+  user_id: string;
+  label: string;
+  destination_lat: number;
+  destination_lon: number;
+  /** 0 = Sunday ... 6 = Saturday */
+  day_of_week: number;
+  /** "HH:MM", Asia/Jerusalem */
+  departure_time: string;
+  city: string;
+}
+
+export interface RoutineCreate {
+  label: string;
+  destination_lat: number;
+  destination_lon: number;
+  day_of_week: number;
+  departure_time: string;
 }
 
 export interface PendingAction {

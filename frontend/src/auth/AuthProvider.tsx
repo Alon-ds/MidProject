@@ -10,6 +10,8 @@ interface AuthState {
   /** Stores the token and loads the profile. */
   login: (token: string) => Promise<User>;
   logout: () => void;
+  /** Reloads the profile (e.g. after the roles changed). */
+  refresh: () => Promise<User>;
   hasRole: (role: string) => boolean;
 }
 
@@ -36,6 +38,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refresh = useCallback(async () => {
+    const me = await usersApi.me();
+    setUser(me);
+    return me;
+  }, []);
+
   useEffect(() => {
     setUnauthorizedHandler(logout);
     return () => setUnauthorizedHandler(null);
@@ -55,8 +63,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [logout]);
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, login, logout, hasRole: (r) => user?.roles.includes(r) ?? false }),
-    [user, loading, login, logout],
+    () => ({ user, loading, login, logout, refresh, hasRole: (r) => user?.roles.includes(r) ?? false }),
+    [user, loading, login, logout, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

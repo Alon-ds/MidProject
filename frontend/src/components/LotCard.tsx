@@ -13,6 +13,7 @@ function tariff(value: number | null): string {
 export function LotCard({ lot, selected }: { lot: Lot; selected?: boolean }) {
   const forecast = lot.source === "forecast";
   const noData = lot.source === "none";
+  const sample = lot.source === "sample";
   return (
     <article className={`card lot ${selected ? "selected" : ""}`} data-testid="lot-card">
       <header className="card-head">
@@ -30,8 +31,13 @@ export function LotCard({ lot, selected }: { lot: Lot; selected?: boolean }) {
           <strong>{he.lot.forecast}</strong>: {he.lot.forecastDetail}
         </p>
       )}
+      {sample && (
+        <p className="note">
+          <span className="badge sample">{he.lot.sample}</span> {he.lot.sampleDetail}
+        </p>
+      )}
       {noData && <p className="note">{he.lot.unknownSource}</p>}
-      {!lot.is_stale && !forecast && !noData && lot.freshness_minutes !== null && (
+      {!lot.is_stale && !forecast && !noData && !sample && lot.freshness_minutes !== null && (
         <p className="muted small">
           {he.lot.live} · {he.lot.freshness(lot.freshness_minutes)}
         </p>

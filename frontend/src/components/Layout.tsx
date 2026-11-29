@@ -10,6 +10,7 @@ export function Layout() {
         <span className="brand">{he.appName}</span>
         <nav aria-label="ראשי">
           <NavLink to="/">{he.nav.search}</NavLink>
+          <NavLink to="/bookings">{he.nav.bookings}</NavLink>
           {hasRole("host") && <NavLink to="/host">{he.nav.host}</NavLink>}
           <NavLink to="/chat">{he.nav.chat}</NavLink>
         </nav>

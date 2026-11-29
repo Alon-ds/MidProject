@@ -6,6 +6,7 @@ import { BookingPage } from "./pages/BookingPage";
 import { ChatPage } from "./pages/ChatPage";
 import { HostPage } from "./pages/HostPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MyBookingsPage } from "./pages/MyBookingsPage";
 import { SearchPage } from "./pages/SearchPage";
 
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
       >
         <Route path="/" element={<SearchPage />} />
         <Route path="/book" element={<BookingPage />} />
+        <Route path="/bookings" element={<MyBookingsPage />} />
         <Route path="/host" element={<HostPage />} />
         <Route path="/chat" element={<ChatPage />} />
       </Route>

@@ -47,6 +47,14 @@ export function localInputToUtcIso(value: string): string {
   return new Date(guess).toISOString();
 }
 
+const weekdayFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" });
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Weekday in Jerusalem, 0 = Sunday ... 6 = Saturday (the routine convention). */
+export function jerusalemWeekday(date: Date): number {
+  return WEEKDAYS.indexOf(weekdayFmt.format(date));
+}
+
 export function formatCountdown(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);

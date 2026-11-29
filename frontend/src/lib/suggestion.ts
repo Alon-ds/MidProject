@@ -1,0 +1,40 @@
+import { he } from "../i18n/he";
+import type { Routine } from "../types";
+import { PLACES } from "./places";
+import { jerusalemWeekday, toLocalInput } from "./time";
+
+export interface Suggestion {
+  routine: Routine;
+  /** "YYYY-MM-DDTHH:mm" departure today, Jerusalem wall clock (datetime-local value). */
+  when: string;
+  time: string;
+  destinationName: string;
+}
+
+const NEAR_DEG = 0.0015; // ~150 m: a routine saved from the places list matches that place
+
+/** Human name of a routine destination: its label, else a matching known place, else generic. */
+export function routineDestinationName(r: Routine): string {
+  if (r.label.trim()) return `ל${r.label.trim()}`;
+  const place = PLACES.find(
+    (p) => Math.abs(p.lat - r.destination_lat) < NEAR_DEG && Math.abs(p.lon - r.destination_lon) < NEAR_DEG,
+  );
+  return place ? `ל${place.name}` : he.search.suggestion.defaultDest;
+}
+
+/**
+ * The next routine departing later today (Asia/Jerusalem, Sunday = 0 like Routine.day_of_week),
+ * or null. A departure in the past, or on another weekday, is not suggested.
+ */
+export function todaySuggestion(routines: Routine[], now: Date = new Date()): Suggestion | null {
+  const today = jerusalemWeekday(now);
+  const nowLocal = toLocalInput(now); // "YYYY-MM-DDTHH:mm"
+  const [datePart, nowTime] = nowLocal.split("T");
+  const upcoming = routines
+    .filter((r) => r.day_of_week === today && r.departure_time.slice(0, 5) > nowTime)
+    .sort((a, b) => a.departure_time.localeCompare(b.departure_time));
+  const next = upcoming[0];
+  if (!next) return null;
+  const time = next.departure_time.slice(0, 5);
+  return { routine: next, when: `${datePart}T${time}`, time, destinationName: routineDestinationName(next) };
+}

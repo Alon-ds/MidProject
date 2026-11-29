@@ -38,6 +38,12 @@ describe("LotCard", () => {
     expect(screen.getByText(he.lot.forecast)).toBeInTheDocument();
   });
 
+  it("labels bundled sample data as demo data, not live", () => {
+    render(<LotCard lot={{ ...lot, source: "sample" }} />);
+    expect(screen.getByText(he.lot.sample)).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(he.lot.live))).not.toBeInTheDocument();
+  });
+
   it("links to Google Maps directions", () => {
     render(<LotCard lot={lot} />);
     expect(screen.getByRole("link", { name: he.common.navigate })).toHaveAttribute(
