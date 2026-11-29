@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     LANGFUSE_PUBLIC_KEY: str = ""
     LANGFUSE_SECRET_KEY: str = ""
     INTERNAL_API_KEY: str = ""
+    GIS_LAYER_970_URL: str = (
+        "https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/970/query"
+    )
 
 
 settings = Settings()

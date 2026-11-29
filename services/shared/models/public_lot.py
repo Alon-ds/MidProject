@@ -28,6 +28,8 @@ class PublicLot(Base):
         Enum(LotStatus, name="lot_status"), default=LotStatus.UNKNOWN
     )
     city: Mapped[str] = mapped_column(String, default=DEFAULT_CITY, index=True)
+    tariff_day: Mapped[float | None] = mapped_column(Float, default=None)
+    tariff_night: Mapped[float | None] = mapped_column(Float, default=None)
 
 
 class OccupancySnapshot(Base):
