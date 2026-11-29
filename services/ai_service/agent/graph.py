@@ -1,6 +1,7 @@
 import logging
 import operator
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, TypedDict
@@ -26,8 +27,53 @@ MAX_GRAPH_STEPS = 16  # agent<->tools round trips are bounded, a looping model c
 LLM_TIMEOUT_S = 60
 ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
 
+MAX_HISTORY_MESSAGES = 20  # messages shown to the LLM per call (the checkpoint keeps all)
+MAX_THREADS = 500  # conversations kept in memory; least recently used are evicted
+
 # One process-wide in-memory checkpointer: conversation_id -> LangGraph thread (lost on restart).
 _checkpointer = InMemorySaver()
+_threads: OrderedDict[str, None] = OrderedDict()  # LRU order of thread ids
+
+
+def _touch_thread(thread_id: str) -> None:
+    _threads[thread_id] = None
+    _threads.move_to_end(thread_id)
+    while len(_threads) > MAX_THREADS:
+        evicted, _ = _threads.popitem(last=False)
+        _checkpointer.delete_thread(evicted)
+
+
+def trim_messages_window(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Last ``MAX_HISTORY_MESSAGES`` messages, starting at a HumanMessage.
+
+    Starting at a human turn never splits an AIMessage(tool_calls) from its ToolMessages.
+    """
+    if len(messages) <= MAX_HISTORY_MESSAGES:
+        return messages
+    start = len(messages) - MAX_HISTORY_MESSAGES
+    for i in range(start, len(messages)):
+        if isinstance(messages[i], HumanMessage):
+            return messages[i:]
+    for i in range(start - 1, -1, -1):  # one very long turn: keep all of it
+        if isinstance(messages[i], HumanMessage):
+            return messages[i:]
+    return messages
+
+
+def _dangling_tool_replies(messages: list[BaseMessage]) -> list[ToolMessage]:
+    """ToolMessages for tool calls that never got a reply (e.g. a recursion-limit abort)."""
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    return [
+        ToolMessage(
+            content=f"{ERROR_PREFIX}: הקריאה לכלי בוטלה",
+            tool_call_id=call["id"],
+            name=call["name"],
+        )
+        for m in messages
+        if isinstance(m, AIMessage)
+        for call in m.tool_calls
+        if call["id"] not in answered
+    ]
 
 
 class AgentState(TypedDict):
@@ -73,7 +119,7 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
     async def agent(state: AgentState) -> dict[str, Any]:
         now = datetime.now(ISRAEL_TZ)
         system = SystemMessage(build_system_prompt(now, TEL_AVIV_PLACES))
-        reply = await bound.ainvoke([system, *state["messages"]])
+        reply = await bound.ainvoke([system, *trim_messages_window(state["messages"])])
         return {"messages": [reply]}
 
     async def run_tools(state: AgentState) -> dict[str, Any]:
@@ -98,16 +144,18 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
                     logger.warning("tool %s rejected its arguments", call["name"], exc_info=True)
                     content, artifact = f"{ERROR_PREFIX}: הארגומנטים של הכלי אינם תקינים", {}
             sources.extend(artifact.get("sources", []))
-            pending = artifact.get("pending_action", pending)
+            pending = artifact.get("pending_action") or pending
             out_messages.append(
                 ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
             )
-        return {
+        update: dict[str, Any] = {
             "messages": out_messages,
             "sources": sources,
             "tool_calls": names,
-            "pending_action": pending,
         }
+        if pending is not None:  # never overwrite an earlier round's action with None
+            update["pending_action"] = pending
+        return update
 
     def route(state: AgentState) -> str:
         last = state["messages"][-1]
@@ -173,11 +221,14 @@ async def run_agent(
         "callbacks": _tracing(trace_id),
     }
     # sources/tool_calls accumulate in the checkpointed thread; report only this turn's share
+    thread_id = config["configurable"]["thread_id"]
+    _touch_thread(thread_id)
     prior = (await graph.aget_state(config)).values
     seen_sources, seen_calls = len(prior.get("sources", [])), len(prior.get("tool_calls", []))
+    repairs = _dangling_tool_replies(prior.get("messages", []))
     state = await graph.ainvoke(
         {
-            "messages": [HumanMessage(message)],
+            "messages": [*repairs, HumanMessage(message)],
             "sources": [],
             "tool_calls": [],
             "pending_action": None,

@@ -125,7 +125,7 @@ def _freshness_note(lot: dict[str, Any]) -> str:
     minutes = lot.get("freshness_minutes")
     age = f" (לפני {round(minutes)} דקות)" if minutes is not None else ""
     if lot["is_stale"]:
-        return f"נתון לא עדכני{age}"
+        return ""  # staleness is stated inline with the status
     if lot["source"] == "forecast":
         return "תחזית היסטורית, לא נתון חי"
     return f"נתון עדכני{age}"
@@ -135,14 +135,20 @@ def _lot_line(rank: int, lot: dict[str, Any], opt: RankedOption) -> str:
     status = LotStatus(lot["status"])
     if lot["source"] == "none":
         status = LotStatus.UNKNOWN
+    status_text = STATUS_HE[status]
+    if lot["is_stale"] and status is not LotStatus.UNKNOWN:
+        minutes = lot.get("freshness_minutes")
+        age = f"לפני {round(minutes)} דקות, " if minutes is not None else ""
+        status_text += f" ({age}נתון לא עדכני)"
     price = (
         f"₪{lot['tariff_day']:g} לשעה (יום)"
         if lot.get("tariff_day") is not None
         else "אין נתון תעריף"
     )
+    note = _freshness_note(lot)
     return (
         f"{rank}. [חניון ציבורי] {lot['name']} (id={lot['id']}) | מרחק {opt.distance_m:.0f} מ' | "
-        f"סטטוס: {STATUS_HE[status]} | {_freshness_note(lot)} | תעריף: {price} | "
+        f"סטטוס: {status_text} | {note + ' | ' if note else ''}תעריף: {price} | "
         f"ציון {ranking.score(opt):.2f}"
     )
 
@@ -213,7 +219,7 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             lot_status = LotStatus(lot["status"]) if lot["source"] != "none" else LotStatus.UNKNOWN
             tariff = lot.get("tariff_day")
             opt = RankedOption(
-                availability=ranking.availability(lot_status, lot["confidence"]),
+                availability=ranking.availability(lot_status, lot["confidence"], lot["is_stale"]),
                 price_norm=tariff / max_tariff
                 if tariff is not None and max_tariff
                 else NEUTRAL_PRICE_NORM,

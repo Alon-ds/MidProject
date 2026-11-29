@@ -142,3 +142,11 @@ async def test_tariff_rules_rejects_unsafe_lot_id_without_any_request(
     out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": bad})
     assert out.startswith("שגיאה")
     assert mock_services.requests == []
+
+
+async def test_stale_lot_status_is_not_plain_available(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    stale_line = next(line for line in out.splitlines() if "lot-stale" in line)
+    assert "סטטוס: פנוי (לפני 25 דקות, נתון לא עדכני)" in stale_line
+    near_line = next(line for line in out.splitlines() if "lot-near" in line)
+    assert "סטטוס: פנוי |" in near_line

@@ -9,7 +9,7 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/alembic upgrade head
 .venv/bin/python -m scripts.seed_lots     # public lots + occupancy stats (GIS, else bundled sample)
 .venv/bin/python -m scripts.seed_demo     # demo users, listings, bookings, routines (idempotent)
-.venv/bin/python -m services.ai_service.rag.indexer docs/rag   # RAG index (needs VOYAGE_API_KEY)
+.venv/bin/python -m services.ai_service.rag.indexer docs/rag   # RAG index (hashing embedder; set VOYAGE_API_KEY for Voyage embeddings)
 
 # one terminal each (or `docker compose up`)
 .venv/bin/uvicorn services.user_service.main:app --port 8001
