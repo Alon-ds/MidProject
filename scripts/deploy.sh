@@ -11,9 +11,9 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/just4park}"
 ENV_FILE="${ENV_FILE:-/etc/just4park/env}"
 WEB_ROOT="${WEB_ROOT:-/var/www/just4park}"
-SERVICES=(user lots marketplace ai)
+SERVICES=(user lots marketplace ai appeals)
 # service:port pairs for the health check
-HEALTH_ENDPOINTS=(user:8001 lots:8002 marketplace:8003 ai:8004)
+HEALTH_ENDPOINTS=(user:8001 lots:8002 marketplace:8003 ai:8004 appeals:8005)
 
 log() { printf '==> %s\n' "$*"; }
 
@@ -56,7 +56,11 @@ log "Installing systemd units"
 for svc in "${SERVICES[@]}"; do
   sudo install -m 644 "deploy/systemd/just4park-$svc.service" /etc/systemd/system/
 done
+# Daily purge of uploaded ticket files past their 90-day retention.
+sudo install -m 644 deploy/systemd/just4park-appeals-purge.service /etc/systemd/system/
+sudo install -m 644 deploy/systemd/just4park-appeals-purge.timer /etc/systemd/system/
 sudo systemctl daemon-reload
+sudo systemctl enable --now just4park-appeals-purge.timer >/dev/null 2>&1
 for svc in "${SERVICES[@]}"; do
   sudo systemctl enable "just4park-$svc" >/dev/null 2>&1
   sudo systemctl restart "just4park-$svc"

@@ -1,4 +1,9 @@
 import type {
+  Appeal,
+  AppealFieldsUpdate,
+  AppealsMeta,
+  AppealSummary,
+  AutofillPackage,
   AssistantResponse,
   Booking,
   CvRun,
@@ -133,4 +138,49 @@ export const assistantApi = {
         conversation_id,
       })
       .then((r) => r.data),
+};
+
+const appealsBase = `${API.appeals}/v1/appeals`;
+
+export const appealsApi = {
+  meta: () => http.get<AppealsMeta>(`${appealsBase}/meta`).then((r) => r.data),
+  list: () => http.get<AppealSummary[]>(appealsBase).then((r) => r.data),
+  get: (id: string) => http.get<Appeal>(`${appealsBase}/${id}`).then((r) => r.data),
+  upload: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return http.post<Appeal>(appealsBase, form).then((r) => r.data);
+  },
+  updateFields: (id: string, body: AppealFieldsUpdate) =>
+    http.put<Appeal>(`${appealsBase}/${id}/fields`, body).then((r) => r.data),
+  updateAnswers: (id: string, body: { ground: string; facts: string; evidence: string }) =>
+    http.put<Appeal>(`${appealsBase}/${id}/answers`, body).then((r) => r.data),
+  createDraft: (id: string) => http.post<Appeal>(`${appealsBase}/${id}/drafts`).then((r) => r.data),
+  editDraft: (id: string, body: string) =>
+    http.put<Appeal>(`${appealsBase}/${id}/drafts/current`, { body }).then((r) => r.data),
+  approve: (id: string, draft_id: string, text_hash: string) =>
+    http.post<Appeal>(`${appealsBase}/${id}/approve`, { draft_id, text_hash }).then((r) => r.data),
+  autofill: (
+    id: string,
+    body: {
+      text_hash: string;
+      target: "demo" | "authority";
+      confirm: boolean;
+      full_name?: string;
+      id_number?: string;
+    },
+  ) => http.post<AutofillPackage>(`${appealsBase}/${id}/autofill`, body).then((r) => r.data),
+  markSubmitted: (id: string, confirmation_number: string, idempotency_key: string) =>
+    http
+      .post<Appeal>(`${appealsBase}/${id}/mark-submitted`, {
+        confirmation_number,
+        idempotency_key,
+        confirm: true,
+      })
+      .then((r) => r.data),
+  cancel: (id: string) => http.post<Appeal>(`${appealsBase}/${id}/cancel`).then((r) => r.data),
+  document: (id: string) =>
+    http.get<Blob>(`${appealsBase}/${id}/document`, { responseType: "blob" }).then((r) => r.data),
+  deleteDocument: (id: string) =>
+    http.delete(`${appealsBase}/${id}/document`).then(() => undefined),
 };

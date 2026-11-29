@@ -1,6 +1,6 @@
 # Deployment (single EC2 instance, systemd + nginx)
 
-No Docker in the cloud: four uvicorn services run under systemd behind nginx, which
+No Docker in the cloud: five uvicorn services run under systemd behind nginx, which
 also serves the built React app. Docker Compose is for local development only.
 
 ```
@@ -9,7 +9,12 @@ Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
                          /api/lots/        -> 127.0.0.1:8002
                          /api/marketplace/ -> 127.0.0.1:8003
                          /api/assistant/   -> 127.0.0.1:8004 (120s read timeout)
+                         /api/appeals/     -> 127.0.0.1:8005 (11 MB uploads, 120s read timeout)
 ```
+
+`just4park-appeals-purge.timer` runs daily and wipes uploaded ticket files past 90 days. Set
+`APPEALS_FILE_KEY` (a Fernet key) in `/etc/just4park/env` before the first deploy; the appeals
+service refuses to start without a valid one when `ENV != dev`.
 
 ## One-time EC2 setup (Ubuntu 24.04, user `ubuntu`)
 

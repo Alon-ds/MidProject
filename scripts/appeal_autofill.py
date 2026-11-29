@@ -1,0 +1,165 @@
+"""Open an appeal form in a visible browser on YOUR computer and fill it in. Never presses send.
+
+Usage (on your own machine, not the server):
+
+    pip install playwright && playwright install chromium
+    python scripts/appeal_autofill.py appeal-<id>.json
+
+The JSON file is the "autofill package" downloaded from the Just4Park appeals page after you
+approve the letter. The script:
+
+1. opens ``start_url`` in a normal, visible Chromium window;
+2. on every page you reach, fills empty fields whose label matches (e.g. "מספר דוח");
+3. shows a side panel with every value and a copy button, for anything it could not fill;
+4. never clicks a submit button, never ticks declaration boxes, and never sends anything itself.
+
+You read the form, tick the declarations, and press "send" yourself. Then return to Just4Park and
+enter the confirmation number the site showed you.
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+PANEL_JS = r"""
+(pkg) => {
+  if (window.top !== window || document.getElementById("j4p-autofill-panel")) return;
+  const mount = () => {
+    if (!document.body || document.getElementById("j4p-autofill-panel")) return;
+    const box = document.createElement("aside");
+    box.id = "j4p-autofill-panel";
+    box.setAttribute("dir", "rtl");
+    // A fixed column on the left; the page is pushed aside so the panel never covers the form.
+    box.style.cssText = "position:fixed;top:0;left:0;bottom:0;z-index:2147483647;width:300px;" +
+      "overflow:auto;background:#fff;color:#1d2330;border-right:2px solid #2b59c3;" +
+      "padding:12px;font:14px/1.4 system-ui,Arial,sans-serif;box-sizing:border-box";
+    const root = document.documentElement;
+    const prevMargin = root.style.marginLeft;
+    root.style.marginLeft = "310px";
+    const h = document.createElement("div");
+    h.style.cssText = "font-weight:700;margin-bottom:6px";
+    h.textContent = "Just4Park: מילוי אוטומטי";
+    const warn = document.createElement("div");
+    warn.style.cssText = "background:#fff4d6;border-radius:6px;padding:6px;margin-bottom:8px";
+    warn.textContent = "המערכת לא לוחצת על שליחה. קרא את הטופס, סמן הצהרות ולחץ שליחה בעצמך.";
+    box.append(h, warn);
+    if (pkg.note) {
+      const n = document.createElement("div");
+      n.style.cssText = "color:#5b6475;margin-bottom:8px";
+      n.textContent = pkg.note;
+      box.append(n);
+    }
+    for (const f of pkg.fields) {
+      const row = document.createElement("div");
+      row.style.cssText = "border-top:1px solid #e3e6eb;padding:6px 0";
+      const t = document.createElement("div");
+      t.style.cssText = "font-weight:600";
+      t.textContent = f.title;
+      const v = document.createElement("div");
+      v.style.cssText = "white-space:pre-wrap;max-height:90px;overflow:auto;color:#333";
+      v.textContent = f.value;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "העתק";
+      b.style.cssText = "margin-top:4px;padding:2px 10px;cursor:pointer";
+      b.onclick = () => navigator.clipboard.writeText(f.value).then(() => {
+        b.textContent = "הועתק"; setTimeout(() => (b.textContent = "העתק"), 1200);
+      });
+      row.append(t, v, b);
+      box.append(row);
+    }
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "הסתר חלונית";
+    close.style.cssText = "margin-top:8px;cursor:pointer";
+    close.onclick = () => { box.remove(); root.style.marginLeft = prevMargin; };
+    box.append(close);
+    document.body.append(box);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
+  else mount();
+}
+"""
+
+
+def load_package(path: Path) -> dict[str, Any]:
+    pkg = json.loads(path.read_text(encoding="utf-8"))
+    if pkg.get("version") != 1 or not pkg.get("never_submit"):
+        raise SystemExit("This file is not a Just4Park autofill package.")
+    url = str(pkg.get("start_url", ""))
+    if not url.startswith(("https://", "http://localhost", "http://127.0.0.1")):
+        raise SystemExit(f"Refusing to open a non-HTTPS address: {url}")
+    return pkg
+
+
+def fill_page(page: Any, fields: list[dict[str, Any]]) -> list[str]:
+    """Fill empty text inputs/textareas whose label matches. Returns the keys it filled.
+    Only ``fill`` is ever called: no clicks, no checkboxes, no form submission."""
+    filled: list[str] = []
+    for frame in page.frames:
+        for f in fields:
+            if f["key"] in filled:
+                continue
+            for label in f["labels"]:
+                loc = frame.get_by_label(re.compile(re.escape(label)))
+                try:
+                    if loc.count() == 0:
+                        continue
+                    target = loc.first
+                    kind = (target.get_attribute("type") or "text").lower()
+                    if kind in ("checkbox", "radio", "submit", "button", "file", "hidden"):
+                        continue
+                    if not (target.is_visible() and target.is_editable()):
+                        continue
+                    if target.input_value():
+                        filled.append(f["key"])  # already has a value: leave it alone
+                        break
+                    target.fill(str(f["value"]))
+                    filled.append(f["key"])
+                    break
+                except Exception:  # noqa: BLE001 - a field we cannot fill stays in the side panel
+                    continue
+    return filled
+
+
+def run(pkg: dict[str, Any], headless: bool = False) -> None:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=headless)
+        context = browser.new_context(locale="he-IL")
+        context.add_init_script(f"({PANEL_JS})({json.dumps(pkg, ensure_ascii=False)})")
+
+        def on_load(page: Any) -> None:
+            done = fill_page(page, pkg["fields"])
+            print(f"[{page.url}] filled: {', '.join(done) or 'nothing (use the side panel)'}")
+
+        def watch(page: Any) -> None:
+            page.on("load", lambda: on_load(page))
+
+        context.on("page", watch)
+        page = context.new_page()
+        page.goto(pkg["start_url"])
+        print("The form is open. Read it, tick the declarations and press send yourself.")
+        print("Close the browser window when you are done.")
+        try:
+            while context.pages:
+                context.pages[0].wait_for_timeout(1000)
+        except Exception:  # noqa: BLE001 - the user closed the window
+            pass
+        browser.close()
+    print("If you pressed send, go back to Just4Park and enter the confirmation number.")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("package", type=Path, help="autofill package JSON from Just4Park")
+    args = parser.parse_args(argv)
+    run(load_package(args.package))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

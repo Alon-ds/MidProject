@@ -18,6 +18,7 @@ export function Layout() {
           )}
           {hasRole("host") && <NavLink to="/host/camera">{he.nav.camera}</NavLink>}
           <NavLink to="/chat">{he.nav.chat}</NavLink>
+          <NavLink to="/appeals">{he.nav.appeals}</NavLink>
         </nav>
         {user && (
           <span className="userbox">

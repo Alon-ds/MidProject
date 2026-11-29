@@ -1,0 +1,404 @@
+import asyncio
+from datetime import timedelta
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.appeals_service.services import storage
+from services.shared.models import Appeal, AppealDocument
+from tests.appeals_service.conftest import (
+    ANSWERS_BODY,
+    FIELDS_BODY,
+    PDF,
+    PNG,
+    FakeExtractor,
+    fill_placeholders,
+    to_approved,
+    to_draft,
+    upload,
+)
+
+
+async def test_requires_auth(async_client) -> None:  # type: ignore[no-untyped-def]
+    from services.appeals_service.main import app
+
+    async with async_client(app) as anon:
+        assert (await anon.get("/v1/appeals")).status_code == 401
+
+
+async def test_meta_lists_grounds_and_authorities(client: httpx.AsyncClient) -> None:
+    body = (await client.get("/v1/appeals/meta")).json()
+    assert "signage_unclear" in {g["key"] for g in body["grounds"]}
+    assert "tel_aviv" in {a["key"] for a in body["authorities"]}
+    assert "לוחץ על שליחה בעצמך" in body["disclaimer"]
+
+
+async def test_upload_extracts_fields_with_uncertainty(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor, db_session: AsyncSession
+) -> None:
+    resp = await upload(client)
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["status"] == "extracted"
+    assert body["extraction_ok"] is True
+    assert body["fields"]["ticket_number"]["value"] == "12345678"
+    assert body["fields"]["vehicle_plate"]["uncertain"] is True
+    assert body["document"]["deleted"] is False
+    assert fake_extractor.calls == [("image/png", PNG)]
+    # Stored encrypted: the ciphertext is not the plaintext and decrypts back.
+    doc = (await db_session.execute(select(AppealDocument))).scalar_one()
+    assert doc.ciphertext is not None and PNG not in doc.ciphertext
+    assert storage.decrypt(doc.ciphertext) == PNG
+    assert doc.purge_after - doc.uploaded_at == timedelta(days=90)
+
+
+async def test_pdf_upload_supported(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    resp = await upload(client, PDF, "application/pdf")
+    assert resp.status_code == 201
+    assert fake_extractor.calls[0][0] == "application/pdf"
+
+
+async def test_rejects_bad_files(client: httpx.AsyncClient, fake_extractor: FakeExtractor) -> None:
+    assert (await upload(client, b"hello", "text/plain")).status_code == 415
+    assert (await upload(client, b"not a png", "image/png")).status_code == 415
+    big = b"%PDF" + b"0" * storage.MAX_BYTES
+    assert (await upload(client, big, "application/pdf")).status_code == 413
+    assert fake_extractor.calls == []
+
+
+async def test_extraction_failure_leaves_manual_entry(client: httpx.AsyncClient) -> None:
+    from services.appeals_service.services import extraction
+
+    extraction.set_extractor(FakeExtractor(fail=True))
+    try:
+        body = (await upload(client)).json()
+    finally:
+        extraction.set_extractor(None)
+    assert body["status"] == "uploaded"
+    assert body["extraction_ok"] is False
+    assert all(f["uncertain"] for f in body["fields"].values())
+
+
+async def test_document_is_private_to_owner(
+    client: httpx.AsyncClient, other_client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    own = await client.get(f"/v1/appeals/{aid}/document")
+    assert own.status_code == 200 and own.content == PNG
+    assert own.headers["cache-control"] == "no-store"
+    assert (await other_client.get(f"/v1/appeals/{aid}/document")).status_code == 403
+    assert (await other_client.get(f"/v1/appeals/{aid}")).status_code == 403
+
+
+async def test_user_can_delete_document(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    assert (await client.delete(f"/v1/appeals/{aid}/document")).status_code == 204
+    assert (await client.get(f"/v1/appeals/{aid}/document")).status_code == 410
+    assert (await client.get(f"/v1/appeals/{aid}")).json()["document"]["deleted"] is True
+
+
+async def test_purge_wipes_files_after_retention(
+    client: httpx.AsyncClient,
+    fake_extractor: FakeExtractor,
+    db_session: AsyncSession,
+    frozen_clock: dict,  # type: ignore[type-arg]
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    assert await storage.purge_expired(db_session) == 0
+    frozen_clock["now"] += timedelta(days=90)
+    assert (await client.get(f"/v1/appeals/{aid}/document")).status_code == 410
+    assert await storage.purge_expired(db_session) == 1
+    doc = (await db_session.execute(select(AppealDocument))).scalar_one()
+    await db_session.refresh(doc)
+    assert doc.ciphertext is None and doc.deleted_at is not None
+
+
+async def test_manual_correction_marks_user_source(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    resp = await client.put(f"/v1/appeals/{aid}/fields", json=FIELDS_BODY)
+    assert resp.status_code == 200
+    fields = resp.json()["fields"]
+    assert resp.json()["status"] == "confirmed"
+    assert fields["vehicle_plate"] == {
+        "value": "1234567",
+        "confidence": 1.0,
+        "uncertain": False,
+        "problem": None,
+        "source": "user",
+    }
+    assert fields["ticket_number"]["source"] == "extracted"  # unchanged, but now confirmed
+    assert fields["ticket_number"]["uncertain"] is False
+
+
+async def test_future_date_rejected(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    body = {**FIELDS_BODY, "violation_date": "2030-01-01"}
+    assert (await client.put(f"/v1/appeals/{aid}/fields", json=body)).status_code == 422
+
+
+async def test_draft_requires_confirmed_fields_and_answers(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    resp = await client.post(f"/v1/appeals/{aid}/drafts")
+    assert resp.status_code == 409 and resp.json()["error"]["code"] == "INVALID_STATE"
+    await client.put(f"/v1/appeals/{aid}/fields", json=FIELDS_BODY)
+    resp = await client.post(f"/v1/appeals/{aid}/drafts")
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "CLARIFICATION_NEEDED"
+    assert resp.json()["error"]["details"]["questions"][0]["key"] == "ground"
+
+
+async def test_unknown_ground_rejected(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    aid = (await upload(client)).json()["id"]
+    body = {**ANSWERS_BODY, "ground": "made_up"}
+    assert (await client.put(f"/v1/appeals/{aid}/answers", json=body)).status_code == 422
+
+
+async def test_full_flow_to_user_submission(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    drafted = await to_draft(client)
+    assert drafted["status"] == "drafted"
+    draft = drafted["draft"]
+    assert draft["version"] == 1 and draft["approved"] is False
+    assert draft["unfilled_placeholders"] == ["[שם מלא]", "[מספר תעודת זהות]"]
+    assert drafted["review"]["route"]["id"] == "tlv-route"
+    assert drafted["review"]["deadline"]["status"] == "ok"
+    assert drafted["autofill_sites"] == ["demo", "authority"]
+
+    # Cannot approve with placeholders left.
+    aid = drafted["id"]
+    resp = await client.post(
+        f"/v1/appeals/{aid}/approve",
+        json={"draft_id": draft["id"], "text_hash": draft["text_hash"]},
+    )
+    assert resp.status_code == 422 and resp.json()["error"]["code"] == "PLACEHOLDERS_REMAIN"
+    assert (await client.post(f"/v1/appeals/{aid}/cancel")).status_code == 200
+
+    approved = await to_approved(client, PNG + b"-2")
+    aid = approved["id"]
+    assert approved["status"] == "approved"
+    final = approved["draft"]
+    assert final["edited_by_user"] is True and final["approved"] is True
+
+    # Cannot report a submission before the form was opened.
+    report = {"idempotency_key": "k1", "confirmation_number": "DEMO-123456", "confirm": True}
+    resp = await client.post(f"/v1/appeals/{aid}/mark-submitted", json=report)
+    assert resp.status_code == 409
+
+    # Opening the filled form needs explicit confirmation and the approved text.
+    fill = {"text_hash": final["text_hash"], "target": "demo", "confirm": False}
+    resp = await client.post(f"/v1/appeals/{aid}/autofill", json=fill)
+    assert resp.status_code == 422 and resp.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+    resp = await client.post(
+        f"/v1/appeals/{aid}/autofill", json={**fill, "confirm": True, "text_hash": "0" * 64}
+    )
+    assert resp.status_code == 409 and resp.json()["error"]["code"] == "DRAFT_CHANGED"
+
+    resp = await client.post(
+        f"/v1/appeals/{aid}/autofill",
+        json={**fill, "confirm": True, "full_name": "ישראל ישראלי", "id_number": "123456782"},
+    )
+    assert resp.status_code == 200, resp.text
+    pkg = resp.json()
+    assert pkg["never_submit"] is True and pkg["is_demo"] is True
+    assert pkg["start_url"].endswith("/v1/appeals/demo-form")
+    values = {f["key"]: f["value"] for f in pkg["fields"]}
+    assert values["ticket_number"] == "12345678"
+    assert values["id_number"] == "123456782"
+    assert values["letter"] == final["body"]
+    state = (await client.get(f"/v1/appeals/{aid}")).json()
+    assert state["status"] == "pending_user_submit"
+    assert state["autofill_target"] == "demo"
+    assert "123456782" not in str(state)  # the ID number given for the form is never stored
+
+    # Evidence (a confirmation number) and confirmation are required.
+    resp = await client.post(
+        f"/v1/appeals/{aid}/mark-submitted", json={**report, "confirmation_number": ""}
+    )
+    assert resp.status_code == 422
+    resp = await client.post(f"/v1/appeals/{aid}/mark-submitted", json={**report, "confirm": False})
+    assert resp.status_code == 422
+
+    first = await client.post(f"/v1/appeals/{aid}/mark-submitted", json=report)
+    assert first.status_code == 201, first.text
+    body = first.json()
+    assert body["status"] == "submitted_by_user"
+    assert body["submission_reference"] == "DEMO-123456"
+    replay = await client.post(f"/v1/appeals/{aid}/mark-submitted", json=report)
+    assert replay.status_code == 200
+    other = await client.post(
+        f"/v1/appeals/{aid}/mark-submitted", json={**report, "idempotency_key": "k2"}
+    )
+    assert other.status_code == 409
+    # After submission nothing can change.
+    assert (await client.put(f"/v1/appeals/{aid}/fields", json=FIELDS_BODY)).status_code == 409
+    assert (await client.post(f"/v1/appeals/{aid}/cancel")).status_code == 409
+    resp = await client.post(f"/v1/appeals/{aid}/autofill", json={**fill, "confirm": True})
+    assert resp.status_code == 409
+
+
+async def test_authority_target_uses_real_site_profile(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    approved = await to_approved(client)
+    resp = await client.post(
+        f"/v1/appeals/{approved['id']}/autofill",
+        json={"text_hash": approved["draft"]["text_hash"], "target": "authority", "confirm": True},
+    )
+    assert resp.status_code == 200
+    pkg = resp.json()
+    assert pkg["is_demo"] is False
+    assert pkg["start_url"].startswith("https://www.tel-aviv.gov.il/")
+    assert pkg["verified_fields"] is False
+
+
+async def test_authority_target_refused_without_profile(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    resp = await upload(client)
+    aid = resp.json()["id"]
+    await client.put(f"/v1/appeals/{aid}/fields", json={**FIELDS_BODY, "authority": "עיריית אילת"})
+    await client.put(f"/v1/appeals/{aid}/answers", json=ANSWERS_BODY)
+    drafted = (await client.post(f"/v1/appeals/{aid}/drafts")).json()
+    assert drafted["autofill_sites"] == ["demo"]
+    body = fill_placeholders(drafted["draft"]["body"])
+    draft = (await client.put(f"/v1/appeals/{aid}/drafts/current", json={"body": body})).json()[
+        "draft"
+    ]
+    await client.post(
+        f"/v1/appeals/{aid}/approve",
+        json={"draft_id": draft["id"], "text_hash": draft["text_hash"]},
+    )
+    resp = await client.post(
+        f"/v1/appeals/{aid}/autofill",
+        json={"text_hash": draft["text_hash"], "target": "authority", "confirm": True},
+    )
+    assert resp.status_code == 422 and resp.json()["error"]["code"] == "NO_SITE_PROFILE"
+
+
+async def test_demo_form_is_served_and_labelled(client: httpx.AsyncClient) -> None:
+    resp = await client.get("/v1/appeals/demo-form")
+    assert resp.status_code == 200
+    assert "טופס הדגמה" in resp.text and "אינו אתר של רשות" in resp.text
+
+
+async def test_editing_draft_clears_approval(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    approved = await to_approved(client)
+    aid = approved["id"]
+    old = approved["draft"]
+    resp = await client.put(
+        f"/v1/appeals/{aid}/drafts/current", json={"body": old["body"] + "\nתוספת."}
+    )
+    assert resp.json()["status"] == "drafted"
+    assert resp.json()["draft"]["approved"] is False
+    # The old approved hash can no longer be used to submit.
+    resp = await client.post(
+        f"/v1/appeals/{aid}/autofill",
+        json={"text_hash": old["text_hash"], "target": "demo", "confirm": True},
+    )
+    assert resp.status_code == 409
+    # Approving a stale draft id is refused.
+    resp = await client.post(
+        f"/v1/appeals/{aid}/approve", json={"draft_id": old["id"], "text_hash": old["text_hash"]}
+    )
+    assert resp.status_code == 409 and resp.json()["error"]["code"] == "DRAFT_CHANGED"
+
+
+async def test_changing_fields_after_approval_requires_new_draft(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    approved = await to_approved(client)
+    aid = approved["id"]
+    resp = await client.put(
+        f"/v1/appeals/{aid}/fields", json={**FIELDS_BODY, "location": "אבן גבירול 5"}
+    )
+    assert resp.json()["status"] == "confirmed"
+    resp = await client.post(
+        f"/v1/appeals/{aid}/autofill",
+        json={"text_hash": approved["draft"]["text_hash"], "target": "demo", "confirm": True},
+    )
+    assert resp.status_code == 409
+
+
+async def test_duplicate_file_upload_refused(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    first = (await upload(client)).json()
+    resp = await upload(client)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "DUPLICATE_APPEAL"
+    assert resp.json()["error"]["details"]["existing_appeal_id"] == first["id"]
+
+
+async def test_duplicate_ticket_number_refused_until_cancelled(
+    client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    a = (await upload(client, PNG + b"a")).json()["id"]
+    b = (await upload(client, PNG + b"b")).json()["id"]
+    assert (await client.put(f"/v1/appeals/{a}/fields", json=FIELDS_BODY)).status_code == 200
+    resp = await client.put(f"/v1/appeals/{b}/fields", json=FIELDS_BODY)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["details"]["existing_appeal_id"] == a
+    # Authority given as free text normalizes to the same key: still a duplicate.
+    resp = await client.put(
+        f"/v1/appeals/{b}/fields", json={**FIELDS_BODY, "authority": "עיריית תל אביב-יפו"}
+    )
+    assert resp.status_code == 409
+    cancelled = await client.post(f"/v1/appeals/{a}/cancel")
+    assert cancelled.json()["status"] == "cancelled"
+    assert cancelled.json()["document"]["deleted"] is True
+    assert (await client.put(f"/v1/appeals/{b}/fields", json=FIELDS_BODY)).status_code == 200
+
+
+async def test_other_users_may_appeal_same_ticket_number(
+    client: httpx.AsyncClient, other_client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    a = (await upload(client)).json()["id"]
+    b = (await upload(other_client)).json()["id"]
+    assert (await client.put(f"/v1/appeals/{a}/fields", json=FIELDS_BODY)).status_code == 200
+    assert (await other_client.put(f"/v1/appeals/{b}/fields", json=FIELDS_BODY)).status_code == 200
+
+
+async def test_db_unique_index_blocks_concurrent_duplicates(
+    db_session: AsyncSession, client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    a = (await upload(client, PNG + b"a")).json()["id"]
+    b = (await upload(client, PNG + b"b")).json()["id"]
+    rows = (await db_session.execute(select(Appeal))).scalars().all()
+    assert {str(r.id) for r in rows} == {a, b}
+    for r in rows:
+        r.ticket_number, r.authority = "999999", "tel_aviv"
+    with pytest.raises(IntegrityError):
+        await db_session.commit()
+    await db_session.rollback()
+
+
+async def test_list_mine_only_shows_own(
+    client: httpx.AsyncClient, other_client: httpx.AsyncClient, fake_extractor: FakeExtractor
+) -> None:
+    await upload(client)
+    await asyncio.sleep(0)
+    assert len((await client.get("/v1/appeals")).json()) == 1
+    assert (await other_client.get("/v1/appeals")).json() == []
+
+
+def test_fill_placeholders_helper() -> None:
+    assert "[" not in fill_placeholders("[שם מלא] [מספר תעודת זהות]")

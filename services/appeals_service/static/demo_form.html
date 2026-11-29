@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>טופס הדגמה: בקשה לביטול דוח חניה</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#5b6475; --line:#d5d9e0; --accent:#2b59c3; --warn:#fff4d6; --warn-line:#e0b23a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171c; --card:#1e232b; --text:#e8ebf0; --muted:#a2abb9; --line:#343b47; --accent:#7aa2ff; --warn:#3a3118; --warn-line:#a8842a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font: 16px/1.5 system-ui, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 640px; margin: 24px auto; padding: 0 16px; }
+  .banner { background:var(--warn); border:1px solid var(--warn-line); border-radius:8px; padding:12px 14px; margin-bottom:16px; }
+  form, .done { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; }
+  label { display:block; font-weight:600; margin:14px 0 6px; }
+  input[type=text], textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; font:inherit; }
+  textarea { min-height: 220px; }
+  .check { display:flex; gap:8px; align-items:flex-start; margin-top:16px; font-weight:400; }
+  button { margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:6px; padding:10px 18px; font:inherit; cursor:pointer; }
+  .muted { color:var(--muted); font-size:14px; }
+  .err { color:#c0392b; margin-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="banner" role="note">
+    <strong>טופס הדגמה של Just4Park.</strong> זה אינו אתר של רשות כלשהי, ושום דבר לא נשלח מכאן.
+    הטופס משמש להדגמת המילוי האוטומטי: המערכת ממלאת, ואתה קורא, מסמן ולוחץ "שליחה" בעצמך.
+  </div>
+  <form id="f" novalidate>
+    <h1>בקשה לביטול דוח חניה (הדגמה)</h1>
+    <label for="ticket">מספר דוח</label>
+    <input type="text" id="ticket" name="ticket" inputmode="numeric">
+    <label for="plate">מספר רכב</label>
+    <input type="text" id="plate" name="plate">
+    <label for="tz">תעודת זהות</label>
+    <input type="text" id="tz" name="tz" inputmode="numeric">
+    <label for="name">שם מלא</label>
+    <input type="text" id="name" name="name">
+    <label for="reason">נימוקי הבקשה</label>
+    <textarea id="reason" name="reason"></textarea>
+    <label class="check"><input type="checkbox" id="decl"> קראתי את הבקשה, הפרטים נכונים, ואני מגיש/ה אותה בעצמי.</label>
+    <button type="submit">שליחה</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <div class="done" id="done" hidden>
+    <h1>הבקשה התקבלה (הדגמה)</h1>
+    <p>מספר אסמכתא: <strong id="ref" dir="ltr"></strong></p>
+    <p class="muted">העתק את המספר וחזור ל-Just4Park כדי לסמן "הגשתי". זהו מספר לדוגמה בלבד.</p>
+  </div>
+</main>
+<script>
+  document.getElementById("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var err = document.getElementById("err");
+    var required = ["ticket", "tz", "name", "reason"];
+    for (var i = 0; i < required.length; i++) {
+      if (!document.getElementById(required[i]).value.trim()) { err.textContent = "יש למלא את כל השדות."; return; }
+    }
+    if (!document.getElementById("decl").checked) { err.textContent = "יש לסמן שקראת את הבקשה."; return; }
+    var ref = "DEMO-" + String(Math.floor(100000 + Math.random() * 900000));
+    document.getElementById("ref").textContent = ref;
+    document.getElementById("f").hidden = true;
+    document.getElementById("done").hidden = false;
+  });
+</script>
+</body>
+</html>

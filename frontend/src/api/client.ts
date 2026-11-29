@@ -9,6 +9,7 @@ export const API = {
   lots: "/api/lots",
   marketplace: "/api/marketplace",
   assistant: "/api/assistant",
+  appeals: "/api/appeals",
   cv: "/api/cv",
 } as const;
 

@@ -152,6 +152,119 @@ export interface ApiErrorBody {
   error: { code: string; message: string; details: unknown };
 }
 
+// --- appeals (services/shared/schemas/appeal.py) ---
+
+export type AppealStatus =
+  | "uploaded"
+  | "extracted"
+  | "confirmed"
+  | "drafted"
+  | "approved"
+  | "pending_user_submit"
+  | "submitted_by_user"
+  | "cancelled";
+
+export interface AppealField {
+  value: string | null;
+  confidence: number;
+  uncertain: boolean;
+  problem: string | null;
+  source: "extracted" | "user";
+}
+
+export interface AppealRule {
+  id: string;
+  title: string;
+  text: string;
+  source: string;
+}
+
+export interface AppealQuestion {
+  key: string;
+  text: string;
+  blocking: boolean;
+}
+
+export interface AppealDraft {
+  id: string;
+  version: number;
+  body: string;
+  text_hash: string;
+  citations: { id: string; title: string; source: string; quote: string }[];
+  edited_by_user: boolean;
+  approved: boolean;
+  unfilled_placeholders: string[];
+}
+
+export interface Appeal {
+  id: string;
+  status: AppealStatus;
+  fields: Record<string, AppealField>;
+  ground: string | null;
+  facts: string | null;
+  evidence: string | null;
+  review: {
+    deadline: { deadline: string; days_left: number; status: "ok" | "soon" | "passed" } | null;
+    route: AppealRule | null;
+    rules: AppealRule[];
+    questions: AppealQuestion[];
+    warnings: string[];
+    can_draft: boolean;
+  };
+  draft: AppealDraft | null;
+  document: {
+    content_type: string;
+    size_bytes: number;
+    uploaded_at: string;
+    purge_after: string;
+    deleted: boolean;
+  } | null;
+  extraction_ok: boolean;
+  autofill_target: string | null;
+  autofill_sites: ("demo" | "authority")[];
+  submission_reference: string | null;
+  submitted_at: string | null;
+  created_at: string;
+  disclaimer: string;
+}
+
+export interface AppealSummary {
+  id: string;
+  status: AppealStatus;
+  ticket_number: string | null;
+  authority: string | null;
+  violation_date: string | null;
+  created_at: string;
+  submission_reference: string | null;
+}
+
+export interface AppealsMeta {
+  grounds: { key: string; label: string }[];
+  authorities: { key: string; label: string }[];
+  disclaimer: string;
+}
+
+export interface AppealFieldsUpdate {
+  ticket_number: string;
+  authority: string;
+  violation_date: string;
+  violation_reason: string;
+  vehicle_plate?: string | null;
+  location?: string | null;
+  amount?: string | null;
+}
+
+export interface AutofillPackage {
+  version: number;
+  appeal_id: string;
+  target: "demo" | "authority";
+  is_demo: boolean;
+  start_url: string;
+  note: string;
+  fields: { key: string; title: string; labels: string[]; value: string }[];
+  never_submit: true;
+}
+
 /** Gate camera (cv-edge-service + public-lots-service gate counting). */
 export interface GateCount {
   lot_id: string;

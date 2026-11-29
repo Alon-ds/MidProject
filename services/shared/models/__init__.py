@@ -1,3 +1,10 @@
+from services.shared.models.appeal import (
+    APPEAL_ACTIVE_UNIQUE,
+    Appeal,
+    AppealDocument,
+    AppealDraft,
+    AppealStatus,
+)
 from services.shared.models.booking import (
     Booking,
     BookingStatus,
@@ -19,6 +26,11 @@ from services.shared.models.rag import RagChunk
 from services.shared.models.user import Routine, Trip, User
 
 __all__ = [
+    "APPEAL_ACTIVE_UNIQUE",
+    "Appeal",
+    "AppealDocument",
+    "AppealDraft",
+    "AppealStatus",
     "AvailabilityWindow",
     "Booking",
     "BookingStatus",
