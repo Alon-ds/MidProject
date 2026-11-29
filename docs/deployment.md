@@ -13,6 +13,10 @@ Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
 
 ## One-time EC2 setup (Ubuntu 24.04, user `ubuntu`)
 
+0. **Instance size:** use at least a `t3.small` (2 GB RAM), or add a 2 GB swap file on smaller
+   instances (`sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile
+   && sudo swapon /swapfile`; add it to `/etc/fstab`). `npm ci && vite build` in deploy.sh
+   runs out of memory on 1 GB machines.
 1. **Security group:** inbound 22 (your IP / GitHub runners), 80 and 443.
 2. **Packages**
 
@@ -58,7 +62,10 @@ Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
    file), and a `DATABASE_URL` password with `@`, `/` or `:` must be URL-encoded.
 
    With `ENV=prod` the services refuse to start if `JWT_SECRET` is empty/the dev default
-   or `INTERNAL_API_KEY` is empty, and the dev-login endpoint is disabled.
+   or `INTERNAL_API_KEY` is empty, and the dev-login endpoint is disabled. `ENV` defaults to
+   `prod` when unset; local development must set `ENV=dev` (see `.env.example`).
+   `VOYAGE_API_KEY` is optional (blank = built-in hashing embedder); changing it changes the
+   embeddings, so re-run the RAG indexer afterwards.
    In the Google Cloud console, add `https://<domain>/auth/callback` as an authorized
    redirect URI.
 
@@ -69,11 +76,21 @@ Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
    bash /opt/just4park/scripts/deploy.sh
    ```
 
-7. **Seed data and RAG index** (once, after the first deploy):
+7. **Verify the GIS field names (before any demo):** the attribute names in `FIELD_MAP`
+   (`services/public_lots_service/services/gis_client.py`) were written without access to the
+   live layer and are **unverified**. Open
+   `https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/970?f=json`, compare its
+   `fields` list with `FIELD_MAP` (lot id, name, status, day/night tariff) and the status
+   labels in `STATUS_MAP`, and fix them if they differ. If they are wrong, ingestion finds
+   no lots: `POST /v1/lots/ingest` then answers 502 `GIS_UNAVAILABLE` (and the Lambda fails
+   and retries) instead of silently succeeding.
+
+8. **Seed data and RAG index** (once, after the first deploy):
 
    ```bash
    cd /opt/just4park && set -a && source /etc/just4park/env && set +a
-   .venv/bin/python -m scripts.seed_lots
+   .venv/bin/python -m scripts.seed_lots   # needs working GIS access; the bundled sample
+                                           # fallback is refused unless ENV=dev
    .venv/bin/python -m services.ai_service.rag.indexer docs/rag
    ```
 
@@ -84,7 +101,9 @@ deploy user needs passwordless sudo (the EC2 default).
 
 `.github/workflows/cd.yml` runs after the **CI** workflow succeeds on a push to `main`
 (and can be started manually via *Run workflow*). It SSHes in, runs
-`git fetch && git reset --hard origin/main`, then `scripts/deploy.sh`. Until the secrets
+`git fetch && git reset --hard <sha>`, then `scripts/deploy.sh <sha>`, where `<sha>` is the
+exact commit CI tested (validated as a 40-hex SHA; `scripts/deploy.sh` alone deploys
+`origin/main`). Until the secrets
 exist it skips with a notice instead of failing.
 
 Add under *Settings > Secrets and variables > Actions*:

@@ -26,7 +26,16 @@ jobs:
       EC2_HOST: ${{ secrets.EC2_HOST }}
       EC2_USER: ${{ secrets.EC2_USER }}
       EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      # Deploy exactly the commit CI tested (not whatever origin/main is by now).
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
+      - name: Validate commit SHA
+        run: |
+          if ! [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::DEPLOY_SHA is not a 40-hex commit SHA: $DEPLOY_SHA"
+            exit 1
+          fi
+
       - name: Check deploy secrets
         id: check
         run: |
@@ -49,4 +58,4 @@ jobs:
         if: steps.check.outputs.configured == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
-            'cd /opt/just4park && git fetch --prune origin && git reset --hard origin/main && bash scripts/deploy.sh'
+            "cd /opt/just4park && git fetch --prune origin && git reset --hard $DEPLOY_SHA && bash scripts/deploy.sh $DEPLOY_SHA"

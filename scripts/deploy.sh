@@ -4,6 +4,8 @@
 #
 # Python deps are installed editable (`pip install -e .`): the services run from
 # the /opt/just4park checkout, so a `git reset` is all it takes to update code.
+#
+# Usage: deploy.sh [COMMIT_SHA]   (default: origin/main; CD passes the SHA that CI tested)
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/just4park}"
@@ -15,11 +17,17 @@ HEALTH_ENDPOINTS=(user:8001 lots:8002 marketplace:8003 ai:8004)
 
 log() { printf '==> %s\n' "$*"; }
 
+TARGET="${1:-origin/main}"
+if [ "$TARGET" != "origin/main" ] && ! [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Usage: deploy.sh [40-hex commit SHA]; got: $TARGET" >&2
+  exit 2
+fi
+
 cd "$APP_DIR"
 
-log "Updating code"
+log "Updating code ($TARGET)"
 git fetch --prune origin
-git reset --hard origin/main
+git reset --hard "$TARGET"
 
 log "Python environment"
 if [ ! -x .venv/bin/python ]; then
