@@ -18,9 +18,9 @@ One app that unifies **multi-source parking inventory** and puts an **AI agent**
 - 📹 **"Dumb" lots** — private/commercial TLV lots with no sensors; connected via a **camera + car-counting (CV)** that streams occupancy — another occupancy-provider.
 - 🏠 **Private spots ("Airbnb for parking")** — owners list a spot per day/night; drivers book + pay.
 - 🔮 **Forecast** — when there's no live reading, fill in **predicted occupancy** from historical stats, flagged as an estimate.
-- 🤖 **AI agent** — learns your routine (or takes a manual destination) and recommends/books the best option by availability, price, distance. Chat + proactive suggestions; RAG for lot questions. Traced with Langfuse. Services do search + **ranking** deterministically; the **LangGraph agent orchestrates** (picks tools, phrases the answer).
+- 🤖 **AI agent** — learns your routine (or takes a manual destination) and recommends/books the best option by availability, price, distance. Chat + proactive suggestions; RAG for lot questions. Traced with Langfuse. **Built: the agent never books** — it proposes a `pending_action` (quote + confirm) and the user confirms in the UI. Services do search + **ranking** deterministically; the **LangGraph agent orchestrates** (picks tools, phrases the answer).
 
-**Scope for the slice:** real payments → **mock**; public lots → status only (no reservation); multi-city → TLV only (designed for expansion); ratings → minimal. CV ships as a **demo on sample video** + a full provider adapter; field rollout is future.
+**Scope for the slice:** real payments → **mock**; public lots → status only (no reservation); multi-city → TLV only (designed for expansion); ratings → minimal. **Built: CV cameras / "dumb" lots are not implemented** (future); reviews are not implemented.
 
 ## 3. Main user flow
 
@@ -63,19 +63,16 @@ graph TD
     end
     subgraph Ingest["Async ingestion"]
         LAM[Lambda + EventBridge]
-        SQS[(SQS)]
     end
-    subgraph Edge["Edge · dumb lots"]
+    subgraph Edge["Edge · dumb lots (future)"]
         CAM[Camera + YOLO on-device]
     end
     subgraph Store["Data stores"]
         PG[(RDS Postgres + pgvector)]
-        TSB[(Occupancy history)]
-        S3[(S3 · RAG / sample video)]
     end
     subgraph Ext["External"]
         TLV[TLV GIS API]
-        GM[Google Maps]
+        OSM[OpenStreetMap tiles]
         GO[Google OAuth]
         LF[Langfuse]
     end
@@ -86,19 +83,19 @@ graph TD
     AI --> USR
     AI --> PUB
     AI --> MKT
-    LAM -->|poll| TLV
-    LAM --> SQS --> PUB
-    CAM -->|occupancy| PUB
-    PUB --> TSB
+    LAM -->|POST /v1/lots/ingest| PUB
+    PUB -->|fetch| TLV
+    CAM -.->|future| PUB
+    PUB --> PG
     USR --> PG
     MKT --> PG
     AI --> PG
     AI --> LF
     USR --> GO
-    UI --> GM
+    UI --> OSM
 ```
 
-`public-lots-service` runs an abstract **occupancy-provider** with three sources in descending priority: `live` (API/camera) → `forecast` (history) → `seeded` (fallback). Adding a city or camera = a new adapter, no change elsewhere.
+`public-lots-service` runs an abstract **occupancy-provider** with three sources in descending priority: `live` (API/camera) → `forecast` (history) → `seeded` (fallback). **Built:** `live` (GIS snapshots) → `forecast` (LotStat) → `unknown`; no camera adapter yet. Adding a city or camera = a new adapter, no change elsewhere.
 
 | Service | Responsibility | Owns (data / external) |
 |---|---|---|
@@ -107,7 +104,7 @@ graph TD
 | `marketplace-service` | Listings, availability, bookings, **mock** payment, reviews | Listings, bookings |
 | `ai-service` | LangGraph agent (calls the 3 services as tools) + RAG + Langfuse tracing | Vector store |
 
-**Data sources (verified):** TLV GIS **layer 970** — 94 lots, name/address/lat-lon, **live status** (free/few/full/active/closed), day+night tariff, public ArcGIS REST, **no key** (status is a coarse flag; ~38/94 lack occupancy → forecast). **Layer 556** — 249 lots, location only. **CV cameras** — entry/exit counting at the edge, counting only (no faces/plates). **Forecast:** occupancy snapshots are aggregated into a per-lot `hour × day-of-week` profile with a confidence score; when no fresh reading exists, predicted occupancy is served (flagged), and confidence feeds the ranking.
+**Data sources (verified):** TLV GIS **layer 970** — 94 lots, name/address/lat-lon, **live status** (free/few/full/active/closed), day+night tariff, public ArcGIS REST, **no key** (status is a coarse flag; ~38/94 lack occupancy → forecast). **Layer 556** — 249 lots, location only. **CV cameras** — entry/exit counting at the edge, counting only (no faces/plates). **Forecast:** occupancy snapshots are aggregated into a per-lot `hour × day-of-week` profile with a confidence score; when no live snapshot exists, predicted occupancy is served (flagged), and confidence feeds the ranking. **Built details:** `LotStat` is keyed by Asia/Jerusalem local weekday (Mon=0) and hour; a stale snapshot (>10 min) keeps its status but its confidence is halved in ranking; lots without a tariff get a neutral price score.
 
 ## 5. Functional & non-functional requirements
 
@@ -124,9 +121,9 @@ graph TD
 **Non-functional**
 - Automated tests in CI; TLV API + payment mocked.
 - Live status polled every ~2–3 min; a reading >10 min is flagged "not current"; UI marks predicted/fallback data.
-- Instant bookings (no host approval in the slice); DB prevents overlapping dates. Lifecycle: `pending → confirmed → cancelled`.
+- Instant bookings (no host approval in the slice); DB prevents overlapping dates. Lifecycle: **built** as quote (15 min TTL) → idempotent booking `confirmed` → `cancelled`/`completed` (enum also holds `held`, `in_use`, `disputed`).
 - CI on every PR; CD to EC2 on merge to `main`.
-- All LLM calls traced in Langfuse (cloud). Auth: Google OAuth 2.0 + JWT.
+- All LLM calls traced in Langfuse (cloud). Auth: Google OAuth 2.0 + JWT (**built:** `POST /auth/dev-login` exists only when `ENV=dev`; non-dev refuses to start with default secrets).
 - Structured errors + defined non-happy-path behavior. Multi-city ready (city as a first-class field).
 
 ## 6. Data model
@@ -227,19 +224,19 @@ Relational data (USER/LISTING/BOOKING) in RDS; `OCCUPANCY_SNAPSHOT` is high-volu
 
 | Concern | AWS service |
 |---|---|
-| Services + CD target | EC2 |
-| Ingest city status (poll layer 970) | Lambda + EventBridge → SQS → `public-lots-service` |
-| Aggregate history → LOT_STAT | Scheduled Lambda (EventBridge) |
+| Services + CD target | EC2: systemd units + nginx (+ Let's Encrypt), no Docker (`docs/deployment.md`) |
+| Ingest city status (poll layer 970) | EventBridge (every 2 min) → Lambda → `POST /v1/lots/ingest` on `public-lots-service` over HTTPS with `X-Internal-Key` (**built**, see `docs/aws-setup.md`; SQS decoupling is a future step) |
+| Aggregate history → LOT_STAT | Future; **built:** synthetic LotStat seeded by `scripts/seed_lots.py` |
 | Relational data | RDS (Postgres) |
-| Occupancy history (time-series) | Timestream (or DynamoDB TTL) |
-| Camera event ingestion | API Gateway → `public-lots-service` |
-| RAG docs + CV sample video | S3 |
-| Vector store for RAG | pgvector in RDS |
+| Occupancy history (time-series) | **Built:** Postgres table (Timestream if volume warrants) |
+| Camera event ingestion | Future |
+| RAG docs | **Built:** `docs/rag` in the repo, indexed into pgvector (S3 / CV video future) |
+| Vector store for RAG | pgvector in Postgres; embeddings from Voyage when `VOYAGE_API_KEY` is set, else an offline hashing embedder |
 | Logs / metrics | CloudWatch |
 | LLM tracing | Langfuse (cloud) |
 | Sign-in | Google OAuth 2.0 |
 | Agent LLM | Claude (`claude-sonnet-5-5`) |
-| Geocoding + navigation | Google Maps |
+| Map + geocoding + navigation | **Built:** OpenStreetMap tiles via Leaflet, a bundled Tel Aviv places list for geocoding, and a Google Maps deep link for navigation |
 
 ## 8. Test plan
 

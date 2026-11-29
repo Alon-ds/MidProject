@@ -7,12 +7,12 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatResult
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from services.ai_service.main import app as ai_app
 from services.ai_service.routes import assistant
 from services.public_lots_service.services.gis_client import GISLotRaw
-from services.shared.models import Booking, BookingStatus, LotStatus, Payment
+from services.shared.models import Booking, BookingStatus, LotStatus, OccupancySnapshot, Payment
 from tests.ai_service.conftest import fake_retriever
 from tests.ai_service.fakes import ScriptedChatModel, tool_call
 from tests.integration.conftest import INTERNAL_KEY, Services
@@ -279,3 +279,26 @@ async def test_concurrent_bookings_only_one_wins(services_up: Services) -> None:
     assert await count_confirmed(stack) == 1
     async with stack.session_factory() as session:
         assert await session.scalar(select(func.count()).select_from(Payment)) == 1
+
+
+async def test_ingested_readings_turn_stale_after_ten_minutes(
+    services_up: Services, stub_gis: Callable[[list], None]
+) -> None:
+    stack = services_up
+    stub_gis(GIS_LOTS)
+    driver = await stack.login("driver@example.com")
+    await stack.lots.post("/v1/lots/ingest", headers={"X-Internal-Key": INTERNAL_KEY})
+    params = {"lat": DIZENGOFF[0], "lon": DIZENGOFF[1], "radius_m": 1000}
+
+    fresh = (await stack.lots.get("/v1/lots/search", params=params, headers=driver)).json()["lots"]
+    assert fresh and not any(lot["is_stale"] for lot in fresh)
+
+    async with stack.session_factory() as session:
+        await session.execute(
+            update(OccupancySnapshot).values(
+                fetched_at=OccupancySnapshot.fetched_at - timedelta(minutes=11)
+            )
+        )
+        await session.commit()
+    aged = (await stack.lots.get("/v1/lots/search", params=params, headers=driver)).json()["lots"]
+    assert aged and all(lot["is_stale"] and lot["freshness_minutes"] > 10 for lot in aged)
