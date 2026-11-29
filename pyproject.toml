@@ -22,10 +22,15 @@ dependencies = [
     "langchain-anthropic>=1,<2",
     "langchain-core>=1,<2",
     "langfuse>=3,<6",
+    "anthropic>=0.40,<3",
+    "cryptography>=42",
+    "python-multipart<1",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]
+# Local only: scripts/appeal_autofill.py (then run `playwright install chromium`)
+autofill = ["playwright"]
 
 [tool.setuptools.packages.find]
 include = ["services*"]
@@ -60,4 +65,4 @@ ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Security"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Query", "fastapi.Security"]

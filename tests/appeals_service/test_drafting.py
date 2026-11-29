@@ -1,0 +1,119 @@
+from datetime import date
+
+from services.appeals_service.services import drafting, rules
+
+TODAY = date(2026, 11, 29)
+
+
+def confirmed(**overrides: str) -> dict[str, dict[str, object]]:
+    values = {
+        "ticket_number": "12345678",
+        "authority": "tel_aviv",
+        "violation_date": "2026-11-20",
+        "violation_reason": "חניה באזור אדום לבן",
+        "vehicle_plate": "1234567",
+        "location": "רחוב דיזנגוף 100",
+        "amount": "250",
+        **overrides,
+    }
+    return {
+        k: {"value": v, "confidence": 1.0, "uncertain": False, "problem": None, "source": "user"}
+        for k, v in values.items()
+    }
+
+
+FACTS = "התמרור היה מוסתר על ידי ענפי עץ."
+
+
+def test_rules_corpus_loads_every_referenced_rule() -> None:
+    loaded = rules.load_rules()
+    referenced = {a.route_rule for a in rules.AUTHORITIES.values()}
+    referenced |= {g.rule_id for g in rules.GROUNDS.values()}
+    referenced |= {"gen-deadline", "gen-cancel-grounds"}
+    assert referenced <= set(loaded)
+
+
+def test_authority_normalization() -> None:
+    assert rules.normalize_authority("עיריית תל אביב-יפו") == "tel_aviv"
+    assert rules.normalize_authority("Tel Aviv") == "tel_aviv"
+    assert rules.normalize_authority("עיריית אילת") is None
+
+
+def test_deadline_statuses() -> None:
+    assert rules.check_deadline(date(2026, 11, 20), TODAY).status == "ok"
+    soon = rules.check_deadline(date(2026, 9, 5), TODAY)
+    assert soon.status == "soon" and soon.days_left == 5
+    assert rules.check_deadline(date(2026, 8, 1), TODAY).status == "passed"
+
+
+def test_review_asks_for_ground_then_facts() -> None:
+    rv = drafting.review(confirmed(), None, None, {}, TODAY)
+    assert [q.key for q in rv.questions] == ["ground"]
+    assert not rv.can_draft
+    assert rv.route is not None and rv.route.id == "tlv-route"
+
+    rv = drafting.review(confirmed(), "signage_unclear", "", {}, TODAY)
+    assert {q.key for q in rv.questions} == {"facts", "evidence"}
+    assert not rv.can_draft
+
+    rv = drafting.review(confirmed(), "signage_unclear", FACTS, {}, TODAY)
+    assert rv.can_draft  # evidence question is non-blocking
+
+
+def test_reason_keywords_surface_matching_rule() -> None:
+    rv = drafting.review(confirmed(), None, None, {}, TODAY)
+    assert "gen-signage" in {r.id for r in rv.rules}  # "אדום לבן" in the reason
+
+
+def test_uncertain_or_missing_field_blocks() -> None:
+    fields = confirmed()
+    fields["ticket_number"]["uncertain"] = True
+    del fields["violation_reason"]
+    rv = drafting.review(fields, "signage_unclear", FACTS, {}, TODAY)
+    keys = {q.key for q in rv.questions if q.blocking}
+    assert keys == {"field:ticket_number", "field:violation_reason"}
+
+
+def test_passed_deadline_blocks_drafting() -> None:
+    rv = drafting.review(
+        confirmed(violation_date="2026-08-01"), "signage_unclear", FACTS, {}, TODAY
+    )
+    assert "deadline" in {q.key for q in rv.questions if q.blocking}
+
+
+def test_unknown_authority_warns_without_route() -> None:
+    rv = drafting.review(confirmed(authority="עיריית אילת"), "paid", FACTS, {}, TODAY)
+    assert rv.route is None
+    assert rv.warnings
+
+
+def test_draft_uses_only_given_facts_and_cites_rules() -> None:
+    body, citations = drafting.build_draft(
+        confirmed(), "signage_unclear", FACTS, {"evidence": "צילום התמרור"}, TODAY
+    )
+    assert "עיריית תל אביב-יפו" in body
+    assert "מספר 12345678" in body
+    assert "20/11/2026" in body
+    assert FACTS in body
+    assert "מצורפות ראיות: צילום התמרור" in body
+    assert "18/02/2027" in body  # 90 days after 20/11/2026
+    assert {c["id"] for c in citations} == {"gen-signage", "gen-cancel-grounds", "gen-deadline"}
+    assert all(c["quote"] for c in citations)
+    # The ground text comes from the closed list, the facts only from the user.
+    assert rules.GROUNDS["signage_unclear"].label in body
+    assert drafting.unfilled_placeholders(body) == ["[שם מלא]", "[מספר תעודת זהות]"]
+
+
+def test_draft_omits_optional_parts_not_given() -> None:
+    fields = confirmed()
+    fields["vehicle_plate"]["value"] = None
+    fields["location"]["value"] = None
+    body, _ = drafting.build_draft(fields, "paid", FACTS, {"evidence": "אין"}, TODAY)
+    assert "לרכבי" in body
+    assert "מצורפות ראיות" not in body
+    assert " ב," not in body
+
+
+def test_text_hash_is_stable_sha256() -> None:
+    assert drafting.text_hash("abc") == drafting.text_hash("abc")
+    assert len(drafting.text_hash("abc")) == 64

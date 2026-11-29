@@ -1,0 +1,88 @@
+"""Runs the local autofill script's fill logic against the demo form in a real (headless)
+Chromium. Skipped when Playwright or its browser is not installed."""
+
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from scripts import appeal_autofill
+from services.appeals_service.services.autofill import build_package
+
+DEMO_HTML = (
+    Path(__file__).resolve().parents[2] / "services/appeals_service/static/demo_form.html"
+).read_text(encoding="utf-8")
+
+PKG = build_package(
+    appeal_id="a1",
+    target="demo",
+    authority="tel_aviv",
+    fields={"ticket_number": {"value": "12345678"}, "vehicle_plate": {"value": "1234567"}},
+    letter="לכבוד התובע העירוני, נוסח הבקשה.",
+    text_hash="0" * 64,
+    full_name="ישראל ישראלי",
+    id_number="000000018",
+)
+
+
+def test_package_refuses_non_https(tmp_path: Path) -> None:
+    bad = tmp_path / "p.json"
+    bad.write_text(json.dumps({**PKG, "start_url": "http://evil.example"}), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        appeal_autofill.load_package(bad)
+    good = tmp_path / "g.json"
+    good.write_text(json.dumps(PKG), encoding="utf-8")
+    assert appeal_autofill.load_package(good)["never_submit"] is True
+
+
+def _browser_check() -> None:
+    from playwright.sync_api import sync_playwright
+
+    exe = os.environ.get("PW_CHROMIUM") or (
+        "/opt/pw-browsers/chromium" if Path("/opt/pw-browsers/chromium").exists() else None
+    )
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(executable_path=exe, args=["--no-sandbox"])
+        except Exception as exc:  # noqa: BLE001
+            raise _NoBrowser(str(exc)) from exc
+        try:
+            page = browser.new_page()
+            page.set_content(DEMO_HTML)
+            page.evaluate(f"({appeal_autofill.PANEL_JS})({json.dumps(PKG, ensure_ascii=False)})")
+            filled = appeal_autofill.fill_page(page, PKG["fields"])
+            assert set(filled) == {
+                "ticket_number",
+                "vehicle_plate",
+                "id_number",
+                "full_name",
+                "letter",
+            }
+            assert page.input_value("#ticket") == "12345678"
+            assert page.input_value("#tz") == "000000018"
+            assert page.input_value("#reason") == "לכבוד התובע העירוני, נוסח הבקשה."
+            assert page.is_checked("#decl") is False  # the declaration stays for the user
+            assert page.is_visible("#f") and page.is_hidden("#done")  # nothing was submitted
+            assert page.locator("#j4p-autofill-panel").count() == 1
+            # A second pass leaves values the user may have edited alone.
+            page.fill("#name", "שם אחר")
+            appeal_autofill.fill_page(page, PKG["fields"])
+            assert page.input_value("#name") == "שם אחר"
+        finally:
+            browser.close()
+
+
+class _NoBrowser(Exception):
+    pass
+
+
+def test_fills_fields_but_never_submits_or_ticks() -> None:
+    pytest.importorskip("playwright.sync_api")
+    # Playwright's sync API runs its own event loop, so keep it off the test loop's thread.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            pool.submit(_browser_check).result(timeout=60)
+        except _NoBrowser as exc:
+            pytest.skip(f"no browser: {exc}")

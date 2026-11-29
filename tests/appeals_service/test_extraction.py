@@ -1,0 +1,93 @@
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from services.appeals_service.services import extraction
+from tests.appeals_service.conftest import GOOD_RAW, PDF, PNG, FakeExtractor
+
+
+def test_confident_fields_are_normalized_and_certain() -> None:
+    fields = extraction.build_fields(GOOD_RAW)
+    assert fields["ticket_number"] == {
+        "value": "12345678",
+        "confidence": 0.97,
+        "uncertain": False,
+        "problem": None,
+        "source": "extracted",
+    }
+    assert fields["authority"]["value"] == "tel_aviv"
+    assert fields["violation_date"]["value"] == "2026-11-20"
+    assert fields["amount"]["value"] == "250"
+
+
+def test_low_confidence_is_marked_uncertain() -> None:
+    fields = extraction.build_fields(GOOD_RAW)
+    assert fields["vehicle_plate"]["uncertain"] is True  # 0.6 < 0.8
+    assert fields["vehicle_plate"]["value"] == "12-345-67"
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "problem"),
+    [
+        ("ticket_number", "12AB", "format"),
+        ("authority", "עיריית אילת", "unknown_authority"),
+        ("violation_date", "20/11/2026", "format"),
+        ("violation_date", "2030-01-01", "future_date"),
+    ],
+)
+def test_invalid_values_lower_confidence(name: str, value: str, problem: str) -> None:
+    raw = {**GOOD_RAW, name: {"value": value, "confidence": 0.99}}
+    field = extraction.build_fields(raw)[name]
+    assert field["problem"] == problem
+    assert field["uncertain"] is True
+    assert field["confidence"] < extraction.UNCERTAIN_BELOW
+
+
+def test_missing_and_garbage_fields_are_uncertain() -> None:
+    fields = extraction.build_fields({"ticket_number": {"value": None, "confidence": 0.9}})
+    assert all(f["uncertain"] for f in fields.values())
+    assert fields["ticket_number"]["problem"] == "missing"
+    garbage = extraction.build_fields({"authority": "not-a-dict"})  # type: ignore[dict-item]
+    assert garbage["authority"]["value"] is None
+
+
+async def test_model_failure_falls_back_to_manual_entry() -> None:
+    extraction.set_extractor(FakeExtractor(fail=True))
+    try:
+        fields, ok = await extraction.extract_fields("image/png", PNG)
+    finally:
+        extraction.set_extractor(None)
+    assert ok is False
+    assert all(f["uncertain"] and f["value"] is None for f in fields.values())
+
+
+class _FakeMessages:
+    def __init__(self) -> None:
+        self.kwargs: dict[str, Any] = {}
+
+    async def create(self, **kwargs: Any) -> Any:
+        self.kwargs = kwargs
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="tool_use", name="record_ticket_fields", input=GOOD_RAW)]
+        )
+
+
+@pytest.mark.parametrize(
+    ("content_type", "data", "block_type"),
+    [("image/png", PNG, "image"), ("application/pdf", PDF, "document")],
+)
+async def test_anthropic_extractor_sends_vision_block_and_forces_tool(
+    content_type: str, data: bytes, block_type: str
+) -> None:
+    ex = extraction.AnthropicExtractor(model="test-model")
+    messages = _FakeMessages()
+    ex._client = SimpleNamespace(messages=messages)  # type: ignore[assignment]
+    raw = await ex.extract(content_type, data)
+    assert raw == GOOD_RAW
+    kw = messages.kwargs
+    assert kw["model"] == "test-model"
+    assert kw["tool_choice"] == {"type": "tool", "name": "record_ticket_fields"}
+    block = kw["messages"][0]["content"][0]
+    assert block["type"] == block_type
+    assert block["source"]["media_type"] == content_type

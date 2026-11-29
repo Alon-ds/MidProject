@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     LANGFUSE_HOST: str = "https://cloud.langfuse.com"
     VOYAGE_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
+    # Fernet key (urlsafe base64, 32 bytes) for ticket files at rest. Required when ENV != 'dev'.
+    # Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    APPEALS_FILE_KEY: str = ""
+    APPEALS_SERVICE_URL: str = "http://localhost:8005"
+    # Public URL of the demo appeal form (served by appeals-service), opened by the local autofill
+    # script. Production: https://<domain>/api/appeals/v1/appeals/demo-form
+    APPEALS_DEMO_FORM_URL: str = "http://localhost:5173/api/appeals/v1/appeals/demo-form"
     GIS_LAYER_970_URL: str = (
         "https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/970/query"
     )
