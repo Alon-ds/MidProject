@@ -1,0 +1,90 @@
+import type {
+  AssistantResponse,
+  Booking,
+  Listing,
+  ListingCreate,
+  ListingSearchItem,
+  ListingState,
+  LotSearchResult,
+  Quote,
+  Routine,
+  RoutineCreate,
+  TokenResponse,
+  User,
+} from "../types";
+import { API, http } from "./client";
+
+export interface SearchParams {
+  lat: number;
+  lon: number;
+  radius_m: number;
+  /** Arrival time (UTC ISO); more than 30 min ahead switches lots to the forecast. */
+  at?: string;
+}
+
+export const usersApi = {
+  devLogin: (email: string, roles: string[]) =>
+    http.post<TokenResponse>(`${API.users}/auth/dev-login`, { email, roles }).then((r) => r.data),
+  googleCallback: (code: string, state: string) =>
+    http
+      .get<TokenResponse>(`${API.users}/auth/google/callback`, {
+        params: { code, state },
+        withCredentials: true,
+      })
+      .then((r) => r.data),
+  me: () => http.get<User>(`${API.users}/auth/me`).then((r) => r.data),
+  becomeHost: () => http.post<User>(`${API.users}/auth/me/become-host`).then((r) => r.data),
+};
+
+export const routinesApi = {
+  list: () => http.get<Routine[]>(`${API.users}/v1/routines`).then((r) => r.data),
+  create: (body: RoutineCreate) =>
+    http.post<Routine>(`${API.users}/v1/routines`, body).then((r) => r.data),
+  remove: (id: string) => http.delete(`${API.users}/v1/routines/${id}`).then(() => undefined),
+};
+
+export const lotsApi = {
+  search: (p: SearchParams) =>
+    http.get<LotSearchResult>(`${API.lots}/v1/lots/search`, { params: p }).then((r) => r.data),
+};
+
+export const marketplaceApi = {
+  searchListings: (p: SearchParams & { start_at: string; end_at: string; max_price?: number }) =>
+    http
+      .get<ListingSearchItem[]>(`${API.marketplace}/v1/listings/search`, { params: p })
+      .then((r) => r.data),
+  myListings: () =>
+    http.get<Listing[]>(`${API.marketplace}/v1/listings/mine`).then((r) => r.data),
+  createListing: (body: ListingCreate) =>
+    http.post<Listing>(`${API.marketplace}/v1/listings`, body).then((r) => r.data),
+  setListingState: (id: string, state: ListingState) =>
+    http.put<Listing>(`${API.marketplace}/v1/listings/${id}`, { state }).then((r) => r.data),
+  createQuote: (listing_id: string, start_at: string, end_at: string) =>
+    http
+      .post<Quote>(`${API.marketplace}/v1/quotes`, { listing_id, start_at, end_at })
+      .then((r) => r.data),
+  getQuote: (id: string) =>
+    http.get<Quote>(`${API.marketplace}/v1/quotes/${id}`).then((r) => r.data),
+  confirmBooking: (quote_id: string, idempotency_key: string) =>
+    http
+      .post<Booking>(`${API.marketplace}/v1/bookings`, { quote_id, idempotency_key })
+      .then((r) => r.data),
+  myBookings: () =>
+    http.get<Booking[]>(`${API.marketplace}/v1/bookings/mine`).then((r) => r.data),
+  listingBookings: (listingId: string) =>
+    http
+      .get<Booking[]>(`${API.marketplace}/v1/listings/${listingId}/bookings`)
+      .then((r) => r.data),
+  cancelBooking: (id: string) =>
+    http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/cancel`).then((r) => r.data),
+};
+
+export const assistantApi = {
+  query: (message: string, conversation_id: string | null) =>
+    http
+      .post<AssistantResponse>(`${API.assistant}/v1/assistant/query`, {
+        message,
+        conversation_id,
+      })
+      .then((r) => r.data),
+};

@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: just4park
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d just4park"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  user-service:
+    build: .
+    command: uvicorn services.user_service.main:app --host 0.0.0.0 --port 8001
+    env_file: .env
+    environment:
+      ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  public-lots-service:
+    build: .
+    command: uvicorn services.public_lots_service.main:app --host 0.0.0.0 --port 8002
+    env_file: .env
+    environment:
+      ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  marketplace-service:
+    build: .
+    command: uvicorn services.marketplace_service.main:app --host 0.0.0.0 --port 8003
+    env_file: .env
+    environment:
+      ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ai-service:
+    build: .
+    command: uvicorn services.ai_service.main:app --host 0.0.0.0 --port 8004
+    env_file: .env
+    environment:
+      ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

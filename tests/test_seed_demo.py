@@ -1,0 +1,68 @@
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from scripts import seed_demo, seed_lots
+from services.shared.models import (
+    AvailabilityWindow,
+    Booking,
+    BookingStatus,
+    Listing,
+    OccupancySnapshot,
+    Payment,
+    PublicLot,
+    Routine,
+    User,
+)
+
+TABLES = [
+    User,
+    Listing,
+    AvailabilityWindow,
+    Booking,
+    Payment,
+    Routine,
+    PublicLot,
+    OccupancySnapshot,
+]
+
+
+async def counts(session: AsyncSession) -> dict[str, int]:
+    return {
+        t.__name__: int(await session.scalar(select(func.count()).select_from(t)) or 0)
+        for t in TABLES
+    }
+
+
+async def test_seed_demo_is_idempotent(db_session: AsyncSession, monkeypatch) -> None:
+    async def no_gis() -> list:
+        return []
+
+    monkeypatch.setattr(seed_lots, "fetch_layer_970", no_gis)
+    first = await seed_demo.seed(db_session)
+    after_first = await counts(db_session)
+    second = await seed_demo.seed(db_session)
+    assert await counts(db_session) == after_first
+    assert second == {"listings": 0, "bookings": 0, "occupancy_snapshots": 0, "routines": 0}
+    assert first["listings"] == 5 and first["bookings"] == 10 and first["routines"] == 2
+
+    assert after_first["User"] == 3
+    assert after_first["Payment"] == 10
+    emails = set((await db_session.execute(select(User.email))).scalars())
+    assert emails == {f"{n}@demo.just4park" for n in ("driver", "host", "both")}
+    subs = set((await db_session.execute(select(User.google_sub))).scalars())
+    assert subs == {f"dev:{e}" for e in emails}
+    statuses = set((await db_session.execute(select(Booking.status))).scalars())
+    assert {BookingStatus.CONFIRMED, BookingStatus.COMPLETED, BookingStatus.CANCELLED} <= statuses
+
+
+async def test_seed_demo_tolerates_existing_user(db_session: AsyncSession, monkeypatch) -> None:
+    async def no_gis() -> list:
+        return []
+
+    monkeypatch.setattr(seed_lots, "fetch_layer_970", no_gis)
+    db_session.add(User(email=seed_demo.HOST, google_sub="dev:other", roles=["driver"]))
+    await db_session.commit()
+    await seed_demo.seed(db_session)
+    host = (await db_session.execute(select(User).where(User.email == seed_demo.HOST))).scalar_one()
+    assert host.roles == ["host"]
+    assert await db_session.scalar(select(func.count()).select_from(User)) == 3

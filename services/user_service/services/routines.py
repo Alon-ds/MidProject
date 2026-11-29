@@ -1,0 +1,71 @@
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.shared.errors import FORBIDDEN, NOT_FOUND, AppError
+from services.shared.models import Routine, User
+from services.shared.schemas.user import RoutineCreate, RoutineOut
+
+
+def to_out(r: Routine) -> RoutineOut:
+    return RoutineOut(
+        id=r.id,
+        user_id=r.user_id,
+        label=r.label,
+        destination_lat=r.dest_lat,
+        destination_lon=r.dest_lon,
+        day_of_week=r.day_of_week,
+        departure_time=f"{r.hour:02d}:{r.minute:02d}",
+        city=r.city,
+    )
+
+
+def _apply(r: Routine, data: RoutineCreate) -> None:
+    r.label = data.label
+    r.dest_lat = data.destination_lat
+    r.dest_lon = data.destination_lon
+    r.day_of_week = data.day_of_week
+    r.hour = int(data.departure_time[:2])
+    r.minute = int(data.departure_time[3:])
+
+
+async def _owned(session: AsyncSession, user: User, routine_id: uuid.UUID) -> Routine:
+    routine = await session.get(Routine, routine_id)
+    if routine is None:
+        raise AppError(NOT_FOUND, "Routine not found", 404)
+    if routine.user_id != user.id:
+        raise AppError(FORBIDDEN, "Routine belongs to another user", 403)
+    return routine
+
+
+async def list_routines(session: AsyncSession, user: User) -> list[Routine]:
+    result = await session.execute(
+        select(Routine)
+        .where(Routine.user_id == user.id)
+        .order_by(Routine.day_of_week, Routine.hour)
+    )
+    return list(result.scalars())
+
+
+async def create_routine(session: AsyncSession, user: User, data: RoutineCreate) -> Routine:
+    routine = Routine(user_id=user.id)
+    _apply(routine, data)
+    session.add(routine)
+    await session.commit()
+    return routine
+
+
+async def update_routine(
+    session: AsyncSession, user: User, routine_id: uuid.UUID, data: RoutineCreate
+) -> Routine:
+    routine = await _owned(session, user, routine_id)
+    _apply(routine, data)
+    await session.commit()
+    return routine
+
+
+async def delete_routine(session: AsyncSession, user: User, routine_id: uuid.UUID) -> None:
+    routine = await _owned(session, user, routine_id)
+    await session.delete(routine)
+    await session.commit()

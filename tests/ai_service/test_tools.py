@@ -1,0 +1,171 @@
+import pytest
+
+from services.ai_service.agent.context import AgentContext
+from services.ai_service.agent.tools import TEL_AVIV_PLACES, build_tools
+from tests.ai_service.fakes import LISTING_ID, MockServices
+
+START, END = "2030-01-02T10:00:00+02:00", "2030-01-02T12:00:00+02:00"
+SEARCH = {
+    "destination_lat": 32.0753,
+    "destination_lon": 34.7747,
+    "radius_m": 800,
+    "start_at": START,
+    "end_at": END,
+}
+
+
+async def test_search_parking_marks_unknown_and_stale_explicitly(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    unknown_line = next(line for line in out.splitlines() if "lot-unknown" in line)
+    stale_line = next(line for line in out.splitlines() if "lot-stale" in line)
+    near_line = next(line for line in out.splitlines() if "lot-near" in line)
+    assert "אין נתון זמינות" in unknown_line
+    assert "פנוי" not in unknown_line
+    assert "נתון לא עדכני" in stale_line
+    assert "אין נתון" not in near_line and "לא עדכני" not in near_line
+    assert "פנוי" in near_line
+
+
+async def test_search_parking_includes_private_listings_with_ids(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    assert LISTING_ID in out
+    assert "חניה פרטית" in out
+
+
+async def test_search_parking_uses_shared_ranking_best_first(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    lines = [line for line in out.splitlines() if line[:2].strip().rstrip(".").isdigit()]
+    assert "lot-near" in lines[0]  # live AVAILABLE, closest, cheapest
+    assert "lot-unknown" in "".join(lines[-2:])
+
+
+async def test_search_parking_max_price_filters(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke({**SEARCH, "max_price": 11})
+    assert "lot-near" not in out  # 12/h tariff above the cap
+    assert "lot-unknown" in out
+    assert (
+        "max_price"
+        in next(
+            r for r in mock_services.requests if r.url.path == "/v1/listings/search"
+        ).url.query.decode()
+    )
+
+
+async def test_search_parking_partial_failure_still_reports_the_rest(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    mock_services.failing_prefixes.add("/v1/lots/search")
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    assert LISTING_ID in out
+    assert "חניונים ציבוריים" in out and "לא זמין" in out
+
+
+async def test_search_parking_both_down_is_an_error_string(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    mock_services.failing_prefixes.update({"/v1/lots", "/v1/listings"})
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    assert out.startswith("שגיאה")
+
+
+async def test_search_parking_naive_datetimes_are_treated_as_israel_time(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    args = {**SEARCH, "start_at": "2030-01-02T10:00:00", "end_at": "2030-01-02T12:00:00"}
+    await build_tools(ctx)["search_parking"].ainvoke(args)
+    query = next(r for r in mock_services.requests if "listings" in r.url.path).url.params
+    assert query["start_at"].endswith("+02:00")
+
+
+async def test_search_parking_bad_datetime_is_error_string(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke({**SEARCH, "start_at": "מחר"})
+    assert out.startswith("שגיאה")
+
+
+async def test_tariff_rules_for_unknown_lot_is_not_found_message(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "nope"})
+    assert out.startswith("שגיאה") and "לא נמצא" in out
+
+
+async def test_tariff_rules_includes_rag_text(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "lot-near"})
+    assert "12" in out and "פתוח 24/7" in out and "lots.md" in out
+
+
+async def test_tariff_rules_rag_failure_degrades_gracefully(ctx: AgentContext) -> None:
+    async def broken(query: str):  # type: ignore[no-untyped-def]
+        raise RuntimeError("db down")
+
+    ctx.retriever = broken
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "lot-near"})
+    assert "12" in out and "מאגר המסמכים" in out
+
+
+async def test_tariff_rules_by_name_only_uses_rag(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_name": "גורדון"})
+    assert "lots.md" in out
+
+
+async def test_get_routine_formats_hebrew_day(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["get_routine"].ainvoke({})
+    assert "יום ראשון" in out and "08:30" in out and "עבודה" in out
+
+
+async def test_get_routine_empty(ctx: AgentContext, mock_services: MockServices) -> None:
+    import httpx
+
+    ctx.transport = httpx.MockTransport(lambda r: httpx.Response(200, json=[]))
+    out = await build_tools(ctx)["get_routine"].ainvoke({})
+    assert "אין שגרה" in out
+
+
+async def test_get_quote_reports_id_total_and_expiry(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["get_quote"].ainvoke(
+        {"listing_id": LISTING_ID, "start_at": START, "end_at": END}
+    )
+    assert "11111111-1111-4111-8111-111111111111" in out and "30" in out
+
+
+async def test_dizengoff_is_a_known_destination() -> None:
+    assert "דיזנגוף סנטר" in TEL_AVIV_PLACES
+    lat, lon = TEL_AVIV_PLACES["דיזנגוף סנטר"]
+    assert 32.0 < lat < 32.2 and 34.7 < lon < 34.85
+    assert len(TEL_AVIV_PLACES) >= 8
+
+
+@pytest.mark.parametrize("bad", ["../../health", "x?radius_m=1", "a/b", "..", "a b", "x" * 65])
+async def test_tariff_rules_rejects_unsafe_lot_id_without_any_request(
+    bad: str, ctx: AgentContext, mock_services: MockServices
+) -> None:
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": bad})
+    assert out.startswith("שגיאה")
+    assert mock_services.requests == []
+
+
+async def test_stale_lot_status_is_not_plain_available(ctx: AgentContext) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    stale_line = next(line for line in out.splitlines() if "lot-stale" in line)
+    assert "סטטוס: פנוי (לפני 25 דקות, נתון לא עדכני)" in stale_line
+    near_line = next(line for line in out.splitlines() if "lot-near" in line)
+    assert "סטטוס: פנוי |" in near_line
+
+
+async def test_search_parking_passes_start_time_as_at(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    req = next(r for r in mock_services.requests if r.url.path == "/v1/lots/search")
+    assert req.url.params["at"] == "2030-01-02T10:00:00+02:00"
+
+
+async def test_search_parking_labels_sample_data(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    mock_services.lots = {
+        "lots": [{**mock_services.lots["lots"][0], "source": "sample", "freshness_minutes": 1.0}]
+    }
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    assert "נתוני דוגמה" in out
+    assert "נתון עדכני" not in out

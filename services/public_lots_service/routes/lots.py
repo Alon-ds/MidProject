@@ -1,0 +1,126 @@
+import hmac
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Header, Query
+from pydantic import AwareDatetime
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.public_lots_service.services import ranking
+from services.public_lots_service.services.gis_client import fetch_layer_970
+from services.public_lots_service.services.ingestion import ingest_lots
+from services.public_lots_service.services.occupancy_provider import (
+    OccupancyReading,
+    get_occupancy,
+)
+from services.shared.auth import UNAUTHENTICATED, get_current_user
+from services.shared.config import settings
+from services.shared.database import get_session
+from services.shared.errors import NOT_FOUND, AppError
+from services.shared.geo import haversine_m
+from services.shared.models import PublicLot, User
+from services.shared.models.user import DEFAULT_CITY
+from services.shared.schemas.public_lot import LotOut, LotSearchResult
+from services.shared.schemas.search import RankedOption
+
+router = APIRouter(prefix="/v1/lots", tags=["lots"])
+
+# Forecast-only lots have no snapshot age; sort them after any live reading on ties.
+NO_FRESHNESS = 1e6
+
+
+def _lot_out(lot: PublicLot, reading: OccupancyReading) -> LotOut:
+    return LotOut(
+        id=lot.id,
+        name=lot.name,
+        lat=lot.lat,
+        lon=lot.lon,
+        city=lot.city,
+        status=reading.status if reading.source != "none" else lot.status,
+        source=reading.source,
+        freshness_minutes=reading.freshness_minutes,
+        is_stale=reading.is_stale,
+        tariff_day=lot.tariff_day,
+        tariff_night=lot.tariff_night,
+        confidence=reading.confidence,
+    )
+
+
+@router.post("/ingest")
+async def ingest(
+    x_internal_key: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, int]:
+    expected = settings.INTERNAL_API_KEY
+    if (
+        not expected
+        or not x_internal_key
+        or not hmac.compare_digest(x_internal_key.encode(), expected.encode())
+    ):
+        raise AppError(UNAUTHENTICATED, "Invalid internal key", 401)
+    raws = await fetch_layer_970()
+    if not raws:
+        # Fail loudly (the Lambda then fails and retries) instead of reporting a silent success.
+        raise AppError("GIS_UNAVAILABLE", "GIS returned no parking lots", 502)
+    return await ingest_lots(session, raws)
+
+
+@router.get("/search", response_model=LotSearchResult)
+async def search(
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+    radius_m: int = Query(default=1000, ge=1, le=5000),
+    city: str = DEFAULT_CITY,
+    at: AwareDatetime | None = Query(
+        default=None, description="Arrival time; > 30 min ahead switches to the forecast"
+    ),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> LotSearchResult:
+    now = datetime.now(UTC)
+    arrival = at or now
+    lots = (await session.execute(select(PublicLot).where(PublicLot.city == city))).scalars().all()
+    candidates: list[tuple[PublicLot, float]] = []
+    for lot in lots:
+        distance = haversine_m(lat, lon, lot.lat, lot.lon)
+        if distance <= radius_m:
+            candidates.append((lot, distance))
+
+    max_tariff = max(
+        (lot.tariff_day for lot, _ in candidates if lot.tariff_day is not None), default=0.0
+    )
+    outs: dict[str, LotOut] = {}
+    options: list[RankedOption] = []
+    for lot, distance in candidates:
+        reading = await get_occupancy(session, lot.id, arrival, now=now)
+        option = RankedOption(
+            availability=ranking.availability(reading.status, reading.confidence, reading.is_stale),
+            price_norm=ranking.price_norm(lot.tariff_day, max_tariff),
+            distance_norm=distance / radius_m,
+            preference_fit=ranking.DEFAULT_PREFERENCE_FIT,
+            freshness_minutes=(
+                reading.freshness_minutes if reading.freshness_minutes is not None else NO_FRESHNESS
+            ),
+            distance_m=distance,
+            lot_id=lot.id,
+        )
+        options.append(option)
+        out = _lot_out(lot, reading)
+        out.distance_m = round(distance, 1)
+        out.score = ranking.score(option)
+        outs[lot.id] = out
+    return LotSearchResult(lots=[outs[o.lot_id] for o in ranking.rank(options)])
+
+
+@router.get("/{lot_id}", response_model=LotOut)
+async def get_lot(
+    lot_id: str,
+    at: AwareDatetime | None = Query(default=None),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> LotOut:
+    lot = await session.get(PublicLot, lot_id)
+    if lot is None:
+        raise AppError(NOT_FOUND, "Lot not found", 404)
+    now = datetime.now(UTC)
+    return _lot_out(lot, await get_occupancy(session, lot.id, at or now, now=now))

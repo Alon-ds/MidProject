@@ -1,0 +1,185 @@
+{
+  "_comment": "SAMPLE DATA ONLY: approximate names/coordinates/tariffs of central Tel Aviv lots, used as a fallback by scripts/seed_lots.py when the GIS layer is unreachable. Not authoritative.",
+  "lots": [
+    {
+      "lot_id": "sample01",
+      "name": "Dizengoff Center",
+      "lat": 32.0753,
+      "lon": 34.7752,
+      "status": "AVAILABLE",
+      "tariff_day": 18,
+      "tariff_night": 9
+    },
+    {
+      "lot_id": "sample02",
+      "name": "Gordon Beach",
+      "lat": 32.0828,
+      "lon": 34.7686,
+      "status": "LIMITED",
+      "tariff_day": 22,
+      "tariff_night": 12
+    },
+    {
+      "lot_id": "sample03",
+      "name": "Habima",
+      "lat": 32.0727,
+      "lon": 34.7792,
+      "status": "AVAILABLE",
+      "tariff_day": 20,
+      "tariff_night": 10
+    },
+    {
+      "lot_id": "sample04",
+      "name": "Reading",
+      "lat": 32.1318,
+      "lon": 34.8033,
+      "status": "FULL",
+      "tariff_day": 14,
+      "tariff_night": 7
+    },
+    {
+      "lot_id": "sample05",
+      "name": "Basel",
+      "lat": 32.089,
+      "lon": 34.774,
+      "status": "AVAILABLE",
+      "tariff_day": 19,
+      "tariff_night": 9
+    },
+    {
+      "lot_id": "sample06",
+      "name": "Hacarmel Market",
+      "lat": 32.068,
+      "lon": 34.7685,
+      "status": "LIMITED",
+      "tariff_day": 17,
+      "tariff_night": 8
+    },
+    {
+      "lot_id": "sample07",
+      "name": "Shalom Tower",
+      "lat": 32.0645,
+      "lon": 34.7714,
+      "status": "AVAILABLE",
+      "tariff_day": 21,
+      "tariff_night": 11
+    },
+    {
+      "lot_id": "sample08",
+      "name": "Azrieli",
+      "lat": 32.0742,
+      "lon": 34.7922,
+      "status": "AVAILABLE",
+      "tariff_day": 24,
+      "tariff_night": 12
+    },
+    {
+      "lot_id": "sample09",
+      "name": "Opera Tower",
+      "lat": 32.06,
+      "lon": 34.764,
+      "status": "UNKNOWN",
+      "tariff_day": 16,
+      "tariff_night": 8
+    },
+    {
+      "lot_id": "sample10",
+      "name": "Ben Yehuda",
+      "lat": 32.08,
+      "lon": 34.77,
+      "status": "LIMITED",
+      "tariff_day": 20,
+      "tariff_night": 10
+    },
+    {
+      "lot_id": "sample11",
+      "name": "Rabin Square",
+      "lat": 32.0805,
+      "lon": 34.7807,
+      "status": "AVAILABLE",
+      "tariff_day": 19,
+      "tariff_night": 9
+    },
+    {
+      "lot_id": "sample12",
+      "name": "Bialik",
+      "lat": 32.074,
+      "lon": 34.771,
+      "status": "AVAILABLE",
+      "tariff_day": 18,
+      "tariff_night": 9
+    },
+    {
+      "lot_id": "sample13",
+      "name": "Hayarkon",
+      "lat": 32.087,
+      "lon": 34.769,
+      "status": "FULL",
+      "tariff_day": 23,
+      "tariff_night": 12
+    },
+    {
+      "lot_id": "sample14",
+      "name": "Charles Clore",
+      "lat": 32.056,
+      "lon": 34.756,
+      "status": "AVAILABLE",
+      "tariff_day": 15,
+      "tariff_night": 7
+    },
+    {
+      "lot_id": "sample15",
+      "name": "Sarona",
+      "lat": 32.0725,
+      "lon": 34.786,
+      "status": "CLOSED",
+      "tariff_day": 25,
+      "tariff_night": 13
+    },
+    {
+      "lot_id": "sample16",
+      "name": "Allenby",
+      "lat": 32.067,
+      "lon": 34.772,
+      "status": "LIMITED",
+      "tariff_day": 17,
+      "tariff_night": 8
+    },
+    {
+      "lot_id": "sample17",
+      "name": "Ibn Gabirol",
+      "lat": 32.085,
+      "lon": 34.785,
+      "status": "AVAILABLE",
+      "tariff_day": 20,
+      "tariff_night": 10
+    },
+    {
+      "lot_id": "sample18",
+      "name": "Kikar Hamedina",
+      "lat": 32.088,
+      "lon": 34.791,
+      "status": "AVAILABLE",
+      "tariff_day": 26,
+      "tariff_night": 13
+    },
+    {
+      "lot_id": "sample19",
+      "name": "Neve Tzedek",
+      "lat": 32.061,
+      "lon": 34.765,
+      "status": "UNKNOWN",
+      "tariff_day": 16,
+      "tariff_night": 8
+    },
+    {
+      "lot_id": "sample20",
+      "name": "Tel Aviv Museum",
+      "lat": 32.0773,
+      "lon": 34.787,
+      "status": "AVAILABLE",
+      "tariff_day": 21,
+      "tariff_night": 10
+    }
+  ]
+}

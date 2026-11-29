@@ -1,0 +1,286 @@
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.public_lots_service.routes import lots as lots_routes
+from services.public_lots_service.services.gis_client import GISLotRaw
+from services.shared.config import settings
+from services.shared.models import LotStatus, OccupancySnapshot, PublicLot
+from tests.public_lots_service.conftest import CENTER, add_lot, add_snapshot
+
+SEARCH = "/v1/lots/search"
+
+
+async def test_search_returns_lots_within_radius(authed_client: httpx.AsyncClient, seeded_lots):
+    resp = await authed_client.get(
+        SEARCH, params={"lat": CENTER[0], "lon": CENTER[1], "radius_m": 1000}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    lots = body["lots"]
+    assert body["partial_error"] is None
+    assert {lot["id"] for lot in lots} == {"near", "mid", "edge"}  # edge is ~970 m away
+    assert all(lot["distance_m"] <= 1000 for lot in lots)
+    assert "far" not in {lot["id"] for lot in lots}
+    assert lots == sorted(lots, key=lambda lot: lot["score"], reverse=True)
+    assert all(lot["city"] == "tel_aviv" for lot in lots)
+
+
+async def test_search_ranks_cheap_available_near_first(
+    authed_client: httpx.AsyncClient, seeded_lots
+):
+    resp = await authed_client.get(
+        SEARCH, params={"lat": CENTER[0], "lon": CENTER[1], "radius_m": 2000}
+    )
+    lots = resp.json()["lots"]
+    # near: LIMITED, cheapest, closest; mid: AVAILABLE but pricey. Verify exact score for "near".
+    near = next(lot for lot in lots if lot["id"] == "near")
+    expected = (
+        0.35 * 0.5 + 0.25 * (1 - 10 / 30) + 0.25 * (1 - near["distance_m"] / 2000) + 0.15 * 0.5
+    )
+    assert abs(near["score"] - expected) < 1e-6
+    assert near["source"] == "live" and near["is_stale"] is False and near["confidence"] == 1.0
+
+
+async def test_search_marks_stale_snapshot(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "stale", CENTER[0], CENTER[1])
+    await add_lot(db_session, "fresh", CENTER[0], CENTER[1] + 0.001)
+    await add_snapshot(db_session, "stale", minutes_ago=11)
+    await add_snapshot(db_session, "fresh", minutes_ago=1)
+    await db_session.commit()
+    resp = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
+    by_id = {lot["id"]: lot for lot in resp.json()["lots"]}
+    assert by_id["stale"]["is_stale"] is True
+    assert by_id["stale"]["freshness_minutes"] >= 10
+    assert by_id["fresh"]["is_stale"] is False
+
+
+async def test_search_city_filter_and_validation(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "tlv", CENTER[0], CENTER[1])
+    await add_lot(db_session, "hfa", CENTER[0], CENTER[1], city="haifa")
+    await db_session.commit()
+    resp = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
+    assert [lot["id"] for lot in resp.json()["lots"]] == ["tlv"]
+    resp = await authed_client.get(
+        SEARCH, params={"lat": CENTER[0], "lon": CENTER[1], "city": "haifa"}
+    )
+    assert [lot["id"] for lot in resp.json()["lots"]] == ["hfa"]
+    for bad in (
+        {"lat": 91, "lon": 0},
+        {"lat": 0, "lon": 181},
+        {"lat": 0, "lon": 0, "radius_m": 0},
+        {"lat": 0, "lon": 0, "radius_m": 5001},
+    ):
+        r = await authed_client.get(SEARCH, params=bad)
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "VALIDATION"
+
+
+async def test_search_requires_jwt(anon_client: httpx.AsyncClient):
+    resp = await anon_client.get(SEARCH, params={"lat": 32, "lon": 34})
+    assert resp.status_code == 401
+    assert (await anon_client.get("/health")).json() == {
+        "status": "ok",
+        "service": "public-lots-service",
+    }
+
+
+async def test_get_lot(authed_client: httpx.AsyncClient, seeded_lots):
+    resp = await authed_client.get("/v1/lots/near")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["id"] == "near" and body["status"] == "LIMITED" and body["source"] == "live"
+    assert body["tariff_day"] == 10 and body["distance_m"] is None and body["score"] is None
+    missing = await authed_client.get("/v1/lots/nope")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
+
+
+async def test_ingest_requires_internal_key(anon_client: httpx.AsyncClient, monkeypatch):
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "s3cret")
+    assert (await anon_client.post("/v1/lots/ingest")).status_code == 401
+    r = await anon_client.post("/v1/lots/ingest", headers={"X-Internal-Key": "wrong"})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "UNAUTHENTICATED"
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "")
+    r = await anon_client.post("/v1/lots/ingest", headers={"X-Internal-Key": ""})
+    assert r.status_code == 401
+
+
+async def test_ingest_upserts_lots_and_snapshots(
+    anon_client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch
+):
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "s3cret")
+    raws = [
+        GISLotRaw("1", "Dizengoff Center", 32.075, 34.775, LotStatus.AVAILABLE, 18.0, 9.0),
+        GISLotRaw("2", "Gordon", 32.081, 34.769, LotStatus.UNKNOWN, None, None),
+    ]
+
+    async def fake_fetch() -> list[GISLotRaw]:
+        return raws
+
+    monkeypatch.setattr(lots_routes, "fetch_layer_970", fake_fetch)
+    headers = {"X-Internal-Key": "s3cret"}
+    r1 = await anon_client.post("/v1/lots/ingest", headers=headers)
+    assert r1.status_code == 200
+    assert r1.json() == {"lots_upserted": 2, "snapshots_created": 2}
+    raws[0] = GISLotRaw("1", "Dizengoff Center 2", 32.075, 34.775, LotStatus.FULL, 20.0, 9.0)
+    await anon_client.post("/v1/lots/ingest", headers=headers)
+
+    assert await db_session.scalar(select(func.count()).select_from(PublicLot)) == 2
+    assert await db_session.scalar(select(func.count()).select_from(OccupancySnapshot)) == 4
+    lot = await db_session.get(PublicLot, "tlv_1")
+    assert lot is not None
+    await db_session.refresh(lot)
+    assert lot.name == "Dizengoff Center 2" and lot.status == LotStatus.FULL
+    assert lot.tariff_day == 20.0 and lot.city == "tel_aviv"
+    unknown = (
+        (
+            await db_session.execute(
+                select(OccupancySnapshot).where(OccupancySnapshot.lot_id == "tlv_2")
+            )
+        )
+        .scalars()
+        .first()
+    )
+    assert unknown is not None and unknown.confidence == 0.0 and unknown.source == "live"
+    assert datetime.now(UTC) - unknown.fetched_at < timedelta(minutes=1)
+
+
+async def test_stale_available_ranks_below_fresh_available(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    # The stale lot is closer, so without decay it would win.
+    await add_lot(db_session, "stale", CENTER[0], CENTER[1])
+    await add_lot(db_session, "fresh", CENTER[0], CENTER[1] + 0.002)
+    await add_snapshot(db_session, "stale", minutes_ago=30)
+    await add_snapshot(db_session, "fresh", minutes_ago=1)
+    await db_session.commit()
+    resp = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
+    lots = resp.json()["lots"]
+    assert [lot["id"] for lot in lots] == ["fresh", "stale"]
+    assert lots[1]["is_stale"] is True
+
+
+async def test_missing_tariff_is_neutral_not_best(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "free", CENTER[0], CENTER[1], tariff_day=None)
+    await add_lot(db_session, "cheap", CENTER[0], CENTER[1], tariff_day=10)
+    await add_lot(db_session, "pricey", CENTER[0], CENTER[1], tariff_day=40)
+    for lot_id in ("free", "cheap", "pricey"):
+        await add_snapshot(db_session, lot_id, minutes_ago=1)
+    await db_session.commit()
+    resp = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
+    score = {lot["id"]: lot["score"] for lot in resp.json()["lots"]}
+    assert score["cheap"] > score["free"] > score["pricey"]
+    # price_norm: cheap 10/40, missing 0.5 (excluded from the max), pricey 1.0
+    assert abs((score["cheap"] - score["free"]) - 0.25 * (0.5 - 0.25)) < 1e-6
+
+
+async def test_ingest_rejects_non_ascii_key_with_401(anon_client: httpx.AsyncClient, monkeypatch):
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "secret")
+    resp = await anon_client.post(
+        "/v1/lots/ingest", headers={"X-Internal-Key": "sécret".encode("latin-1")}
+    )
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+async def _stat_for(session: AsyncSession, lot_id: str, avg: float, when: datetime) -> None:
+    from zoneinfo import ZoneInfo
+
+    from services.shared.models import LotStat
+
+    local = when.astimezone(ZoneInfo("Asia/Jerusalem"))
+    session.add(
+        LotStat(
+            lot_id=lot_id,
+            day_of_week=local.weekday(),
+            hour=local.hour,
+            avg_occupancy=avg,
+            sample_count=30,
+        )
+    )
+
+
+async def test_search_uses_forecast_when_only_snapshot_is_unknown(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "u", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "u", minutes_ago=1, status=LotStatus.UNKNOWN, confidence=0.0)
+    await _stat_for(db_session, "u", 0.95, datetime.now(UTC))
+    await db_session.commit()
+    lots = (await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})).json()[
+        "lots"
+    ]
+    assert lots[0]["source"] == "forecast" and lots[0]["status"] == "FULL"
+
+
+async def test_search_uses_forecast_when_snapshot_is_two_hours_old(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "old", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "old", minutes_ago=120)
+    await _stat_for(db_session, "old", 0.1, datetime.now(UTC))
+    await db_session.commit()
+    lots = (await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})).json()[
+        "lots"
+    ]
+    assert lots[0]["source"] == "forecast" and lots[0]["status"] == "AVAILABLE"
+
+
+async def test_search_with_future_at_uses_forecast_and_get_lot_too(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "f", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "f", minutes_ago=1, status=LotStatus.AVAILABLE)
+    later = datetime.now(UTC) + timedelta(hours=3)
+    await _stat_for(db_session, "f", 0.95, later)
+    await db_session.commit()
+    params = {"lat": CENTER[0], "lon": CENTER[1]}
+    now_lots = (await authed_client.get(SEARCH, params=params)).json()["lots"]
+    assert now_lots[0]["source"] == "live"
+    future = (await authed_client.get(SEARCH, params={**params, "at": later.isoformat()})).json()
+    assert future["lots"][0]["source"] == "forecast"
+    assert future["lots"][0]["status"] == "FULL"
+    one = await authed_client.get("/v1/lots/f", params={"at": later.isoformat()})
+    assert one.json()["source"] == "forecast"
+    bad = await authed_client.get(SEARCH, params={**params, "at": "not-a-date"})
+    assert bad.status_code == 422
+    naive = await authed_client.get(SEARCH, params={**params, "at": "2030-01-01T10:00:00"})
+    assert naive.status_code == 422
+
+
+async def test_search_ten_to_sixty_minutes_still_flagged_stale(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "s", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "s", minutes_ago=40)
+    await _stat_for(db_session, "s", 0.95, datetime.now(UTC))
+    await db_session.commit()
+    lot = (await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})).json()[
+        "lots"
+    ][0]
+    assert lot["source"] == "live" and lot["is_stale"] is True
+
+
+async def test_ingest_with_no_gis_lots_is_502_and_writes_nothing(
+    anon_client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch
+):
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "s3cret")
+
+    async def empty() -> list[GISLotRaw]:
+        return []
+
+    monkeypatch.setattr(lots_routes, "fetch_layer_970", empty)
+    r = await anon_client.post("/v1/lots/ingest", headers={"X-Internal-Key": "s3cret"})
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "GIS_UNAVAILABLE"
+    assert await db_session.scalar(select(func.count()).select_from(PublicLot)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(OccupancySnapshot)) == 0

@@ -1,0 +1,143 @@
+# Deployment (single EC2 instance, systemd + nginx)
+
+No Docker in the cloud: four uvicorn services run under systemd behind nginx, which
+also serves the built React app. Docker Compose is for local development only.
+
+```
+Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
+                         /api/users/       -> 127.0.0.1:8001 (prefix stripped)
+                         /api/lots/        -> 127.0.0.1:8002
+                         /api/marketplace/ -> 127.0.0.1:8003
+                         /api/assistant/   -> 127.0.0.1:8004 (120s read timeout)
+```
+
+## One-time EC2 setup (Ubuntu 24.04, user `ubuntu`)
+
+0. **Instance size:** use at least a `t3.small` (2 GB RAM), or add a 2 GB swap file on smaller
+   instances (`sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile
+   && sudo swapon /swapfile`; add it to `/etc/fstab`). `npm ci && vite build` in deploy.sh
+   runs out of memory on 1 GB machines.
+1. **Security group:** inbound 22 (your IP / GitHub runners), 80 and 443.
+2. **Packages**
+
+   ```bash
+   sudo apt update
+   sudo apt install -y git rsync curl nginx python3.12 python3.12-venv \
+     postgresql-16 postgresql-16-pgvector
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+   sudo apt install -y nodejs
+   ```
+
+3. **Database** (same instance; for RDS just point `DATABASE_URL` at it and enable the
+   `vector` and `btree_gist` extensions there):
+
+   ```bash
+   sudo -u postgres psql <<'SQL'
+   CREATE USER just4park WITH PASSWORD 'CHANGE_ME';
+   CREATE DATABASE just4park OWNER just4park;
+   \c just4park
+   CREATE EXTENSION vector;
+   CREATE EXTENSION btree_gist;
+   SQL
+   ```
+
+4. **Code:**
+
+   ```bash
+   sudo mkdir -p /opt/just4park && sudo chown ubuntu:ubuntu /opt/just4park
+   git clone <repo-url> /opt/just4park
+   ```
+
+5. **Environment file:**
+
+   ```bash
+   sudo mkdir -p /etc/just4park
+   sudo cp /opt/just4park/deploy/env.example /etc/just4park/env
+   sudo chown root:ubuntu /etc/just4park/env && sudo chmod 640 /etc/just4park/env
+   sudo nano /etc/just4park/env   # fill in every CHANGE_ME and <domain>
+   ```
+
+   Set `PUBLIC_DOMAIN` to your domain, or `<ip-with-dashes>.sslip.io` if you have none.
+   Env values must not contain unquoted spaces, `$`, `#` or `&` (deploy.sh sources the
+   file), and a `DATABASE_URL` password with `@`, `/` or `:` must be URL-encoded.
+
+   With `ENV=prod` the services refuse to start if `JWT_SECRET` is empty/the dev default
+   or `INTERNAL_API_KEY` is empty, and the dev-login endpoint is disabled. `ENV` defaults to
+   `prod` when unset; local development must set `ENV=dev` (see `.env.example`).
+   `VOYAGE_API_KEY` is optional (blank = built-in hashing embedder); changing it changes the
+   embeddings, so re-run the RAG indexer afterwards.
+   In the Google Cloud console, add `https://<domain>/auth/callback` as an authorized
+   redirect URI.
+
+6. **First deploy** (builds the venv, migrates, builds the frontend, installs the units
+   and nginx site, restarts everything, health-checks):
+
+   ```bash
+   bash /opt/just4park/scripts/deploy.sh
+   ```
+
+7. **Verify the GIS field names (before any demo):** the attribute names in `FIELD_MAP`
+   (`services/public_lots_service/services/gis_client.py`) were written without access to the
+   live layer and are **unverified**. Open
+   `https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/970?f=json`, compare its
+   `fields` list with `FIELD_MAP` (lot id, name, status, day/night tariff) and the status
+   labels in `STATUS_MAP`, and fix them if they differ. If they are wrong, ingestion finds
+   no lots: `POST /v1/lots/ingest` then answers 502 `GIS_UNAVAILABLE` (and the Lambda fails
+   and retries) instead of silently succeeding.
+
+8. **Seed data and RAG index** (once, after the first deploy):
+
+   ```bash
+   cd /opt/just4park && set -a && source /etc/just4park/env && set +a
+   .venv/bin/python -m scripts.seed_lots   # needs working GIS access; the bundled sample
+                                           # fallback is refused unless ENV=dev
+   .venv/bin/python -m services.ai_service.rag.indexer docs/rag
+   ```
+
+The units run as `ubuntu` (the owner of the checkout), and deploy.sh uses `sudo`, so the
+deploy user needs passwordless sudo (the EC2 default).
+
+## Automated deploys (GitHub Actions)
+
+`.github/workflows/cd.yml` runs after the **CI** workflow succeeds on a push to `main`
+(and can be started manually via *Run workflow*). It SSHes in, runs
+`git fetch && git reset --hard <sha>`, then `scripts/deploy.sh <sha>`, where `<sha>` is the
+exact commit CI tested (validated as a 40-hex SHA; `scripts/deploy.sh` alone deploys
+`origin/main`). Until the secrets
+exist it skips with a notice instead of failing.
+
+Add under *Settings > Secrets and variables > Actions*:
+
+| Secret        | Value                                                        |
+| ------------- | ------------------------------------------------------------ |
+| `EC2_HOST`    | public DNS name or IP of the instance                        |
+| `EC2_USER`    | `ubuntu`                                                     |
+| `EC2_SSH_KEY` | private key (full PEM) whose public half is in `~/.ssh/authorized_keys` on the instance |
+
+## HTTPS (required in production)
+
+Prod cookies are `Secure` and Google OAuth rejects plain-http redirect URIs, so login
+only works over HTTPS. deploy.sh renders the nginx site from `PUBLIC_DOMAIN`: HTTP-only
+(plus the ACME webroot) until a certificate exists, then HTTPS with an http->https
+redirect. Nothing edits nginx by hand, so deploys never undo it.
+
+After the first deploy (DNS for `PUBLIC_DOMAIN` must point at the instance, port 80 open):
+
+```bash
+sudo apt install -y certbot
+sudo certbot certonly --webroot -w /var/www/letsencrypt -d "$PUBLIC_DOMAIN" \
+  --deploy-hook "systemctl reload nginx"
+bash /opt/just4park/scripts/deploy.sh    # picks up the certificate and enables HTTPS
+```
+
+Renewal runs from certbot's systemd timer; nginx keeps serving the webroot, and the
+deploy hook reloads nginx with the new certificate.
+
+## Operations
+
+```bash
+journalctl -u just4park-ai -f            # also: -user, -lots, -marketplace
+systemctl status just4park-user
+sudo nginx -t && sudo systemctl reload nginx
+curl -s http://127.0.0.1:8001/health
+```
