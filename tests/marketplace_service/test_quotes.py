@@ -156,3 +156,15 @@ async def test_quote_datetimes_are_normalized_to_utc(
         assert datetime.fromisoformat(body[key].replace("Z", "+00:00")) == expected
     fetched = (await authed_client.get(f"/v1/quotes/{body['id']}")).json()
     assert fetched["start_at"].endswith(("Z", "+00:00"))
+
+
+async def test_quote_in_the_past_rejected(
+    authed_client: httpx.AsyncClient, listing: Listing, frozen_clock: dict
+) -> None:
+    frozen_clock["now"] = at(10)
+    resp = await quote(authed_client, listing.id, at(10) - timedelta(minutes=6), at(12))
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "VALIDATION"
+    # within the 5 minute grace it is fine
+    ok = await quote(authed_client, listing.id, at(10) - timedelta(minutes=4), at(12))
+    assert ok.status_code == 201

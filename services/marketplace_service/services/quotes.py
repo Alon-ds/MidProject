@@ -7,7 +7,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import clock
-from services.shared.errors import CONFLICT, NOT_FOUND, AppError
+from services.shared.errors import CONFLICT, NOT_FOUND, VALIDATION, AppError
 from services.shared.models import (
     AvailabilityWindow,
     Booking,
@@ -20,6 +20,7 @@ from services.shared.models import (
 
 NOT_AVAILABLE = "NOT_AVAILABLE"
 QUOTE_TTL = timedelta(minutes=15)
+PAST_START_GRACE = timedelta(minutes=5)
 RATE_VERSION = "v1"
 ACTIVE_BOOKING_STATUSES = (BookingStatus.CONFIRMED, BookingStatus.IN_USE)
 CENT = Decimal("0.01")
@@ -70,6 +71,8 @@ async def create_quote(
     start_at: datetime,
     end_at: datetime,
 ) -> Quote:
+    if start_at < clock.utcnow() - PAST_START_GRACE:
+        raise AppError(VALIDATION, "start_at must not be in the past", 422)
     listing = await session.get(Listing, listing_id)
     if listing is None:
         raise AppError(NOT_FOUND, "Listing not found", 404)

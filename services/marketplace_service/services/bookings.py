@@ -1,14 +1,19 @@
 import uuid
 from typing import NoReturn
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import clock
-from services.marketplace_service.services.quotes import NOT_AVAILABLE, overlapping_bookings_stmt
+from services.marketplace_service.services.quotes import (
+    NOT_AVAILABLE,
+    covering_window,
+    overlapping_bookings_stmt,
+)
 from services.shared.errors import CONFLICT, EXPIRED, FORBIDDEN, NOT_FOUND, AppError
 from services.shared.models import (
+    AvailabilityWindow,
     Booking,
     BookingStatus,
     Listing,
@@ -52,6 +57,10 @@ async def _booking_out(session: AsyncSession, booking: Booking) -> BookingOut:
         await session.execute(select(Payment).where(Payment.booking_id == booking.id))
     ).scalar_one()
     assert listing is not None
+    return _to_out(booking, listing, payment)
+
+
+def _to_out(booking: Booking, listing: Listing, payment: Payment) -> BookingOut:
     return BookingOut(
         id=booking.id,
         listing_id=booking.listing_id,
@@ -63,6 +72,32 @@ async def _booking_out(session: AsyncSession, booking: Booking) -> BookingOut:
         nav_lon=listing.lon,
         total=payment.amount,
     )
+
+
+async def _list_out(session: AsyncSession, *where: ColumnElement[bool]) -> list[BookingOut]:
+    rows = await session.execute(
+        select(Booking, Listing, Payment)
+        .join(Listing, Listing.id == Booking.listing_id)
+        .join(Payment, Payment.booking_id == Booking.id)
+        .where(*where)
+        .order_by(Booking.start_at.desc(), Booking.id)
+    )
+    return [_to_out(b, lst, p) for b, lst, p in rows.all()]
+
+
+async def list_driver_bookings(session: AsyncSession, driver_id: uuid.UUID) -> list[BookingOut]:
+    return await _list_out(session, Booking.driver_id == driver_id)
+
+
+async def list_listing_bookings(
+    session: AsyncSession, host_id: uuid.UUID, listing_id: uuid.UUID
+) -> list[BookingOut]:
+    listing = await session.get(Listing, listing_id)
+    if listing is None:
+        raise AppError(NOT_FOUND, "Listing not found", 404)
+    if listing.host_id != host_id:
+        raise AppError(FORBIDDEN, "Not your listing", 403)
+    return await _list_out(session, Booking.listing_id == listing_id)
 
 
 async def _replay(
@@ -107,6 +142,20 @@ async def create_booking(
     if listing.state is not ListingState.ACTIVE:
         await session.rollback()
         raise AppError(NOT_AVAILABLE, "Listing is not available", 422)
+    windows = list(
+        (
+            await session.execute(
+                select(AvailabilityWindow).where(AvailabilityWindow.listing_id == quote.listing_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if covering_window(windows, quote.start_at, quote.end_at) is None:
+        await session.rollback()
+        raise AppError(
+            NOT_AVAILABLE, "Requested time is no longer within the listing's availability", 422
+        )
     clash = await session.execute(
         overlapping_bookings_stmt(
             [quote.listing_id], quote.start_at, quote.end_at

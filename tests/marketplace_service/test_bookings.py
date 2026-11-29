@@ -1,16 +1,26 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from decimal import Decimal
 
 import httpx
 import pytest
-from sqlalchemy import false, select
+from sqlalchemy import delete, false, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from services.marketplace_service.main import app
 from services.marketplace_service.services import bookings as booking_svc
 from services.shared.database import get_session
-from services.shared.models import Booking, BookingStatus, Listing, ListingState, Payment, User
+from services.shared.models import (
+    AvailabilityWindow,
+    Booking,
+    BookingStatus,
+    Listing,
+    ListingState,
+    PackageType,
+    Payment,
+    User,
+)
 from tests.conftest import TEST_DATABASE_URL
 from tests.marketplace_service.conftest import at, book, quote
 
@@ -266,3 +276,78 @@ def test_unknown_integrity_error_is_reraised() -> None:
     exc = IntegrityError("stmt", {}, Orig())
     with pytest.raises(IntegrityError):
         booking_svc.raise_for_integrity_error(exc)
+
+
+async def test_my_bookings_lists_only_own_newest_first(
+    authed_client: httpx.AsyncClient,
+    authed_client_b: httpx.AsyncClient,
+    listing: Listing,
+) -> None:
+    q1 = await make_quote(authed_client, listing, 8, 9)
+    q2 = await make_quote(authed_client, listing, 14, 16)
+    q3 = await make_quote(authed_client_b, listing, 11, 12)
+    b1 = (await book(authed_client, q1, "m1")).json()
+    b2 = (await book(authed_client, q2, "m2")).json()
+    await book(authed_client_b, q3, "m3")
+    await authed_client.post(f"/v1/bookings/{b1['id']}/cancel")
+
+    resp = await authed_client.get("/v1/bookings/mine")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert [r["id"] for r in rows] == [b2["id"], b1["id"]]
+    assert [r["status"] for r in rows] == ["confirmed", "cancelled"]
+    assert (rows[0]["nav_lat"], rows[0]["nav_lon"]) == (listing.lat, listing.lon)
+    assert rows[0]["listing_id"] == str(listing.id)
+    assert (await authed_client_b.get("/v1/bookings/mine")).json()[0]["status"] == "confirmed"
+
+
+async def test_my_bookings_requires_auth() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.get("/v1/bookings/mine")).status_code == 401
+
+
+async def test_listing_bookings_host_only(
+    authed_client: httpx.AsyncClient,
+    authed_host_client: httpx.AsyncClient,
+    authed_host_b_client: httpx.AsyncClient,
+    listing: Listing,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    b = (await book(authed_client, qid, "h1")).json()
+    resp = await authed_host_client.get(f"/v1/listings/{listing.id}/bookings")
+    assert resp.status_code == 200
+    assert [r["id"] for r in resp.json()] == [b["id"]]
+    other = await authed_host_b_client.get(f"/v1/listings/{listing.id}/bookings")
+    assert other.status_code == 403
+    driver = await authed_client.get(f"/v1/listings/{listing.id}/bookings")
+    assert driver.status_code == 403
+    missing = await authed_host_client.get(
+        "/v1/listings/00000000-0000-0000-0000-000000000000/bookings"
+    )
+    assert missing.status_code == 404
+
+
+async def test_booking_rejected_when_windows_replaced_after_quote(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    await db_session.execute(
+        delete(AvailabilityWindow).where(AvailabilityWindow.listing_id == listing.id)
+    )
+    db_session.add(
+        AvailabilityWindow(
+            listing_id=listing.id,
+            start_at=at(14),
+            end_at=at(18),
+            package_type=PackageType.HOURLY,
+            price=Decimal("15.00"),
+        )
+    )
+    await db_session.commit()
+    resp = await book(authed_client, qid, "w1")
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "NOT_AVAILABLE"

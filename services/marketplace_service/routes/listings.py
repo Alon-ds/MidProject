@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.marketplace_service.services import bookings as booking_svc
 from services.marketplace_service.services import listings as svc
 from services.shared.auth import get_current_user, require_role
 from services.shared.database import get_session
 from services.shared.errors import VALIDATION, AppError
 from services.shared.models import User
 from services.shared.models.user import DEFAULT_CITY
+from services.shared.schemas.booking import BookingOut
 from services.shared.schemas.listing import (
     ListingCreate,
     ListingOut,
@@ -73,6 +75,15 @@ async def get_listing(
     session: AsyncSession = Depends(get_session),
 ) -> ListingOut:
     return await svc.get_listing(session, listing_id)
+
+
+@router.get("/{listing_id}/bookings", response_model=list[BookingOut])
+async def listing_bookings(
+    listing_id: uuid.UUID,
+    host: User = Depends(require_host),
+    session: AsyncSession = Depends(get_session),
+) -> list[BookingOut]:
+    return await booking_svc.list_listing_bookings(session, host.id, listing_id)
 
 
 @router.put("/{listing_id}", response_model=ListingOut)

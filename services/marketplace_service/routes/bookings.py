@@ -73,6 +73,14 @@ async def create_booking(
     return booking
 
 
+@router.get("/mine", response_model=list[BookingOut])
+async def my_bookings(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[BookingOut]:
+    return await booking_svc.list_driver_bookings(session, user.id)
+
+
 @router.post("/{booking_id}/cancel", response_model=BookingOut)
 async def cancel_booking(
     booking_id: uuid.UUID,
