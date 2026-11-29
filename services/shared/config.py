@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     LANGFUSE_PUBLIC_KEY: str = ""
     LANGFUSE_SECRET_KEY: str = ""
     INTERNAL_API_KEY: str = ""
+    USER_SERVICE_URL: str = "http://localhost:8001"
+    PUBLIC_LOTS_SERVICE_URL: str = "http://localhost:8002"
+    MARKETPLACE_SERVICE_URL: str = "http://localhost:8003"
+    LANGFUSE_HOST: str = "https://cloud.langfuse.com"
+    VOYAGE_API_KEY: str = ""
+    ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
     GIS_LAYER_970_URL: str = (
         "https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/970/query"
     )

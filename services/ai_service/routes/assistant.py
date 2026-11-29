@@ -1,0 +1,85 @@
+import logging
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, Request
+from langchain_core.language_models import BaseChatModel
+from pydantic import BaseModel, Field
+
+from services.ai_service.agent.context import AgentContext, Retriever
+from services.ai_service.agent.graph import build_llm, run_agent
+from services.ai_service.rag.retriever import retrieve
+from services.shared.auth import get_current_user
+from services.shared.config import settings
+from services.shared.errors import AppError
+from services.shared.models import User
+
+logger = logging.getLogger(__name__)
+
+AI_UNAVAILABLE = "AI_UNAVAILABLE"
+AI_UNAVAILABLE_MESSAGE = "העוזר החכם אינו זמין כרגע. אפשר להשתמש בחיפוש החניה הרגיל במקום."
+
+router = APIRouter(prefix="/v1/assistant", tags=["assistant"])
+
+
+class AssistantQuery(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    conversation_id: str | None = Field(default=None, max_length=100)
+
+
+class AssistantResponse(BaseModel):
+    response: str
+    sources: list[str]
+    tool_calls: list[str]
+    trace_id: str
+    conversation_id: str
+    pending_action: dict[str, Any] | None = None
+
+
+def get_chat_model() -> BaseChatModel:
+    if not settings.ANTHROPIC_API_KEY:
+        raise AppError(AI_UNAVAILABLE, AI_UNAVAILABLE_MESSAGE, 503)
+    return build_llm()
+
+
+def get_transport() -> httpx.AsyncBaseTransport | None:
+    return None  # real network; tests override with an httpx.MockTransport
+
+
+def get_retriever() -> Retriever:
+    async def _retrieve(query: str) -> Any:
+        return await retrieve(query)
+
+    return _retrieve
+
+
+@router.post("/query", response_model=AssistantResponse)
+async def query(
+    body: AssistantQuery,
+    request: Request,
+    user: User = Depends(get_current_user),
+    llm: BaseChatModel = Depends(get_chat_model),
+    transport: httpx.AsyncBaseTransport | None = Depends(get_transport),
+    retriever: Retriever = Depends(get_retriever),
+) -> AssistantResponse:
+    ctx = AgentContext(
+        # get_current_user already validated this header; it is forwarded so downstream
+        # services authorize the same caller
+        authorization=request.headers["authorization"],
+        user_id=user.id,
+        transport=transport,
+        retriever=retriever,
+    )
+    try:
+        result = await run_agent(body.message, ctx, llm=llm, conversation_id=body.conversation_id)
+    except Exception as exc:
+        logger.exception("assistant turn failed")
+        raise AppError(AI_UNAVAILABLE, AI_UNAVAILABLE_MESSAGE, 503) from exc
+    return AssistantResponse(
+        response=result.response,
+        sources=result.sources,
+        tool_calls=result.tools_called,
+        trace_id=result.trace_id,
+        conversation_id=result.conversation_id,
+        pending_action=result.pending_action,
+    )
