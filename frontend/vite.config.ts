@@ -10,6 +10,7 @@ const services: Record<string, number> = {
   "/api/marketplace": 8003,
   "/api/assistant": 8004,
   "/api/appeals": 8005,
+  "/api/cv": 8006,
 };
 
 const proxy = Object.fromEntries(

@@ -1,0 +1,17 @@
+# cv-edge-service: YOLO (ultralytics) on CPU. Separate image so the other services stay slim.
+FROM python:3.12-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+# CPU-only torch first, so ultralytics does not pull the multi-GB CUDA build.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch torchvision
+COPY pyproject.toml ./
+COPY services ./services
+COPY scripts ./scripts
+RUN pip install --no-cache-dir ".[cv]"
+# Bake the pretrained COCO weights into the image (no download on first run).
+RUN python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+# Demo clip (CC BY 4.0, see scripts/fetch_cv_sample.py); the build still succeeds offline.
+RUN python -m scripts.fetch_cv_sample || echo "sample video not downloaded; upload one in the UI"
+EXPOSE 8006
+CMD ["uvicorn", "services.cv_edge_service.main:app", "--host", "0.0.0.0", "--port", "8006", "--workers", "1"]

@@ -1,0 +1,191 @@
+"""Host-only demo API: upload a gate video, run it against a lot, watch the count live."""
+
+import asyncio
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request, Response, UploadFile
+from pydantic import BaseModel, Field
+
+from services.cv_edge_service.gate import GateLine, Point
+from services.cv_edge_service.runs import Run, RunManager, RunOptions
+from services.cv_edge_service.storage import StoredVideo, VideoStore
+from services.cv_edge_service.video import VideoError, first_frame_jpeg
+from services.shared.auth import require_role
+from services.shared.errors import NOT_FOUND, VALIDATION, AppError
+from services.shared.models import User
+
+router = APIRouter(prefix="/v1/cv", tags=["cv"])
+require_host = require_role("host")
+
+
+def get_store(request: Request) -> VideoStore:
+    store: VideoStore = request.app.state.video_store
+    return store
+
+
+def get_runs(request: Request) -> RunManager:
+    runs: RunManager = request.app.state.runs
+    return runs
+
+
+class VideoOut(BaseModel):
+    id: str
+    filename: str
+    size_bytes: int
+    duration_s: float
+    is_sample: bool
+
+
+def _video_out(v: StoredVideo) -> VideoOut:
+    return VideoOut(
+        id=v.id,
+        filename=v.filename,
+        size_bytes=v.size_bytes,
+        duration_s=v.duration_s,
+        is_sample=v.owner_id is None,
+    )
+
+
+class LineIn(BaseModel):
+    x1: float = Field(ge=0, le=1)
+    y1: float = Field(ge=0, le=1)
+    x2: float = Field(ge=0, le=1)
+    y2: float = Field(ge=0, le=1)
+    invert: bool = False
+
+
+class RunIn(BaseModel):
+    video_id: str = Field(min_length=1, max_length=64)
+    lot_id: str = Field(min_length=1, max_length=128)
+    line: LineIn
+    min_confidence: float = Field(default=0.4, ge=0.05, le=0.95)
+    frame_stride: int = Field(default=1, ge=1, le=10)
+    realtime: bool = True
+
+
+class RunOut(BaseModel):
+    id: str
+    lot_id: str
+    video_id: str
+    status: str
+    frames_done: int
+    frames_total: int
+    video_time_s: float
+    entered: int
+    exited: int
+    occupancy: dict[str, Any] | None
+    events: list[dict[str, Any]]
+    error: str | None
+
+
+def _run_out(run: Run) -> RunOut:
+    return RunOut(
+        id=run.id,
+        lot_id=run.lot_id,
+        video_id=run.video_id,
+        status=run.status,
+        frames_done=run.frames_done,
+        frames_total=run.frames_total,
+        video_time_s=run.video_time_s,
+        entered=run.entered,
+        exited=run.exited,
+        occupancy=run.occupancy,
+        events=list(run.events),
+        error=run.error,
+    )
+
+
+@router.get("/videos", response_model=list[VideoOut])
+async def list_videos(
+    host: User = Depends(require_host), store: VideoStore = Depends(get_store)
+) -> list[VideoOut]:
+    return [_video_out(v) for v in store.list(str(host.id))]
+
+
+@router.post("/videos", response_model=VideoOut, status_code=201)
+async def upload_video(
+    file: UploadFile,
+    host: User = Depends(require_host),
+    store: VideoStore = Depends(get_store),
+) -> VideoOut:
+    return _video_out(await store.save(file, str(host.id)))
+
+
+@router.get("/videos/{video_id}/preview", response_class=Response)
+async def video_preview(
+    video_id: str, host: User = Depends(require_host), store: VideoStore = Depends(get_store)
+) -> Response:
+    """First frame as JPEG, to draw the gate line on."""
+    _, path = store.get(video_id, str(host.id))
+    try:
+        jpeg = await asyncio.to_thread(first_frame_jpeg, path)
+    except VideoError as exc:
+        raise AppError(VALIDATION, "File is not a readable video", 422) from exc
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
+
+
+@router.post("/runs", response_model=RunOut, status_code=202)
+async def start_run(
+    body: RunIn,
+    host: User = Depends(require_host),
+    store: VideoStore = Depends(get_store),
+    runs: RunManager = Depends(get_runs),
+) -> RunOut:
+    _, path = store.get(body.video_id, str(host.id))
+    try:
+        line = GateLine(
+            Point(body.line.x1, body.line.y1),
+            Point(body.line.x2, body.line.y2),
+            invert=body.line.invert,
+        )
+    except ValueError as exc:
+        raise AppError(VALIDATION, "Gate line needs two different points", 422) from exc
+    run = runs.start(
+        owner_id=str(host.id),
+        lot_id=body.lot_id,
+        video_id=body.video_id,
+        path=path,
+        options=RunOptions(
+            line=line,
+            min_confidence=body.min_confidence,
+            frame_stride=body.frame_stride,
+            realtime=body.realtime,
+        ),
+    )
+    return _run_out(run)
+
+
+def _own_run(run_id: str, host: User, runs: RunManager) -> Run:
+    run = runs.get(run_id, str(host.id))
+    if run is None:
+        raise AppError(NOT_FOUND, "Run not found", 404)
+    return run
+
+
+@router.get("/runs/{run_id}", response_model=RunOut)
+async def get_run(
+    run_id: str, host: User = Depends(require_host), runs: RunManager = Depends(get_runs)
+) -> RunOut:
+    return _run_out(_own_run(run_id, host, runs))
+
+
+@router.get("/runs/{run_id}/frame", response_class=Response)
+async def run_frame(
+    run_id: str, host: User = Depends(require_host), runs: RunManager = Depends(get_runs)
+) -> Response:
+    """Latest processed frame with the gate line and vehicle boxes; 204 before the first."""
+    run = _own_run(run_id, host, runs)
+    if run.preview_jpeg is None:
+        return Response(status_code=204)
+    return Response(
+        run.preview_jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.post("/runs/{run_id}/stop", response_model=RunOut)
+async def stop_run(
+    run_id: str, host: User = Depends(require_host), runs: RunManager = Depends(get_runs)
+) -> RunOut:
+    run = _own_run(run_id, host, runs)
+    runs.stop(run)
+    return _run_out(run)

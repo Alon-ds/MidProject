@@ -5,6 +5,7 @@ import { AppealsPage } from "./pages/AppealsPage";
 import { AuthCallbackPage } from "./pages/AuthCallbackPage";
 import { BookingPage } from "./pages/BookingPage";
 import { ChatPage } from "./pages/ChatPage";
+import { GateCameraPage } from "./pages/GateCameraPage";
 import { HostPage } from "./pages/HostPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyBookingsPage } from "./pages/MyBookingsPage";
@@ -26,6 +27,7 @@ export function App() {
         <Route path="/book" element={<BookingPage />} />
         <Route path="/bookings" element={<MyBookingsPage />} />
         <Route path="/host" element={<HostPage />} />
+        <Route path="/host/camera" element={<GateCameraPage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/appeals" element={<AppealsPage />} />
       </Route>

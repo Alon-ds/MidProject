@@ -10,6 +10,7 @@ export const API = {
   marketplace: "/api/marketplace",
   assistant: "/api/assistant",
   appeals: "/api/appeals",
+  cv: "/api/cv",
 } as const;
 
 export const TOKEN_KEY = "j4p_token";
