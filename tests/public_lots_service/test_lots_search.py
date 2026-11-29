@@ -150,3 +150,43 @@ async def test_ingest_upserts_lots_and_snapshots(
     )
     assert unknown is not None and unknown.confidence == 0.0 and unknown.source == "live"
     assert datetime.now(UTC) - unknown.fetched_at < timedelta(minutes=1)
+
+
+async def test_stale_available_ranks_below_fresh_available(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    # The stale lot is closer, so without decay it would win.
+    await add_lot(db_session, "stale", CENTER[0], CENTER[1])
+    await add_lot(db_session, "fresh", CENTER[0], CENTER[1] + 0.002)
+    await add_snapshot(db_session, "stale", minutes_ago=30)
+    await add_snapshot(db_session, "fresh", minutes_ago=1)
+    await db_session.commit()
+    resp = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
+    lots = resp.json()["lots"]
+    assert [lot["id"] for lot in lots] == ["fresh", "stale"]
+    assert lots[1]["is_stale"] is True
+
+
+async def test_missing_tariff_is_neutral_not_best(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "free", CENTER[0], CENTER[1], tariff_day=None)
+    await add_lot(db_session, "cheap", CENTER[0], CENTER[1], tariff_day=10)
+    await add_lot(db_session, "pricey", CENTER[0], CENTER[1], tariff_day=40)
+    for lot_id in ("free", "cheap", "pricey"):
+        await add_snapshot(db_session, lot_id, minutes_ago=1)
+    await db_session.commit()
+    resp = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
+    score = {lot["id"]: lot["score"] for lot in resp.json()["lots"]}
+    assert score["cheap"] > score["free"] > score["pricey"]
+    # price_norm: cheap 10/40, missing 0.5 (excluded from the max), pricey 1.0
+    assert abs((score["cheap"] - score["free"]) - 0.25 * (0.5 - 0.25)) < 1e-6
+
+
+async def test_ingest_rejects_non_ascii_key_with_401(anon_client: httpx.AsyncClient, monkeypatch):
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "secret")
+    resp = await anon_client.post(
+        "/v1/lots/ingest", headers={"X-Internal-Key": "sécret".encode("latin-1")}
+    )
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "UNAUTHENTICATED"

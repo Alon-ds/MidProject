@@ -1,5 +1,4 @@
 import uuid
-from datetime import datetime
 from decimal import Decimal
 from typing import Any, Self
 
@@ -7,6 +6,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 
 from services.shared.models.listing import ListingState, PackageType
 from services.shared.models.user import DEFAULT_CITY
+from services.shared.schemas.booking import UTCDatetime
 
 
 class AvailabilityWindowCreate(BaseModel):
@@ -26,8 +26,8 @@ class AvailabilityWindowOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    start_at: datetime
-    end_at: datetime
+    start_at: UTCDatetime
+    end_at: UTCDatetime
     package_type: PackageType
     price: Decimal
 

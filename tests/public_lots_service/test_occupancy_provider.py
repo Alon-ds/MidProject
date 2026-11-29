@@ -38,7 +38,7 @@ async def test_staleness_boundary_is_ten_minutes(db_session: AsyncSession):
 
 async def test_forecast_used_when_no_live(db_session: AsyncSession):
     await add_lot(db_session, "lot1", 32.08, 34.78)
-    at = datetime(2026, 11, 30, 9, 15, tzinfo=UTC)  # Monday
+    at = datetime(2026, 11, 30, 7, 15, tzinfo=UTC)  # Monday 09:15 in Asia/Jerusalem (UTC+2)
     db_session.add(
         LotStat(lot_id="lot1", day_of_week=0, hour=9, avg_occupancy=0.95, sample_count=40)
     )
@@ -60,3 +60,24 @@ async def test_unknown_when_nothing(db_session: AsyncSession):
     assert reading.confidence == 0.0
     assert reading.source == "none"
     assert reading.is_stale is False
+
+
+async def test_forecast_keyed_by_local_time_across_dst(db_session: AsyncSession):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    db_session.add(
+        LotStat(lot_id="lot1", day_of_week=0, hour=9, avg_occupancy=0.95, sample_count=40)
+    )
+    db_session.add(
+        LotStat(lot_id="lot1", day_of_week=0, hour=10, avg_occupancy=0.1, sample_count=40)
+    )
+    await db_session.flush()
+    # Summer (UTC+3): 07:15 UTC is 10:15 local -> the hour-10 row.
+    summer = await get_occupancy(db_session, "lot1", datetime(2026, 6, 15, 7, 15, tzinfo=UTC))
+    assert summer.status == LotStatus.AVAILABLE
+    # Late Sunday UTC is already Monday in Tel Aviv: Sun 22:30 UTC (winter) = Mon 00:30 local.
+    db_session.add(
+        LotStat(lot_id="lot1", day_of_week=0, hour=0, avg_occupancy=0.95, sample_count=40)
+    )
+    await db_session.flush()
+    late = await get_occupancy(db_session, "lot1", datetime(2026, 11, 29, 22, 30, tzinfo=UTC))
+    assert late.status == LotStatus.FULL

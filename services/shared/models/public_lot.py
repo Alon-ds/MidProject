@@ -45,7 +45,7 @@ class OccupancySnapshot(Base):
 
 
 class LotStat(Base):
-    """Historical average occupancy per lot, weekday and hour (UTC)."""
+    """Average occupancy per lot, weekday (Mon=0) and hour; keys are Asia/Jerusalem local time."""
 
     __tablename__ = "lot_stats"
 

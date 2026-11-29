@@ -51,7 +51,11 @@ async def ingest(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, int]:
     expected = settings.INTERNAL_API_KEY
-    if not expected or not x_internal_key or not hmac.compare_digest(x_internal_key, expected):
+    if (
+        not expected
+        or not x_internal_key
+        or not hmac.compare_digest(x_internal_key.encode(), expected.encode())
+    ):
         raise AppError(UNAUTHENTICATED, "Invalid internal key", 401)
     raws = await fetch_layer_970()
     return await ingest_lots(session, raws)
@@ -74,14 +78,16 @@ async def search(
         if distance <= radius_m:
             candidates.append((lot, distance))
 
-    max_tariff = max((lot.tariff_day or 0.0 for lot, _ in candidates), default=0.0)
+    max_tariff = max(
+        (lot.tariff_day for lot, _ in candidates if lot.tariff_day is not None), default=0.0
+    )
     outs: dict[str, LotOut] = {}
     options: list[RankedOption] = []
     for lot, distance in candidates:
         reading = await get_occupancy(session, lot.id, now, now=now)
         option = RankedOption(
-            availability=ranking.availability(reading.status, reading.confidence),
-            price_norm=(lot.tariff_day or 0.0) / max_tariff if max_tariff else 0.0,
+            availability=ranking.availability(reading.status, reading.confidence, reading.is_stale),
+            price_norm=ranking.price_norm(lot.tariff_day, max_tariff),
             distance_norm=distance / radius_m,
             preference_fit=ranking.DEFAULT_PREFERENCE_FIT,
             freshness_minutes=(

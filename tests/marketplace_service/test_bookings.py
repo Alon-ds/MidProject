@@ -2,10 +2,13 @@ import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 
 import httpx
-from sqlalchemy import select
+import pytest
+from sqlalchemy import false, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from services.marketplace_service.main import app
+from services.marketplace_service.services import bookings as booking_svc
 from services.shared.database import get_session
 from services.shared.models import Booking, BookingStatus, Listing, ListingState, Payment, User
 from tests.conftest import TEST_DATABASE_URL
@@ -213,3 +216,53 @@ async def test_book_paused_listing_not_available(
     resp = await book(authed_client, qid, "k")
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "NOT_AVAILABLE"
+
+
+async def test_integrity_backstop_maps_overlap_constraint_to_already_booked(
+    authed_client: httpx.AsyncClient,
+    authed_client_b: httpx.AsyncClient,
+    listing: Listing,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    q1 = await make_quote(authed_client, listing, 10, 12)
+    q2 = await make_quote(authed_client_b, listing, 11, 13)
+    assert (await book(authed_client, q1, "key1")).status_code == 201
+    # Skip the service-level clash check so the DB exclusion constraint is the one that fires.
+    monkeypatch.setattr(
+        booking_svc,
+        "overlapping_bookings_stmt",
+        lambda *_a, **_k: select(Booking).where(false()),
+    )
+    resp = await book(authed_client_b, q2, "key2")
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "CONFLICT"
+    assert "already booked" in resp.json()["error"]["message"]
+
+
+async def test_integrity_backstop_maps_idempotency_constraint(
+    authed_client: httpx.AsyncClient,
+    authed_client_b: httpx.AsyncClient,
+    listing: Listing,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    q1 = await make_quote(authed_client, listing, 10, 12)
+    q2 = await make_quote(authed_client_b, listing, 14, 16)
+    assert (await book(authed_client, q1, "same-key")).status_code == 201
+
+    async def no_replay(*_a: object, **_k: object) -> None:
+        return None
+
+    monkeypatch.setattr(booking_svc, "_replay", no_replay)  # simulate the race window
+    resp = await book(authed_client_b, q2, "same-key")
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "CONFLICT"
+    assert "idempotency" in resp.json()["error"]["message"].lower()
+
+
+def test_unknown_integrity_error_is_reraised() -> None:
+    class Orig(Exception):
+        constraint_name = "payments_booking_id_fkey"
+
+    exc = IntegrityError("stmt", {}, Orig())
+    with pytest.raises(IntegrityError):
+        booking_svc.raise_for_integrity_error(exc)

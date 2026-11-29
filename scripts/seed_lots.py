@@ -30,7 +30,10 @@ def load_sample() -> list[GISLotRaw]:
 
 
 def synthetic_stats(lot_ids: list[str], seed: int = SEED) -> list[LotStat]:
-    """Deterministic occupancy for every weekday x hour: busy 8-19h on weekdays."""
+    """Deterministic occupancy for every weekday x hour: busy 8-19h on weekdays.
+
+    Keys are Asia/Jerusalem local time (Mon=0), matching the forecast lookup.
+    """
     rng = random.Random(seed)
     stats: list[LotStat] = []
     for lot_id in lot_ids:

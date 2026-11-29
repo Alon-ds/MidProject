@@ -1,9 +1,17 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
+
+
+def _to_utc(value: datetime) -> datetime:
+    return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+# Output datetimes are always UTC, whatever offset the client used.
+UTCDatetime = Annotated[datetime, AfterValidator(_to_utc)]
 
 
 class QuoteCreate(BaseModel):
@@ -21,10 +29,10 @@ class QuoteCreate(BaseModel):
 class QuoteOut(BaseModel):
     id: uuid.UUID
     listing_id: uuid.UUID
-    start_at: datetime
-    end_at: datetime
+    start_at: UTCDatetime
+    end_at: UTCDatetime
     total: Decimal
-    expires_at: datetime
+    expires_at: UTCDatetime
 
 
 class BookingCreate(BaseModel):
@@ -35,8 +43,8 @@ class BookingCreate(BaseModel):
 class BookingOut(BaseModel):
     id: uuid.UUID
     listing_id: uuid.UUID
-    start_at: datetime
-    end_at: datetime
+    start_at: UTCDatetime
+    end_at: UTCDatetime
     status: str
     payment_status: str
     nav_lat: float

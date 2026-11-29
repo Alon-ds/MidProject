@@ -1,4 +1,5 @@
 import uuid
+from typing import NoReturn
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,9 +17,33 @@ from services.shared.models import (
     PaymentStatus,
     Quote,
 )
+from services.shared.models.booking import BOOKING_NO_OVERLAP
 from services.shared.schemas.booking import BookingOut
 
 PAYMENT_PROVIDER = "mock"
+IDEMPOTENCY_CONSTRAINT = "bookings_idempotency_key_key"
+
+
+def _constraint_name(exc: IntegrityError) -> str | None:
+    """Constraint behind an IntegrityError (asyncpg exposes it on the wrapped driver error)."""
+    orig = exc.orig
+    for err in (orig, getattr(orig, "__cause__", None)):
+        name = getattr(err, "constraint_name", None)
+        if name:
+            return str(name)
+    return None
+
+
+def raise_for_integrity_error(exc: IntegrityError) -> NoReturn:
+    """Map a booking-insert race to the right 409; anything unexpected propagates (500)."""
+    name = _constraint_name(exc)
+    if name == BOOKING_NO_OVERLAP:
+        raise AppError(CONFLICT, "Requested time is already booked", 409) from exc
+    if name == IDEMPOTENCY_CONSTRAINT:
+        raise AppError(
+            CONFLICT, "A booking with this idempotency key is already being processed", 409
+        ) from exc
+    raise exc
 
 
 async def _booking_out(session: AsyncSession, booking: Booking) -> BookingOut:
@@ -115,7 +140,7 @@ async def create_booking(
     except IntegrityError as exc:
         # Backstop: the exclusion constraint (or the unique key) rejected a racing insert.
         await session.rollback()
-        raise AppError(CONFLICT, "Requested time is already booked", 409) from exc
+        raise_for_integrity_error(exc)
     return await _booking_out(session, booking), True
 
 

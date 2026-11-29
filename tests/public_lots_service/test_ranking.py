@@ -1,8 +1,10 @@
 import pytest
 
 from services.public_lots_service.services.ranking import (
+    STALE_CONFIDENCE_FACTOR,
     STATUS_AVAILABILITY,
     availability,
+    price_norm,
     rank,
     score,
 )
@@ -60,3 +62,18 @@ def test_private_listing_kind_defaults_to_public_lot():
         ).kind
         == "private_listing"
     )
+
+
+def test_stale_availability_is_decayed():
+    fresh = availability(LotStatus.AVAILABLE, 1.0)
+    stale = availability(LotStatus.AVAILABLE, 1.0, is_stale=True)
+    assert stale == pytest.approx(fresh * STALE_CONFIDENCE_FACTOR)
+    assert stale < fresh
+
+
+def test_price_norm_neutral_for_missing_tariff_and_excluded_from_max():
+    assert price_norm(None, 40.0) == 0.5
+    assert price_norm(20.0, 40.0) == 0.5
+    assert price_norm(40.0, 40.0) == 1.0
+    assert price_norm(None, 0.0) == 0.5
+    assert price_norm(0.0, 0.0) == 0.0

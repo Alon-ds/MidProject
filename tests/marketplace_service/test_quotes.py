@@ -1,5 +1,5 @@
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -142,3 +142,17 @@ async def test_get_quote_of_other_driver_forbidden(
 async def test_get_missing_quote_404(authed_client: httpx.AsyncClient) -> None:
     resp = await authed_client.get("/v1/quotes/00000000-0000-0000-0000-000000000000")
     assert resp.status_code == 404
+
+
+async def test_quote_datetimes_are_normalized_to_utc(
+    authed_client: httpx.AsyncClient, listing: Listing
+) -> None:
+    tz = timezone(timedelta(hours=5))
+    resp = await quote(authed_client, listing.id, at(10).astimezone(tz), at(12).astimezone(tz))
+    assert resp.status_code == 201
+    body = resp.json()
+    for key, expected in (("start_at", at(10)), ("end_at", at(12))):
+        assert body[key].endswith(("Z", "+00:00")), body[key]
+        assert datetime.fromisoformat(body[key].replace("Z", "+00:00")) == expected
+    fetched = (await authed_client.get(f"/v1/quotes/{body['id']}")).json()
+    assert fetched["start_at"].endswith(("Z", "+00:00"))

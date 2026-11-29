@@ -1,12 +1,15 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.models import LotStat, LotStatus, OccupancySnapshot
 
+# LotStat rows are keyed by Asia/Jerusalem local weekday (Mon=0) and hour.
+LOCAL_TZ = ZoneInfo("Asia/Jerusalem")
 STALE_AFTER = timedelta(minutes=10)
 FORECAST_CONFIDENCE = 0.6
 FULL_THRESHOLD = 0.9
@@ -53,14 +56,14 @@ async def get_occupancy(
             freshness_minutes=age.total_seconds() / 60,
         )
 
-    at_utc = at.astimezone(UTC) if at.tzinfo else at.replace(tzinfo=UTC)
+    local = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(LOCAL_TZ)
     stat = (
         await session.execute(
             select(LotStat)
             .where(
                 LotStat.lot_id == lot_id,
-                LotStat.day_of_week == at_utc.weekday(),
-                LotStat.hour == at_utc.hour,
+                LotStat.day_of_week == local.weekday(),
+                LotStat.hour == local.hour,
             )
             .limit(1)
         )

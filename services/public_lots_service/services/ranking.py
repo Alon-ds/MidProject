@@ -20,8 +20,23 @@ STATUS_AVAILABILITY: dict[LotStatus, float] = {
 DEFAULT_PREFERENCE_FIT = 0.5
 
 
-def availability(status: LotStatus, confidence: float) -> float:
+# A reading older than the staleness window counts for half as much.
+STALE_CONFIDENCE_FACTOR = 0.5
+# Lots with no published tariff are neither cheapest nor priciest.
+NEUTRAL_PRICE_NORM = 0.5
+
+
+def availability(status: LotStatus, confidence: float, is_stale: bool = False) -> float:
+    if is_stale:
+        confidence *= STALE_CONFIDENCE_FACTOR
     return STATUS_AVAILABILITY[status] * confidence
+
+
+def price_norm(tariff: float | None, max_tariff: float) -> float:
+    """Tariff relative to the priciest priced candidate; neutral when unknown."""
+    if tariff is None:
+        return NEUTRAL_PRICE_NORM
+    return tariff / max_tariff if max_tariff else 0.0
 
 
 def score(option: RankedOption) -> float:
