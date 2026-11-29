@@ -349,7 +349,7 @@ function QuestionsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) 
         </fieldset>
         <label>
           <span className="label">{t.facts}</span>
-          <textarea rows={3} value={facts} onChange={(e) => setFacts(e.target.value)} />
+          <textarea className="letter" rows={3} value={facts} onChange={(e) => setFacts(e.target.value)} />
         </label>
         <label>
           <span className="label">{t.evidence}</span>
