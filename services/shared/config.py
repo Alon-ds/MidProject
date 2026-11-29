@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     USER_SERVICE_URL: str = "http://localhost:8001"
     PUBLIC_LOTS_SERVICE_URL: str = "http://localhost:8002"
     MARKETPLACE_SERVICE_URL: str = "http://localhost:8003"
+    # cv-edge-service (gate camera demo)
+    CV_MODEL: str = "yolov8n.pt"  # ultralytics downloads it on first use if not on disk
+    CV_VIDEO_DIR: str = "data/cv_videos"
+    CV_SAMPLE_VIDEO: str = "data/cv_sample/gate-demo.mp4"
+    CV_MAX_UPLOAD_MB: int = 100
     LANGFUSE_HOST: str = "https://cloud.langfuse.com"
     VOYAGE_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-5-5"

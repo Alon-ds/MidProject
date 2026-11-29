@@ -68,5 +68,25 @@ services:
       postgres:
         condition: service_healthy
 
+  cv-edge-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.cv
+    env_file: .env
+    environment:
+      ENV: dev  # local compose only
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+      PUBLIC_LOTS_SERVICE_URL: http://public-lots-service:8002
+    ports:
+      - "8006:8006"
+    volumes:
+      - cv_videos:/app/data/cv_videos  # uploaded demo videos survive restarts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      public-lots-service:
+        condition: service_started
+
 volumes:
   pgdata:
+  cv_videos:
