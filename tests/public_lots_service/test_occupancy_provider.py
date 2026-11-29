@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,3 +81,92 @@ async def test_forecast_keyed_by_local_time_across_dst(db_session: AsyncSession)
     await db_session.flush()
     late = await get_occupancy(db_session, "lot1", datetime(2026, 11, 29, 22, 30, tzinfo=UTC))
     assert late.status == LotStatus.FULL
+
+
+async def _stat(session: AsyncSession, lot_id: str, avg: float, at: datetime) -> None:
+    from zoneinfo import ZoneInfo
+
+    local = at.astimezone(ZoneInfo("Asia/Jerusalem"))
+    session.add(
+        LotStat(
+            lot_id=lot_id,
+            day_of_week=local.weekday(),
+            hour=local.hour,
+            avg_occupancy=avg,
+            sample_count=40,
+        )
+    )
+    await session.flush()
+
+
+async def test_unknown_snapshot_falls_through_to_forecast(db_session: AsyncSession):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=1, status=LotStatus.UNKNOWN, confidence=0.0)
+    now = datetime.now(UTC)
+    await _stat(db_session, "lot1", 0.95, now)
+    reading = await get_occupancy(db_session, "lot1", now, now=now)
+    assert reading.source == "forecast"
+    assert reading.status == LotStatus.FULL
+
+
+async def test_unknown_snapshot_without_forecast_is_none(db_session: AsyncSession):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=1, status=LotStatus.UNKNOWN)
+    reading = await get_occupancy(db_session, "lot1", datetime.now(UTC))
+    assert reading.source == "none"
+    assert reading.status == LotStatus.UNKNOWN
+
+
+async def test_snapshot_older_than_an_hour_is_treated_as_missing(db_session: AsyncSession):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=120, status=LotStatus.AVAILABLE)
+    now = datetime.now(UTC)
+    await _stat(db_session, "lot1", 0.7, now)
+    reading = await get_occupancy(db_session, "lot1", now, now=now)
+    assert reading.source == "forecast"
+    assert reading.status == LotStatus.LIMITED
+    assert reading.freshness_minutes is None
+
+
+async def test_snapshot_between_ten_and_sixty_minutes_stays_live_but_stale(
+    db_session: AsyncSession,
+):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=45, status=LotStatus.AVAILABLE)
+    now = datetime.now(UTC)
+    await _stat(db_session, "lot1", 0.95, now)
+    reading = await get_occupancy(db_session, "lot1", now, now=now)
+    assert (reading.source, reading.is_stale) == ("live", True)
+    assert reading.status == LotStatus.AVAILABLE
+
+
+async def test_sample_snapshot_is_labelled_sample(db_session: AsyncSession):
+    from sqlalchemy import update
+
+    from services.shared.models import OccupancySnapshot
+
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=1)
+    await db_session.execute(update(OccupancySnapshot).values(source="sample"))
+    reading = await get_occupancy(db_session, "lot1", datetime.now(UTC))
+    assert reading.source == "sample"
+
+
+async def test_future_at_uses_forecast_instead_of_live(db_session: AsyncSession):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=1, status=LotStatus.AVAILABLE)
+    now = datetime.now(UTC)
+    later = now + timedelta(hours=2)
+    await _stat(db_session, "lot1", 0.95, later)
+    assert (await get_occupancy(db_session, "lot1", later, now=now)).source == "forecast"
+    # within 30 minutes the live reading still wins
+    soon = now + timedelta(minutes=29)
+    assert (await get_occupancy(db_session, "lot1", soon, now=now)).source == "live"
+
+
+async def test_future_at_without_forecast_is_none_not_live(db_session: AsyncSession):
+    await add_lot(db_session, "lot1", 32.08, 34.78)
+    await add_snapshot(db_session, "lot1", minutes_ago=1, status=LotStatus.AVAILABLE)
+    now = datetime.now(UTC)
+    reading = await get_occupancy(db_session, "lot1", now + timedelta(hours=3), now=now)
+    assert reading.source == "none"

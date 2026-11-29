@@ -10,7 +10,9 @@ from services.shared.models import LotStat, LotStatus, OccupancySnapshot
 
 # LotStat rows are keyed by Asia/Jerusalem local weekday (Mon=0) and hour.
 LOCAL_TZ = ZoneInfo("Asia/Jerusalem")
-STALE_AFTER = timedelta(minutes=10)
+STALE_AFTER = timedelta(minutes=10)  # older live readings are flagged is_stale
+SNAPSHOT_MAX_AGE = timedelta(minutes=60)  # older snapshots are ignored (-> forecast)
+FORECAST_AFTER = timedelta(minutes=30)  # a start time further out than this is forecast-only
 FORECAST_CONFIDENCE = 0.6
 FULL_THRESHOLD = 0.9
 LIMITED_THRESHOLD = 0.6
@@ -20,7 +22,8 @@ LIMITED_THRESHOLD = 0.6
 class OccupancyReading:
     status: LotStatus
     confidence: float
-    source: Literal["live", "forecast", "none"]
+    # "sample" = bundled demo data (scripts/seed_lots.py fallback), never a real reading.
+    source: Literal["live", "sample", "forecast", "none"]
     is_stale: bool
     freshness_minutes: float | None = None
 
@@ -33,29 +36,7 @@ def _forecast_status(avg_occupancy: float) -> LotStatus:
     return LotStatus.AVAILABLE
 
 
-async def get_occupancy(
-    session: AsyncSession, lot_id: str, at: datetime, now: datetime | None = None
-) -> OccupancyReading:
-    """Latest live snapshot (flagged stale after 10 min) -> forecast from LotStat -> unknown."""
-    now = now or datetime.now(UTC)
-    snapshot = (
-        await session.execute(
-            select(OccupancySnapshot)
-            .where(OccupancySnapshot.lot_id == lot_id)
-            .order_by(OccupancySnapshot.fetched_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if snapshot is not None:
-        age = now - snapshot.fetched_at
-        return OccupancyReading(
-            status=snapshot.status,
-            confidence=snapshot.confidence,
-            source="live",
-            is_stale=age > STALE_AFTER,
-            freshness_minutes=age.total_seconds() / 60,
-        )
-
+async def _forecast(session: AsyncSession, lot_id: str, at: datetime) -> OccupancyReading | None:
     local = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(LOCAL_TZ)
     stat = (
         await session.execute(
@@ -68,11 +49,50 @@ async def get_occupancy(
             .limit(1)
         )
     ).scalar_one_or_none()
-    if stat is not None:
-        return OccupancyReading(
-            status=_forecast_status(stat.avg_occupancy),
-            confidence=FORECAST_CONFIDENCE,
-            source="forecast",
-            is_stale=False,
+    if stat is None:
+        return None
+    return OccupancyReading(
+        status=_forecast_status(stat.avg_occupancy),
+        confidence=FORECAST_CONFIDENCE,
+        source="forecast",
+        is_stale=False,
+    )
+
+
+async def get_occupancy(
+    session: AsyncSession, lot_id: str, at: datetime, now: datetime | None = None
+) -> OccupancyReading:
+    """Occupancy of a lot for the arrival time ``at``.
+
+    * ``at`` more than 30 minutes ahead of ``now``: the LotStat forecast only (a current reading
+      says nothing about then); no forecast -> unknown.
+    * Otherwise the latest snapshot: <= 10 min fresh, 10-60 min live but ``is_stale``.
+    * A snapshot that is UNKNOWN or older than 60 min counts as missing -> forecast -> unknown.
+    """
+    now = now or datetime.now(UTC)
+    at = at if at.tzinfo else at.replace(tzinfo=UTC)
+    unknown = OccupancyReading(
+        status=LotStatus.UNKNOWN, confidence=0.0, source="none", is_stale=False
+    )
+    if at - now > FORECAST_AFTER:
+        return await _forecast(session, lot_id, at) or unknown
+
+    snapshot = (
+        await session.execute(
+            select(OccupancySnapshot)
+            .where(OccupancySnapshot.lot_id == lot_id)
+            .order_by(OccupancySnapshot.fetched_at.desc())
+            .limit(1)
         )
-    return OccupancyReading(status=LotStatus.UNKNOWN, confidence=0.0, source="none", is_stale=False)
+    ).scalar_one_or_none()
+    if snapshot is not None and snapshot.status != LotStatus.UNKNOWN:
+        age = now - snapshot.fetched_at
+        if age <= SNAPSHOT_MAX_AGE:
+            return OccupancyReading(
+                status=snapshot.status,
+                confidence=snapshot.confidence,
+                source="sample" if snapshot.source == "sample" else "live",
+                is_stale=age > STALE_AFTER,
+                freshness_minutes=age.total_seconds() / 60,
+            )
+    return await _forecast(session, lot_id, at) or unknown

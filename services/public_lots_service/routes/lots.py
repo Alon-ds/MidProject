@@ -2,6 +2,7 @@ import hmac
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, Query
+from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,9 @@ async def ingest(
     ):
         raise AppError(UNAUTHENTICATED, "Invalid internal key", 401)
     raws = await fetch_layer_970()
+    if not raws:
+        # Fail loudly (the Lambda then fails and retries) instead of reporting a silent success.
+        raise AppError("GIS_UNAVAILABLE", "GIS returned no parking lots", 502)
     return await ingest_lots(session, raws)
 
 
@@ -67,10 +71,14 @@ async def search(
     lon: float = Query(ge=-180, le=180),
     radius_m: int = Query(default=1000, ge=1, le=5000),
     city: str = DEFAULT_CITY,
+    at: AwareDatetime | None = Query(
+        default=None, description="Arrival time; > 30 min ahead switches to the forecast"
+    ),
     _user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> LotSearchResult:
     now = datetime.now(UTC)
+    arrival = at or now
     lots = (await session.execute(select(PublicLot).where(PublicLot.city == city))).scalars().all()
     candidates: list[tuple[PublicLot, float]] = []
     for lot in lots:
@@ -84,7 +92,7 @@ async def search(
     outs: dict[str, LotOut] = {}
     options: list[RankedOption] = []
     for lot, distance in candidates:
-        reading = await get_occupancy(session, lot.id, now, now=now)
+        reading = await get_occupancy(session, lot.id, arrival, now=now)
         option = RankedOption(
             availability=ranking.availability(reading.status, reading.confidence, reading.is_stale),
             price_norm=ranking.price_norm(lot.tariff_day, max_tariff),
@@ -107,6 +115,7 @@ async def search(
 @router.get("/{lot_id}", response_model=LotOut)
 async def get_lot(
     lot_id: str,
+    at: AwareDatetime | None = Query(default=None),
     _user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> LotOut:
@@ -114,4 +123,4 @@ async def get_lot(
     if lot is None:
         raise AppError(NOT_FOUND, "Lot not found", 404)
     now = datetime.now(UTC)
-    return _lot_out(lot, await get_occupancy(session, lot.id, now, now=now))
+    return _lot_out(lot, await get_occupancy(session, lot.id, at or now, now=now))

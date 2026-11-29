@@ -1,7 +1,8 @@
 """Seed public lots, current snapshots and synthetic LotStat history.
 
 Usage: ``python -m scripts.seed_lots`` (uses DATABASE_URL). Tries the Tel Aviv GIS layer
-first and falls back to the bundled sample data if it returns nothing.
+first and falls back to the bundled sample data (snapshot source "sample", ENV=dev only) if it
+returns nothing.
 """
 
 import asyncio
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.public_lots_service.services.gis_client import GISLotRaw, fetch_layer_970
 from services.public_lots_service.services.ingestion import ingest_lots, lot_id_for
+from services.shared.config import settings
 from services.shared.database import SessionLocal
 from services.shared.models import LotStat, LotStatus
 
@@ -57,10 +59,17 @@ def synthetic_stats(lot_ids: list[str], seed: int = SEED) -> list[LotStat]:
 
 async def seed(session: AsyncSession) -> dict[str, int]:
     raws = await fetch_layer_970()
+    source = "live"
     if not raws:
-        logger.warning("GIS returned no lots; using bundled sample data")
+        if settings.ENV != "dev":
+            raise SystemExit(
+                "GIS returned no lots and the bundled sample data is only allowed when ENV=dev; "
+                "refusing to seed sample data as real. Fix GIS access (see docs/deployment.md)."
+            )
+        logger.warning("GIS returned no lots; using bundled SAMPLE data (snapshots: 'sample')")
         raws = load_sample()
-    counts = await ingest_lots(session, raws)
+        source = "sample"
+    counts = await ingest_lots(session, raws, source=source)
     lot_ids = [lot_id_for(r.lot_id) for r in raws]
     await session.execute(delete(LotStat).where(LotStat.lot_id.in_(lot_ids)))
     session.add_all(synthetic_stats(lot_ids))

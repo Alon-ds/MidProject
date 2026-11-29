@@ -128,6 +128,8 @@ def _freshness_note(lot: dict[str, Any]) -> str:
         return ""  # staleness is stated inline with the status
     if lot["source"] == "forecast":
         return "תחזית היסטורית, לא נתון חי"
+    if lot["source"] == "sample":
+        return "נתוני דוגמה (דמו), לא נתון אמיתי"
     return f"נתון עדכני{age}"
 
 
@@ -176,9 +178,11 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
     ) -> ToolOutput:
         start, end = _time_range(start_at, end_at)
         radius_m = max(1, min(radius_m, MAX_RADIUS_M))  # downstream services cap at 5 km
-        lot_params = {"lat": destination_lat, "lon": destination_lon, "radius_m": radius_m}
+        # `at` lets the lots service use its forecast when the arrival is well in the future
+        base_params = {"lat": destination_lat, "lon": destination_lon, "radius_m": radius_m}
+        lot_params = {**base_params, "at": start.isoformat()}
         listing_params: dict[str, Any] = {
-            **lot_params,
+            **base_params,
             "start_at": start.isoformat(),
             "end_at": end.isoformat(),
         }

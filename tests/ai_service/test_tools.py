@@ -150,3 +150,22 @@ async def test_stale_lot_status_is_not_plain_available(ctx: AgentContext) -> Non
     assert "סטטוס: פנוי (לפני 25 דקות, נתון לא עדכני)" in stale_line
     near_line = next(line for line in out.splitlines() if "lot-near" in line)
     assert "סטטוס: פנוי |" in near_line
+
+
+async def test_search_parking_passes_start_time_as_at(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    req = next(r for r in mock_services.requests if r.url.path == "/v1/lots/search")
+    assert req.url.params["at"] == "2030-01-02T10:00:00+02:00"
+
+
+async def test_search_parking_labels_sample_data(
+    ctx: AgentContext, mock_services: MockServices
+) -> None:
+    mock_services.lots = {
+        "lots": [{**mock_services.lots["lots"][0], "source": "sample", "freshness_minutes": 1.0}]
+    }
+    out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
+    assert "נתוני דוגמה" in out
+    assert "נתון עדכני" not in out

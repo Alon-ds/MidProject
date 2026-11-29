@@ -190,3 +190,97 @@ async def test_ingest_rejects_non_ascii_key_with_401(anon_client: httpx.AsyncCli
     )
     assert resp.status_code == 401
     assert resp.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+async def _stat_for(session: AsyncSession, lot_id: str, avg: float, when: datetime) -> None:
+    from zoneinfo import ZoneInfo
+
+    from services.shared.models import LotStat
+
+    local = when.astimezone(ZoneInfo("Asia/Jerusalem"))
+    session.add(
+        LotStat(
+            lot_id=lot_id,
+            day_of_week=local.weekday(),
+            hour=local.hour,
+            avg_occupancy=avg,
+            sample_count=30,
+        )
+    )
+
+
+async def test_search_uses_forecast_when_only_snapshot_is_unknown(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "u", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "u", minutes_ago=1, status=LotStatus.UNKNOWN, confidence=0.0)
+    await _stat_for(db_session, "u", 0.95, datetime.now(UTC))
+    await db_session.commit()
+    lots = (await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})).json()[
+        "lots"
+    ]
+    assert lots[0]["source"] == "forecast" and lots[0]["status"] == "FULL"
+
+
+async def test_search_uses_forecast_when_snapshot_is_two_hours_old(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "old", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "old", minutes_ago=120)
+    await _stat_for(db_session, "old", 0.1, datetime.now(UTC))
+    await db_session.commit()
+    lots = (await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})).json()[
+        "lots"
+    ]
+    assert lots[0]["source"] == "forecast" and lots[0]["status"] == "AVAILABLE"
+
+
+async def test_search_with_future_at_uses_forecast_and_get_lot_too(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "f", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "f", minutes_ago=1, status=LotStatus.AVAILABLE)
+    later = datetime.now(UTC) + timedelta(hours=3)
+    await _stat_for(db_session, "f", 0.95, later)
+    await db_session.commit()
+    params = {"lat": CENTER[0], "lon": CENTER[1]}
+    now_lots = (await authed_client.get(SEARCH, params=params)).json()["lots"]
+    assert now_lots[0]["source"] == "live"
+    future = (await authed_client.get(SEARCH, params={**params, "at": later.isoformat()})).json()
+    assert future["lots"][0]["source"] == "forecast"
+    assert future["lots"][0]["status"] == "FULL"
+    one = await authed_client.get("/v1/lots/f", params={"at": later.isoformat()})
+    assert one.json()["source"] == "forecast"
+    bad = await authed_client.get(SEARCH, params={**params, "at": "not-a-date"})
+    assert bad.status_code == 422
+    naive = await authed_client.get(SEARCH, params={**params, "at": "2030-01-01T10:00:00"})
+    assert naive.status_code == 422
+
+
+async def test_search_ten_to_sixty_minutes_still_flagged_stale(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "s", CENTER[0], CENTER[1])
+    await add_snapshot(db_session, "s", minutes_ago=40)
+    await _stat_for(db_session, "s", 0.95, datetime.now(UTC))
+    await db_session.commit()
+    lot = (await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})).json()[
+        "lots"
+    ][0]
+    assert lot["source"] == "live" and lot["is_stale"] is True
+
+
+async def test_ingest_with_no_gis_lots_is_502_and_writes_nothing(
+    anon_client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch
+):
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "s3cret")
+
+    async def empty() -> list[GISLotRaw]:
+        return []
+
+    monkeypatch.setattr(lots_routes, "fetch_layer_970", empty)
+    r = await anon_client.post("/v1/lots/ingest", headers={"X-Internal-Key": "s3cret"})
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "GIS_UNAVAILABLE"
+    assert await db_session.scalar(select(func.count()).select_from(PublicLot)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(OccupancySnapshot)) == 0

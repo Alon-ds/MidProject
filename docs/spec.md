@@ -36,7 +36,7 @@ sequenceDiagram
     AI->>P: get lots status near destination
     alt live status fresh
         P-->>AI: live status (confidence = 1)
-    else missing or stale
+    else missing, UNKNOWN or older than 60 min, or arrival > 30 min ahead
         P-->>AI: predicted occupancy (confidence < 1, flagged "estimate")
     end
     AI->>M: find private spots (area, date, price)
@@ -45,6 +45,8 @@ sequenceDiagram
     UI->>M: create booking + mock payment
     M-->>UI: confirmation + nav link
 ```
+
+**Built:** `GET /v1/lots/search` and `GET /v1/lots/{id}` take an optional `at` (arrival time). A live snapshot is used only when it is not UNKNOWN and at most 60 min old (10-60 min old: still `live` but flagged `is_stale`; 10 min or less: fresh). Otherwise, or when `at` is more than 30 min in the future, the `LotStat` forecast for that Asia/Jerusalem local weekday and hour is served (`source: forecast`). The web search and the AI `search_parking` tool pass their start time as `at`. Bundled demo data carries `source: sample` and is labelled as such.
 
 Host flow: create a listing or connect a camera → data enters inventory → appears in suggestions and ranking.
 
@@ -95,7 +97,7 @@ graph TD
     UI --> OSM
 ```
 
-`public-lots-service` runs an abstract **occupancy-provider** with three sources in descending priority: `live` (API/camera) → `forecast` (history) → `seeded` (fallback). **Built:** `live` (GIS snapshots) → `forecast` (LotStat) → `unknown`; no camera adapter yet. Adding a city or camera = a new adapter, no change elsewhere.
+`public-lots-service` runs an abstract **occupancy-provider** with three sources in descending priority: `live` (API/camera) → `forecast` (history) → `seeded` (fallback). **Built:** `live` (GIS snapshots, only if not UNKNOWN and at most 60 min old) → `forecast` (LotStat) → `unknown`; no camera adapter yet. Bundled sample data (dev only) is written with source `sample`, never `live`. Adding a city or camera = a new adapter, no change elsewhere.
 
 | Service | Responsibility | Owns (data / external) |
 |---|---|---|
@@ -104,18 +106,18 @@ graph TD
 | `marketplace-service` | Listings, availability, bookings, **mock** payment, reviews | Listings, bookings |
 | `ai-service` | LangGraph agent (calls the 3 services as tools) + RAG + Langfuse tracing | Vector store |
 
-**Data sources (verified):** TLV GIS **layer 970** — 94 lots, name/address/lat-lon, **live status** (free/few/full/active/closed), day+night tariff, public ArcGIS REST, **no key** (status is a coarse flag; ~38/94 lack occupancy → forecast). **Layer 556** — 249 lots, location only. **CV cameras** — entry/exit counting at the edge, counting only (no faces/plates). **Forecast:** occupancy snapshots are aggregated into a per-lot `hour × day-of-week` profile with a confidence score; when no live snapshot exists, predicted occupancy is served (flagged), and confidence feeds the ranking. **Built details:** `LotStat` is keyed by Asia/Jerusalem local weekday (Mon=0) and hour; a stale snapshot (>10 min) keeps its status but its confidence is halved in ranking; lots without a tariff get a neutral price score.
+**Data sources (verified):** TLV GIS **layer 970** — 94 lots, name/address/lat-lon, **live status** (free/few/full/active/closed), day+night tariff, public ArcGIS REST, **no key** (status is a coarse flag; ~38/94 lack occupancy → forecast). **Layer 556** — 249 lots, location only. **CV cameras** — entry/exit counting at the edge, counting only (no faces/plates). **Forecast:** occupancy snapshots are aggregated into a per-lot `hour × day-of-week` profile with a confidence score; when no live snapshot exists, predicted occupancy is served (flagged), and confidence feeds the ranking. **Built details:** `LotStat` is keyed by Asia/Jerusalem local weekday (Mon=0) and hour; a snapshot older than 10 min keeps its status but is flagged stale and its confidence is halved in ranking; one older than 60 min, or UNKNOWN, is ignored in favour of the forecast; a future arrival time (> 30 min ahead) uses the forecast only; lots without a tariff get a neutral price score.
 
 ## 5. Functional & non-functional requirements
 
 **Functional**
 - Sign in with Google (OAuth 2.0); a user can be driver and/or host.
 - Host: create/edit a listing (location, days, price/day).
-- Driver: search private spots (area + dates + max price), book, mock-pay, get confirmation.
+- Driver: search private spots (area + dates + max price), book, mock-pay, get confirmation. **Built:** "ההזמנות שלי" lists the driver's bookings (`GET /v1/bookings/mine`) with navigate and cancel; hosts see the bookings of each listing (`GET /v1/listings/{id}/bookings`). A user becomes a host via `POST /auth/me/become-host` (button on the host page).
 - Show public lots with live/predicted status + navigate link.
-- Agent: proactive suggestion from learned routine **or** manual destination; chat. "Proactive" = rendered on app open (no push in the slice).
-- Habit learning: (a) manual routine; (b) log trips + detect patterns. The slice **seeds synthetic history** so detection is demoable.
-- Forecast when no live reading, flagged "estimate" with confidence.
+- Agent: proactive suggestion from learned routine **or** manual destination; chat. "Proactive" = rendered on app open (no push in the slice). **Built (thin):** on opening the search page, if the user has a saved routine for today (Asia/Jerusalem, Sunday = 0) departing later today, a card "יוצא היום ב-HH:MM ל..." pre-fills and runs the search. A small "השגרות שלי" panel lists, adds and deletes routines.
+- Habit learning: (a) manual routine; (b) log trips + detect patterns. **Built: manual routines only. Habit learning, trip logging and pattern detection are not implemented in the MVP (the `Trip` model exists, nothing writes or reads it).** The seeded demo routines stand in for learned ones.
+- Forecast when no usable live reading (none, UNKNOWN, or older than 60 min) or for a future arrival time, flagged "estimate" with confidence.
 - RAG: answer NL questions about lots (price/hours/rules).
 
 **Non-functional**
@@ -123,7 +125,7 @@ graph TD
 - Live status polled every ~2–3 min; a reading >10 min is flagged "not current"; UI marks predicted/fallback data.
 - Instant bookings (no host approval in the slice); DB prevents overlapping dates. Lifecycle: **built** as quote (15 min TTL) → idempotent booking `confirmed` → `cancelled`/`completed` (enum also holds `held`, `in_use`, `disputed`).
 - CI on every PR; CD to EC2 on merge to `main`.
-- All LLM calls traced in Langfuse (cloud). Auth: Google OAuth 2.0 + JWT (**built:** `POST /auth/dev-login` exists only when `ENV=dev`; non-dev refuses to start with default secrets).
+- All LLM calls traced in Langfuse (cloud). Auth: Google OAuth 2.0 + JWT (**built:** `POST /auth/dev-login` exists only when `ENV=dev`; non-dev refuses to start with default secrets; `ENV` defaults to `prod`, local development sets `ENV=dev`).
 - Structured errors + defined non-happy-path behavior. Multi-city ready (city as a first-class field).
 
 ## 6. Data model

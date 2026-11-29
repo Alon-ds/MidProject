@@ -15,9 +15,12 @@ def lot_id_for(source_id: str) -> str:
 
 
 async def ingest_lots(
-    session: AsyncSession, raws: list[GISLotRaw], now: datetime | None = None
+    session: AsyncSession,
+    raws: list[GISLotRaw],
+    now: datetime | None = None,
+    source: str = "live",
 ) -> dict[str, int]:
-    """Upsert lots and record one live snapshot per lot. Commits."""
+    """Upsert lots and record one snapshot per lot (``source``: live | sample). Commits."""
     now = now or datetime.now(UTC)
     for raw in raws:
         values = {
@@ -41,7 +44,7 @@ async def ingest_lots(
                 fetched_at=now,
                 status=raw.status,
                 confidence=0.0 if raw.status == LotStatus.UNKNOWN else 1.0,
-                source="live",
+                source=source,
             )
         )
     await session.commit()
