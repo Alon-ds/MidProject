@@ -1,1 +1,27 @@
 # MidProject
+
+## Running locally / demo
+
+```bash
+cp .env.example .env                      # ENV=dev enables /auth/dev-login
+docker compose up -d postgres             # or use a local Postgres 16 with pgvector + btree_gist
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/alembic upgrade head
+.venv/bin/python -m scripts.seed_lots     # public lots + occupancy stats (GIS, else bundled sample)
+.venv/bin/python -m scripts.seed_demo     # demo users, listings, bookings, routines (idempotent)
+.venv/bin/python -m services.ai_service.rag.indexer docs/rag   # RAG index (needs VOYAGE_API_KEY)
+
+# one terminal each (or `docker compose up`)
+.venv/bin/uvicorn services.user_service.main:app --port 8001
+.venv/bin/uvicorn services.public_lots_service.main:app --port 8002
+.venv/bin/uvicorn services.marketplace_service.main:app --port 8003
+.venv/bin/uvicorn services.ai_service.main:app --port 8004
+
+cd frontend && npm install && npm run dev  # http://localhost:5173
+```
+
+Demo logins (dev-login, no Google needed): `driver@demo.just4park` (has routines),
+`host@demo.just4park` (owns 3 listings), `both@demo.just4park` (driver and host, owns 2 listings).
+
+Tests: `.venv/bin/pytest -q` (needs Postgres at `TEST_DATABASE_URL`, default
+`just4park_test`). End-to-end flows live in `tests/integration/` (marker `integration`).
