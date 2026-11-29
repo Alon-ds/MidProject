@@ -54,8 +54,22 @@ for svc in "${SERVICES[@]}"; do
   sudo systemctl restart "just4park-$svc"
 done
 
-log "Reloading nginx"
-sudo install -m 644 nginx/just4park.conf /etc/nginx/sites-available/just4park
+log "Configuring nginx"
+: "${PUBLIC_DOMAIN:?PUBLIC_DOMAIN must be set in $ENV_FILE}"
+if ! [[ "$PUBLIC_DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]; then
+  echo "PUBLIC_DOMAIN is not a valid hostname: $PUBLIC_DOMAIN" >&2
+  exit 1
+fi
+if sudo test -f "/etc/letsencrypt/live/$PUBLIC_DOMAIN/fullchain.pem"; then
+  template=nginx/just4park.https.conf.template
+  log "Certificate found for $PUBLIC_DOMAIN: serving HTTPS"
+else
+  template=nginx/just4park.http.conf.template
+  log "No certificate for $PUBLIC_DOMAIN yet: serving HTTP only (see docs/deployment.md)"
+fi
+sudo mkdir -p /var/www/letsencrypt
+sudo install -m 644 nginx/just4park-app.conf /etc/nginx/just4park-app.conf
+sed "s/__DOMAIN__/$PUBLIC_DOMAIN/g" "$template" | sudo tee /etc/nginx/sites-available/just4park >/dev/null
 sudo ln -sf /etc/nginx/sites-available/just4park /etc/nginx/sites-enabled/just4park
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t

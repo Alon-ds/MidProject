@@ -4,7 +4,7 @@ No Docker in the cloud: four uvicorn services run under systemd behind nginx, wh
 also serves the built React app. Docker Compose is for local development only.
 
 ```
-Internet -> nginx :80 -> /            static files (/var/www/just4park)
+Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
                          /api/users/       -> 127.0.0.1:8001 (prefix stripped)
                          /api/lots/        -> 127.0.0.1:8002
                          /api/marketplace/ -> 127.0.0.1:8003
@@ -13,7 +13,7 @@ Internet -> nginx :80 -> /            static files (/var/www/just4park)
 
 ## One-time EC2 setup (Ubuntu 24.04, user `ubuntu`)
 
-1. **Security group:** inbound 22 (your IP / GitHub runners), 80, and 443 if you add HTTPS.
+1. **Security group:** inbound 22 (your IP / GitHub runners), 80 and 443.
 2. **Packages**
 
    ```bash
@@ -53,6 +53,10 @@ Internet -> nginx :80 -> /            static files (/var/www/just4park)
    sudo nano /etc/just4park/env   # fill in every CHANGE_ME and <domain>
    ```
 
+   Set `PUBLIC_DOMAIN` to your domain, or `<ip-with-dashes>.sslip.io` if you have none.
+   Env values must not contain unquoted spaces, `$`, `#` or `&` (deploy.sh sources the
+   file), and a `DATABASE_URL` password with `@`, `/` or `:` must be URL-encoded.
+
    With `ENV=prod` the services refuse to start if `JWT_SECRET` is empty/the dev default
    or `INTERNAL_API_KEY` is empty, and the dev-login endpoint is disabled.
    In the Google Cloud console, add `https://<domain>/auth/callback` as an authorized
@@ -91,18 +95,24 @@ Add under *Settings > Secrets and variables > Actions*:
 | `EC2_USER`    | `ubuntu`                                                     |
 | `EC2_SSH_KEY` | private key (full PEM) whose public half is in `~/.ssh/authorized_keys` on the instance |
 
-## Optional HTTPS
+## HTTPS (required in production)
 
-Point a DNS record at the instance, open 443, then:
+Prod cookies are `Secure` and Google OAuth rejects plain-http redirect URIs, so login
+only works over HTTPS. deploy.sh renders the nginx site from `PUBLIC_DOMAIN`: HTTP-only
+(plus the ACME webroot) until a certificate exists, then HTTPS with an http->https
+redirect. Nothing edits nginx by hand, so deploys never undo it.
+
+After the first deploy (DNS for `PUBLIC_DOMAIN` must point at the instance, port 80 open):
 
 ```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d <domain>
+sudo apt install -y certbot
+sudo certbot certonly --webroot -w /var/www/letsencrypt -d "$PUBLIC_DOMAIN" \
+  --deploy-hook "systemctl reload nginx"
+bash /opt/just4park/scripts/deploy.sh    # picks up the certificate and enables HTTPS
 ```
 
-Certbot edits the nginx site in place, but `deploy.sh` reinstalls `nginx/just4park.conf`
-on every run and would drop that. After enabling HTTPS, copy the certbot-edited site back into
-`nginx/just4park.conf` in the repo (or stop deploy.sh from overwriting it).
+Renewal runs from certbot's systemd timer; nginx keeps serving the webroot, and the
+deploy hook reloads nginx with the new certificate.
 
 ## Operations
 
