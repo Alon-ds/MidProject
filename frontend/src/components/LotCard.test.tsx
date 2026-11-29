@@ -33,6 +33,16 @@ describe("LotCard", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("shows the camera count of free spots for a gate-camera lot", () => {
+    render(<LotCard lot={{ ...lot, capacity: 100, free_spots: 99 }} />);
+    expect(screen.getByTestId("free-spots")).toHaveTextContent(he.lot.freeSpotsValue(99, 100));
+  });
+
+  it("shows no count for lots without a camera", () => {
+    render(<LotCard lot={lot} />);
+    expect(screen.queryByTestId("free-spots")).not.toBeInTheDocument();
+  });
+
   it("labels forecast data as a forecast", () => {
     render(<LotCard lot={{ ...lot, source: "forecast", freshness_minutes: null }} />);
     expect(screen.getByText(he.lot.forecast)).toBeInTheDocument();

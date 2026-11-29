@@ -1,6 +1,11 @@
 import type {
   AssistantResponse,
   Booking,
+  CvRun,
+  CvVideo,
+  GateCount,
+  GateLineDraft,
+  Lot,
   Listing,
   ListingCreate,
   ListingSearchItem,
@@ -46,6 +51,47 @@ export const routinesApi = {
 export const lotsApi = {
   search: (p: SearchParams) =>
     http.get<LotSearchResult>(`${API.lots}/v1/lots/search`, { params: p }).then((r) => r.data),
+  get: (id: string) =>
+    http.get<Lot>(`${API.lots}/v1/lots/${encodeURIComponent(id)}`).then((r) => r.data),
+  configureGate: (id: string, body: { capacity: number; occupied: number; cv_enabled?: boolean }) =>
+    http
+      .put<GateCount>(`${API.lots}/v1/lots/${encodeURIComponent(id)}/gate`, body)
+      .then((r) => r.data),
+};
+
+export interface StartRunBody {
+  video_id: string;
+  lot_id: string;
+  line: GateLineDraft;
+  realtime?: boolean;
+}
+
+export const cvApi = {
+  listVideos: () => http.get<CvVideo[]>(`${API.cv}/v1/cv/videos`).then((r) => r.data),
+  uploadVideo: (file: File, onProgress?: (fraction: number) => void) => {
+    const form = new FormData();
+    form.append("file", file);
+    return http
+      .post<CvVideo>(`${API.cv}/v1/cv/videos`, form, {
+        onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+      })
+      .then((r) => r.data);
+  },
+  /** First frame (JPEG) of a video, to draw the gate line on. */
+  preview: (id: string) =>
+    http
+      .get<Blob>(`${API.cv}/v1/cv/videos/${id}/preview`, { responseType: "blob" })
+      .then((r) => r.data),
+  startRun: (body: StartRunBody) =>
+    http.post<CvRun>(`${API.cv}/v1/cv/runs`, body).then((r) => r.data),
+  getRun: (id: string) => http.get<CvRun>(`${API.cv}/v1/cv/runs/${id}`).then((r) => r.data),
+  /** Latest annotated frame, or null before the first one. */
+  runFrame: (id: string) =>
+    http
+      .get<Blob>(`${API.cv}/v1/cv/runs/${id}/frame`, { responseType: "blob" })
+      .then((r) => (r.status === 204 ? null : r.data)),
+  stopRun: (id: string) =>
+    http.post<CvRun>(`${API.cv}/v1/cv/runs/${id}/stop`).then((r) => r.data),
 };
 
 export const marketplaceApi = {

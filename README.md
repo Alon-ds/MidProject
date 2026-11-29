@@ -29,5 +29,24 @@ with the dev JWT secret, and `/auth/dev-login` is disabled.
 Demo logins (dev-login, no Google needed): `driver@demo.just4park` (has routines),
 `host@demo.just4park` (owns 3 listings), `both@demo.just4park` (driver and host, owns 2 listings).
 
+## Gate camera demo (cv-edge-service)
+
+A camera at a lot's gate counts cars crossing a virtual line with YOLO: a car entering takes a
+spot, a car leaving frees one. For the MVP a video file stands in for the camera. Design:
+[docs/superpowers/specs/2026-11-29-cv-gate-occupancy-design.md](docs/superpowers/specs/2026-11-29-cv-gate-occupancy-design.md).
+
+```bash
+.venv/bin/pip install -e '.[dev,cv]'      # ultralytics + torch (CPU is fine)
+.venv/bin/python -m scripts.fetch_cv_sample   # demo clip (CC BY 4.0) -> data/cv_sample/
+.venv/bin/uvicorn services.cv_edge_service.main:app --port 8006 --workers 1
+```
+
+or `docker compose up cv-edge-service` (Dockerfile.cv bakes in the weights and the clip). Then,
+logged in as a host, open **מצלמת שער** (`/host/camera`): pick a lot, set its capacity and turn
+counting on, choose the sample (or upload a video), draw the gate line on the first frame, and
+press **הרץ הדגמה**. The free-spot count, the processed frame and the event log update live, and
+the lot's card in search shows "X מתוך Y (ספירת מצלמה)". The YOLO weights (`yolov8n.pt`) are
+downloaded by ultralytics on first use. Note that ultralytics is AGPL-3.0 licensed.
+
 Tests: `.venv/bin/pytest -q` (needs Postgres at `TEST_DATABASE_URL`, default
 `just4park_test`). End-to-end flows live in `tests/integration/` (marker `integration`).
