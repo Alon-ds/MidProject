@@ -91,3 +91,22 @@ async def test_anthropic_extractor_sends_vision_block_and_forces_tool(
     block = kw["messages"][0]["content"][0]
     assert block["type"] == block_type
     assert block["source"]["media_type"] == content_type
+
+
+def test_production_requires_valid_file_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cryptography.fernet import Fernet
+
+    from services.appeals_service.services import storage
+    from services.shared.config import settings
+
+    monkeypatch.setattr(settings, "ENV", "prod")
+    monkeypatch.setattr(settings, "APPEALS_FILE_KEY", "")
+    with pytest.raises(RuntimeError, match="must be set"):
+        storage.check_production_key()
+    monkeypatch.setattr(settings, "APPEALS_FILE_KEY", "CHANGE_ME")
+    with pytest.raises(RuntimeError, match="not a valid"):
+        storage.check_production_key()
+    key = Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, "APPEALS_FILE_KEY", key)
+    storage.check_production_key()
+    assert storage.decrypt(storage.encrypt(b"x")) == b"x"

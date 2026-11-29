@@ -32,10 +32,13 @@ PANEL_JS = r"""
     const box = document.createElement("aside");
     box.id = "j4p-autofill-panel";
     box.setAttribute("dir", "rtl");
-    box.style.cssText = "position:fixed;top:12px;left:12px;z-index:2147483647;width:300px;" +
-      "max-height:85vh;overflow:auto;background:#fff;color:#1d2330;border:2px solid #2b59c3;" +
-      "border-radius:10px;padding:12px;font:14px/1.4 system-ui,Arial,sans-serif;" +
-      "box-shadow:0 6px 24px rgba(0,0,0,.2)";
+    // A fixed column on the left; the page is pushed aside so the panel never covers the form.
+    box.style.cssText = "position:fixed;top:0;left:0;bottom:0;z-index:2147483647;width:300px;" +
+      "overflow:auto;background:#fff;color:#1d2330;border-right:2px solid #2b59c3;" +
+      "padding:12px;font:14px/1.4 system-ui,Arial,sans-serif;box-sizing:border-box";
+    const root = document.documentElement;
+    const prevMargin = root.style.marginLeft;
+    root.style.marginLeft = "310px";
     const h = document.createElement("div");
     h.style.cssText = "font-weight:700;margin-bottom:6px";
     h.textContent = "Just4Park: מילוי אוטומטי";
@@ -72,7 +75,7 @@ PANEL_JS = r"""
     close.type = "button";
     close.textContent = "הסתר חלונית";
     close.style.cssText = "margin-top:8px;cursor:pointer";
-    close.onclick = () => box.remove();
+    close.onclick = () => { box.remove(); root.style.marginLeft = prevMargin; };
     box.append(close);
     document.body.append(box);
   };

@@ -93,3 +93,5 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .search-layout { grid-template-columns: 1fr; }
   .msg { max-width: 95%; }
 }
+
+textarea.letter { font-family: inherit; line-height: 1.6; text-align: right; }

@@ -26,7 +26,12 @@ _MAGIC = {
 
 
 def check_production_key() -> None:
-    if settings.ENV != "dev" and not settings.APPEALS_FILE_KEY:
+    if settings.APPEALS_FILE_KEY:
+        try:
+            Fernet(settings.APPEALS_FILE_KEY.encode())
+        except ValueError as exc:
+            raise RuntimeError("APPEALS_FILE_KEY is not a valid Fernet key") from exc
+    elif settings.ENV != "dev":
         raise RuntimeError("APPEALS_FILE_KEY must be set when ENV != 'dev'")
 
 

@@ -335,7 +335,7 @@ function QuestionsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) 
         <fieldset>
           <legend className="label">{t.ground}</legend>
           {meta.grounds.map((g) => (
-            <label key={g.key} className="row">
+            <label key={g.key} className="inline">
               <input
                 type="radio"
                 name="ground"
@@ -391,6 +391,8 @@ function DraftStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
       <p className="muted small">{t.draftHint}</p>
       <textarea
         aria-label={t.stepDraft}
+        className="letter"
+        dir="rtl"
         rows={16}
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -459,7 +461,7 @@ function SendStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
       <fieldset>
         <legend className="label">{t.target}</legend>
         {appeal.autofill_sites.map((s) => (
-          <label key={s} className="row">
+          <label key={s} className="inline">
             <input type="radio" name="target" checked={target === s} onChange={() => setTarget(s)} />
             {s === "demo" ? t.targetDemo : t.targetAuthority}
           </label>
@@ -478,7 +480,7 @@ function SendStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
           onChange={(e) => setIdNumber(e.target.value.replace(/\D/g, "").slice(0, 9))}
         />
       </label>
-      <label className="row">
+      <label className="inline">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
         {t.consent}
       </label>
@@ -525,7 +527,7 @@ function SendStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
               <span className="label">{t.confirmationNumber}</span>
               <input value={ref} dir="ltr" onChange={(e) => setRef(e.target.value)} />
             </label>
-            <label className="row">
+            <label className="inline">
               <input
                 type="checkbox"
                 checked={reportConsent}
