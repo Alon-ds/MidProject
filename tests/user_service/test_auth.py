@@ -313,3 +313,24 @@ async def test_dev_login_is_404_outside_dev(
         )
     assert resp.status_code == 404
     assert (await db_session.execute(select(User))).scalars().all() == []
+
+
+async def test_become_host_adds_role_and_is_idempotent(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    r = await authed_client.post("/auth/me/become-host")
+    assert r.status_code == 200
+    assert sorted(r.json()["roles"]) == ["driver", "host"]
+    r2 = await authed_client.post("/auth/me/become-host")
+    assert r2.status_code == 200
+    assert sorted(r2.json()["roles"]) == ["driver", "host"]
+    await db_session.refresh(user_a)
+    assert sorted(user_a.roles) == ["driver", "host"]
+    assert (await authed_client.get("/auth/me")).json()["roles"].count("host") == 1
+
+
+async def test_become_host_requires_auth() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.post("/auth/me/become-host")).status_code == 401

@@ -1,9 +1,12 @@
-# MidProject
+# Just4Park
+
+Smart-parking platform for Tel Aviv (MVP). See [docs/deployment.md](docs/deployment.md) for
+production deployment and [docs/aws-setup.md](docs/aws-setup.md) for the AWS setup.
 
 ## Running locally / demo
 
 ```bash
-cp .env.example .env                      # ENV=dev enables /auth/dev-login
+cp .env.example .env                      # sets ENV=dev (enables /auth/dev-login)
 docker compose up -d postgres             # or use a local Postgres 16 with pgvector + btree_gist
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/alembic upgrade head
@@ -19,6 +22,9 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 cd frontend && npm install && npm run dev  # http://localhost:5173
 ```
+
+`ENV` defaults to `prod` (fail closed): without `ENV=dev` in `.env` the services refuse to start
+with the dev JWT secret, and `/auth/dev-login` is disabled.
 
 Demo logins (dev-login, no Google needed): `driver@demo.just4park` (has routines),
 `host@demo.just4park` (owns 3 listings), `both@demo.just4park` (driver and host, owns 2 listings).

@@ -74,6 +74,18 @@ async def me(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+@router.post("/me/become-host", response_model=UserOut)
+async def become_host(
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> User:
+    """Self-service host onboarding. Roles are read from the DB on every request (no new token)."""
+    if "host" not in user.roles:
+        user.roles = sorted({*user.roles, "host"})
+        await session.commit()
+        await session.refresh(user)
+    return user
+
+
 ALLOWED_DEV_ROLES = {"driver", "host"}
 
 

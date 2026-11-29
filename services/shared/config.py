@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/just4park"
-    ENV: str = "dev"
+    ENV: str = "prod"  # fail closed: local development sets ENV=dev in .env
     JWT_SECRET: str = DEV_JWT_SECRET
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
@@ -30,12 +30,17 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
+_DEV_HINT = " (ENV defaults to 'prod'; for local development set ENV=dev in .env)"
+
+
 def check_production_settings(s: Settings | None = None) -> None:
     """Refuse to start with unsafe settings when ENV != 'dev'."""
     s = s or settings
     if s.ENV == "dev":
         return
     if s.JWT_SECRET in ("", DEV_JWT_SECRET):
-        raise RuntimeError("JWT_SECRET must be set to a non-default value when ENV != 'dev'")
+        raise RuntimeError(
+            "JWT_SECRET must be set to a non-default value when ENV != 'dev'" + _DEV_HINT
+        )
     if not s.INTERNAL_API_KEY:
-        raise RuntimeError("INTERNAL_API_KEY must be set when ENV != 'dev'")
+        raise RuntimeError("INTERNAL_API_KEY must be set when ENV != 'dev'" + _DEV_HINT)

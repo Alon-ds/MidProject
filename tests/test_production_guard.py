@@ -48,3 +48,13 @@ def test_every_service_refuses_to_start_unsafe(
     monkeypatch.setattr(settings, "JWT_SECRET", DEV_JWT_SECRET)
     with pytest.raises(RuntimeError):
         importlib.reload(importlib.import_module(module))
+
+
+def test_env_defaults_to_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENV", raising=False)
+    assert Settings(_env_file=None).ENV == "prod"  # type: ignore[call-arg]
+
+
+def test_guard_message_points_developers_at_env_dev() -> None:
+    with pytest.raises(RuntimeError, match="ENV=dev"):
+        check_production_settings(_s(JWT_SECRET=""))
