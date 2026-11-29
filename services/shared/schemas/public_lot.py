@@ -16,6 +16,9 @@ class LotOut(BaseModel):
     tariff_day: float | None = None
     tariff_night: float | None = None
     confidence: float
+    # Gate-camera lots: total spots and the free spots in the latest live count.
+    capacity: int | None = None
+    free_spots: int | None = None
     distance_m: float | None = None
     score: float | None = None
 

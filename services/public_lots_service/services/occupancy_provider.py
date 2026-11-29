@@ -26,6 +26,7 @@ class OccupancyReading:
     source: Literal["live", "sample", "forecast", "none"]
     is_stale: bool
     freshness_minutes: float | None = None
+    free_spots: int | None = None  # exact count, only from a gate camera
 
 
 def _forecast_status(avg_occupancy: float) -> LotStatus:
@@ -94,5 +95,6 @@ async def get_occupancy(
                 source="sample" if snapshot.source == "sample" else "live",
                 is_stale=age > STALE_AFTER,
                 freshness_minutes=age.total_seconds() / 60,
+                free_spots=snapshot.free_spots,
             )
     return await _forecast(session, lot_id, at) or unknown
