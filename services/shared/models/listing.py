@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from services.shared.database import Base
+from services.shared.models._enums import enum_values
 from services.shared.models.user import DEFAULT_CITY
 
 
@@ -33,7 +34,7 @@ class Listing(Base):
     city: Mapped[str] = mapped_column(String, default=DEFAULT_CITY, index=True)
     access_type: Mapped[str] = mapped_column(String)
     state: Mapped[ListingState] = mapped_column(
-        Enum(ListingState, name="listing_state", values_callable=lambda e: [m.value for m in e]),
+        Enum(ListingState, name="listing_state", values_callable=enum_values),
         default=ListingState.ACTIVE,
     )
     vehicle_limits: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
@@ -49,6 +50,6 @@ class AvailabilityWindow(Base):
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     package_type: Mapped[PackageType] = mapped_column(
-        Enum(PackageType, name="package_type", values_callable=lambda e: [m.value for m in e])
+        Enum(PackageType, name="package_type", values_callable=enum_values)
     )
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))

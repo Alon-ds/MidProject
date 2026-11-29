@@ -1,0 +1,71 @@
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import ExpiredSignatureError, JWTError, jwt
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.shared.config import DEV_JWT_SECRET, settings
+from services.shared.database import get_session
+from services.shared.errors import FORBIDDEN, AppError
+from services.shared.models import User
+
+ALGORITHM = "HS256"
+UNAUTHENTICATED = "UNAUTHENTICATED"
+TOKEN_EXPIRED = "TOKEN_EXPIRED"
+TOKEN_INVALID = "TOKEN_INVALID"
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def _secret() -> str:
+    if settings.ENV != "dev" and settings.JWT_SECRET in ("", DEV_JWT_SECRET):
+        raise RuntimeError("JWT_SECRET must be set to a non-default value when ENV != 'dev'")
+    return settings.JWT_SECRET
+
+
+def create_jwt(
+    user_id: uuid.UUID, roles: list[str], expires_delta: timedelta = timedelta(hours=24)
+) -> str:
+    now = datetime.now(UTC)
+    claims = {"sub": str(user_id), "roles": roles, "iat": now, "exp": now + expires_delta}
+    return jwt.encode(claims, _secret(), algorithm=ALGORITHM)
+
+
+def verify_jwt(token: str) -> dict[str, Any]:
+    secret = _secret()
+    try:
+        return jwt.decode(token, secret, algorithms=[ALGORITHM])
+    except ExpiredSignatureError as exc:
+        raise AppError(TOKEN_EXPIRED, "Token has expired", 401) from exc
+    except JWTError as exc:
+        raise AppError(TOKEN_INVALID, "Token is invalid", 401) from exc
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    if credentials is None:
+        raise AppError(UNAUTHENTICATED, "Authentication required", 401)
+    payload = verify_jwt(credentials.credentials)
+    try:
+        user_id = uuid.UUID(str(payload.get("sub")))
+    except ValueError as exc:
+        raise AppError(TOKEN_INVALID, "Token is invalid", 401) from exc
+    user = await session.get(User, user_id)
+    if user is None:
+        raise AppError(UNAUTHENTICATED, "User no longer exists", 401)
+    return user
+
+
+def require_role(role: str) -> Callable[..., Awaitable[User]]:
+    async def dependency(user: User = Depends(get_current_user)) -> User:
+        if role not in user.roles:
+            raise AppError(FORBIDDEN, f"Requires role '{role}'", 403)
+        return user
+
+    return dependency

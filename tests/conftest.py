@@ -1,5 +1,6 @@
 import os
-from collections.abc import AsyncGenerator, Callable
+import uuid
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
 import httpx
 import pytest
@@ -13,7 +14,9 @@ from sqlalchemy.ext.asyncio import (
 )
 
 import services.shared.models  # noqa: F401  (register all tables on Base.metadata)
+from services.shared.auth import create_jwt
 from services.shared.database import Base, get_session
+from services.shared.models import User
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -48,5 +51,51 @@ def async_client(
 
         app.dependency_overrides[get_session] = override
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+    return make
+
+
+@pytest.fixture
+def make_user(db_session: AsyncSession) -> Callable[..., Awaitable[User]]:
+    """Factory: ``user = await make_user(roles=["admin"])``."""
+
+    async def make(
+        *,
+        email: str | None = None,
+        google_sub: str | None = None,
+        roles: list[str] | None = None,
+    ) -> User:
+        suffix = uuid.uuid4().hex[:8]
+        user = User(
+            email=email or f"user-{suffix}@example.com",
+            google_sub=google_sub or f"sub-{suffix}",
+            roles=roles if roles is not None else ["driver"],
+        )
+        db_session.add(user)
+        await db_session.commit()
+        return user
+
+    return make
+
+
+@pytest.fixture
+def auth_headers() -> Callable[[User], dict[str, str]]:
+    def headers(user: User) -> dict[str, str]:
+        return {"Authorization": f"Bearer {create_jwt(user.id, list(user.roles))}"}
+
+    return headers
+
+
+@pytest.fixture
+def authed_client_factory(
+    async_client: Callable[[FastAPI], httpx.AsyncClient],
+    auth_headers: Callable[[User], dict[str, str]],
+) -> Callable[[FastAPI, User], httpx.AsyncClient]:
+    """Factory: ``async with authed_client_factory(app, user) as client``."""
+
+    def make(app: FastAPI, user: User) -> httpx.AsyncClient:
+        client = async_client(app)
+        client.headers.update(auth_headers(user))
+        return client
 
     return make

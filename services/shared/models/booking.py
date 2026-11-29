@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from services.shared.database import Base
+from services.shared.models._enums import enum_values
 
 
 class BookingStatus(enum.StrEnum):
@@ -25,10 +26,6 @@ class PaymentStatus(enum.StrEnum):
     PAID = "paid"
     REFUNDED = "refunded"
     FAILED = "failed"
-
-
-def _values(e: type[enum.Enum]) -> list[str]:
-    return [m.value for m in e]
 
 
 class Quote(Base):
@@ -54,7 +51,7 @@ class Booking(Base):
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[BookingStatus] = mapped_column(
-        Enum(BookingStatus, name="booking_status", values_callable=_values),
+        Enum(BookingStatus, name="booking_status", values_callable=enum_values),
         default=BookingStatus.QUOTED,
     )
     idempotency_key: Mapped[str] = mapped_column(String, unique=True)
@@ -67,7 +64,7 @@ class Payment(Base):
     booking_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bookings.id"), index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     status: Mapped[PaymentStatus] = mapped_column(
-        Enum(PaymentStatus, name="payment_status", values_callable=_values),
+        Enum(PaymentStatus, name="payment_status", values_callable=enum_values),
         default=PaymentStatus.PENDING,
     )
     provider: Mapped[str] = mapped_column(String, default="mock")
