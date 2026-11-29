@@ -16,7 +16,7 @@ def to_out(r: Routine) -> RoutineOut:
         destination_lat=r.dest_lat,
         destination_lon=r.dest_lon,
         day_of_week=r.day_of_week,
-        departure_time=f"{r.hour:02d}:00",
+        departure_time=f"{r.hour:02d}:{r.minute:02d}",
         city=r.city,
     )
 
@@ -26,7 +26,8 @@ def _apply(r: Routine, data: RoutineCreate) -> None:
     r.dest_lat = data.destination_lat
     r.dest_lon = data.destination_lon
     r.day_of_week = data.day_of_week
-    r.hour = int(data.departure_time[:2])  # model keeps the hour only
+    r.hour = int(data.departure_time[:2])
+    r.minute = int(data.departure_time[3:])
 
 
 async def _owned(session: AsyncSession, user: User, routine_id: uuid.UUID) -> Routine:

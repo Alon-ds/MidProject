@@ -22,7 +22,7 @@ async def test_create_routine(authed_client: httpx.AsyncClient, user_a: User) ->
     assert body["day_of_week"] == 0
     assert body["user_id"] == str(user_a.id)
     assert body["destination_lat"] == 32.0853
-    assert body["departure_time"] == "08:00"  # model stores the hour only
+    assert body["departure_time"] == "08:30"
 
 
 async def test_list_returns_only_own_routines(
@@ -43,7 +43,7 @@ async def test_update_routine(authed_client: httpx.AsyncClient, routine_of_a: Ro
     )
     assert resp.status_code == 200
     assert resp.json()["day_of_week"] == 3
-    assert resp.json()["departure_time"] == "17:00"
+    assert resp.json()["departure_time"] == "17:45"
 
 
 async def test_delete_routine(

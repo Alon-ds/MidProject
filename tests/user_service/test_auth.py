@@ -15,6 +15,15 @@ from services.shared.errors import AppError
 from services.shared.models import User
 from services.user_service.main import app
 
+CB = "/auth/google/callback?code=fake&state=n1"
+STATE = {"oauth_state": "n1"}
+
+
+async def _callback(client: httpx.AsyncClient, url: str, cookies: dict[str, str]) -> httpx.Response:
+    for name, value in cookies.items():
+        client.cookies.set(name, value)
+    return await client.get(url)
+
 
 def test_create_and_verify_jwt() -> None:
     uid = uuid.uuid4()
@@ -31,6 +40,13 @@ def test_expired_jwt_raises() -> None:
         verify_jwt(token)
     assert exc.value.code == "TOKEN_EXPIRED"
     assert exc.value.status == 401
+
+
+def test_jwt_without_exp_is_invalid() -> None:
+    token = jwt.encode({"sub": str(uuid.uuid4())}, settings.JWT_SECRET, algorithm="HS256")
+    with pytest.raises(AppError) as exc:
+        verify_jwt(token)
+    assert exc.value.code == "TOKEN_INVALID"
 
 
 def test_garbage_and_wrong_signature_jwt_raise_invalid() -> None:
@@ -52,7 +68,7 @@ async def test_google_callback_creates_user(
         AsyncMock(return_value={"sub": "g123", "email": "test@gmail.com"}),
     )
     async with async_client(app) as client:
-        resp = await client.get("/auth/google/callback?code=fake")
+        resp = await _callback(client, CB, STATE)
     assert resp.status_code == 200
     assert resp.json()["token_type"] == "bearer"
     assert verify_jwt(resp.json()["access_token"])["roles"] == ["driver"]
@@ -72,7 +88,7 @@ async def test_google_callback_upserts_existing_user(
         AsyncMock(return_value={"sub": "g-same", "email": "new@gmail.com"}),
     )
     async with async_client(app) as client:
-        resp = await client.get("/auth/google/callback?code=fake")
+        resp = await _callback(client, CB, STATE)
     assert resp.status_code == 200
     assert verify_jwt(resp.json()["access_token"])["sub"] == str(existing.id)
     rows = (await db_session.execute(select(User))).scalars().all()
@@ -80,11 +96,83 @@ async def test_google_callback_upserts_existing_user(
     assert rows[0].email == "new@gmail.com"
 
 
+@pytest.mark.parametrize(
+    ("query", "cookies"),
+    [
+        ("code=x", {"oauth_state": "n1"}),
+        ("code=x&state=n1", {}),
+        ("code=x&state=other", {"oauth_state": "n1"}),
+    ],
+)
+async def test_google_callback_rejects_bad_state(
+    async_client: Callable[[object], httpx.AsyncClient],
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    cookies: dict[str, str],
+) -> None:
+    exchange = AsyncMock(return_value={"sub": "g1", "email": "e@x.com"})
+    monkeypatch.setattr("services.user_service.services.oauth.exchange_code", exchange)
+    async with async_client(app) as client:
+        resp = await _callback(client, f"/auth/google/callback?{query}", cookies)
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "OAUTH_STATE_INVALID"
+    exchange.assert_not_called()
+
+
+async def test_google_callback_clears_state_cookie(
+    async_client: Callable[[object], httpx.AsyncClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "services.user_service.services.oauth.exchange_code",
+        AsyncMock(return_value={"sub": "g9", "email": "e9@x.com"}),
+    )
+    async with async_client(app) as client:
+        resp = await _callback(client, CB, STATE)
+    assert "oauth_state" in resp.headers["set-cookie"]
+    assert "max-age=0" in resp.headers["set-cookie"].lower()
+
+
+async def test_exchange_code_upstream_failures_are_502(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.user_service.services import oauth
+
+    def client_with(handler: Callable[[httpx.Request], httpx.Response]) -> None:
+        real = httpx.AsyncClient
+        monkeypatch.setattr(
+            oauth.httpx,
+            "AsyncClient",
+            lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+        )
+
+    def network_error(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    def token_500(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    def no_access_token(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={})
+
+    def no_email(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "t"})
+        return httpx.Response(200, json={"sub": "s"})
+
+    for handler in (network_error, token_500, no_access_token, no_email):
+        client_with(handler)
+        with pytest.raises(AppError) as exc:
+            await oauth.exchange_code("c")
+        assert exc.value.code == "OAUTH_FAILED"
+        assert exc.value.status == 502
+
+
 async def test_google_callback_missing_code_is_validation_error(
     async_client: Callable[[object], httpx.AsyncClient],
 ) -> None:
     async with async_client(app) as client:
-        resp = await client.get("/auth/google/callback")
+        resp = await _callback(client, "/auth/google/callback", {"oauth_state": "n1"})
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "VALIDATION"
 
@@ -101,6 +189,12 @@ async def test_google_redirect_is_public(
     assert loc.startswith("https://accounts.google.com/")
     assert "client_id=cid" in loc
     assert "redirect_uri=" in loc
+    cookie = resp.cookies["oauth_state"]
+    assert f"state={cookie}" in loc
+    set_cookie = resp.headers["set-cookie"].lower()
+    assert "httponly" in set_cookie
+    assert "samesite=lax" in set_cookie
+    assert "max-age=600" in set_cookie
 
 
 async def test_me_returns_current_user(authed_client: httpx.AsyncClient, user_a: User) -> None:
@@ -116,6 +210,7 @@ async def test_me_without_token_is_unauthenticated(
         resp = await client.get("/auth/me")
     assert resp.status_code == 401
     assert resp.json()["error"]["code"] == "UNAUTHENTICATED"
+    assert resp.headers["www-authenticate"] == "Bearer"
 
 
 async def test_me_with_expired_and_invalid_tokens(

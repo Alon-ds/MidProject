@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ARRAY, Boolean, DateTime, Float, ForeignKey, String, func, text
+from sqlalchemy import ARRAY, Boolean, DateTime, Float, ForeignKey, SmallInteger, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,7 @@ class Routine(Base):
     label: Mapped[str] = mapped_column(String)
     day_of_week: Mapped[int]
     hour: Mapped[int]
+    minute: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
     dest_lat: Mapped[float] = mapped_column(Float)
     dest_lon: Mapped[float] = mapped_column(Float)
     city: Mapped[str] = mapped_column(String, default=DEFAULT_CITY)

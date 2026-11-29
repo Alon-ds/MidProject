@@ -19,6 +19,7 @@ TOKEN_EXPIRED = "TOKEN_EXPIRED"
 TOKEN_INVALID = "TOKEN_INVALID"
 
 _bearer = HTTPBearer(auto_error=False)
+_WWW_AUTH = {"WWW-Authenticate": "Bearer"}
 
 
 def _secret() -> str:
@@ -38,11 +39,11 @@ def create_jwt(
 def verify_jwt(token: str) -> dict[str, Any]:
     secret = _secret()
     try:
-        return jwt.decode(token, secret, algorithms=[ALGORITHM])
+        return jwt.decode(token, secret, algorithms=[ALGORITHM], options={"require_exp": True})
     except ExpiredSignatureError as exc:
-        raise AppError(TOKEN_EXPIRED, "Token has expired", 401) from exc
+        raise AppError(TOKEN_EXPIRED, "Token has expired", 401, headers=_WWW_AUTH) from exc
     except JWTError as exc:
-        raise AppError(TOKEN_INVALID, "Token is invalid", 401) from exc
+        raise AppError(TOKEN_INVALID, "Token is invalid", 401, headers=_WWW_AUTH) from exc
 
 
 async def get_current_user(
@@ -50,15 +51,15 @@ async def get_current_user(
     session: AsyncSession = Depends(get_session),
 ) -> User:
     if credentials is None:
-        raise AppError(UNAUTHENTICATED, "Authentication required", 401)
+        raise AppError(UNAUTHENTICATED, "Authentication required", 401, headers=_WWW_AUTH)
     payload = verify_jwt(credentials.credentials)
     try:
         user_id = uuid.UUID(str(payload.get("sub")))
     except ValueError as exc:
-        raise AppError(TOKEN_INVALID, "Token is invalid", 401) from exc
+        raise AppError(TOKEN_INVALID, "Token is invalid", 401, headers=_WWW_AUTH) from exc
     user = await session.get(User, user_id)
     if user is None:
-        raise AppError(UNAUTHENTICATED, "User no longer exists", 401)
+        raise AppError(UNAUTHENTICATED, "User no longer exists", 401, headers=_WWW_AUTH)
     return user
 
 
