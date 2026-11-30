@@ -15,7 +15,11 @@ def mock_services() -> MockServices:
     return MockServices()
 
 
-async def fake_retriever(query: str) -> RetrievalResult:
+async def fake_retriever(
+    query: str,
+    source_prefix: str | None = None,
+    require_citations: bool = False,
+) -> RetrievalResult:
     return RetrievalResult(
         chunks=[
             RagChunkOut(
