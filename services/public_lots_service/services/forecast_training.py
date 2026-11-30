@@ -26,17 +26,20 @@ async def prune_old_snapshots(session: AsyncSession, now: datetime) -> int:
             OccupancySnapshot.observed_at < now - HISTORY_WINDOW,
         )
     )
-    return result.rowcount  # type: ignore[return-value]
+    return int(result.rowcount) if result.rowcount else 0  # type: ignore[attr-defined]
 
 
 async def has_new_data(session: AsyncSession, lot_ids: list[str], since: datetime) -> bool:
     """Return True if any live snapshot exists for these lots after *since*."""
     row = await session.execute(
-        select(func.count()).select_from(OccupancySnapshot).where(
+        select(func.count())
+        .select_from(OccupancySnapshot)
+        .where(
             OccupancySnapshot.lot_id.in_(lot_ids),
             OccupancySnapshot.source == "live",
             OccupancySnapshot.observed_at > since,
-        ).limit(1)
+        )
+        .limit(1)
     )
     return (row.scalar() or 0) > 0
 
