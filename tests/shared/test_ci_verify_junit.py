@@ -22,9 +22,7 @@ def test_requires_expected_number_of_cases(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("tag", ["skipped", "failure", "error"])
 def test_rejects_unexecuted_or_failed_cases(tmp_path: Path, tag: str) -> None:
-    report = _write(
-        tmp_path, f'<testsuite><testcase name="case"><{tag}/></testcase></testsuite>'
-    )
+    report = _write(tmp_path, f'<testsuite><testcase name="case"><{tag}/></testcase></testsuite>')
     with pytest.raises(ValueError, match="not fully executed"):
         verify_report(report, 1)
 
