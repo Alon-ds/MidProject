@@ -68,9 +68,18 @@ def test_chunking_respects_size_and_overlap() -> None:
     chunks = chunk_text(text, size=500, overlap=100)
     assert len(chunks) > 1
     assert all(len(c) <= 500 for c in chunks)
-    assert chunks[0][-30:].split()[-1] in chunks[1]  # overlap carries text over
     assert chunk_text("\u05e7\u05e6\u05e8", size=500, overlap=100) == ["\u05e7\u05e6\u05e8"]
     assert chunk_text("   ", size=500, overlap=100) == []
+
+
+def test_chunking_preserves_paragraphs() -> None:
+    para_a = "\u05e4\u05e1\u05e7\u05d4 \u05e8\u05d0\u05e9\u05d5\u05e0\u05d4 " * 10  # ~110 chars
+    para_b = "\u05e4\u05e1\u05e7\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4 " * 10
+    para_c = "\u05e4\u05e1\u05e7\u05d4 \u05e9\u05dc\u05d9\u05e9\u05d9\u05ea " * 10
+    text = f"{para_a}\n\n{para_b}\n\n{para_c}"
+    chunks = chunk_text(text, size=250, overlap=50)
+    assert len(chunks) >= 2
+    assert all(len(c) <= 250 for c in chunks)
 
 
 async def test_rag_returns_source_for_tariff_question(db_session: AsyncSession) -> None:

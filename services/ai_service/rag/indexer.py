@@ -23,10 +23,40 @@ _URL = re.compile(r"https://[^\s)>]+")
 
 
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
-    """Sliding window of at most ``size`` chars, cut at whitespace, ``overlap`` chars shared."""
+    """Paragraph-aware sliding window: splits on double newlines first, then merges
+    paragraphs up to ``size`` chars. Falls back to whitespace cuts for long paragraphs.
+    ``overlap`` chars are shared between consecutive chunks."""
     text = text.strip()
     if not text:
         return []
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    if not paragraphs:
+        return []
+    chunks: list[str] = []
+    current = ""
+    for para in paragraphs:
+        if current and len(current) + 1 + len(para) > size:
+            chunks.append(current)
+            # overlap: carry trailing text from previous chunk
+            if overlap and len(current) > overlap:
+                current = current[-overlap:].lstrip()
+            else:
+                current = ""
+        if len(para) > size:
+            # paragraph too long: fall back to sliding window within it
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.extend(_sliding_window(para, size, overlap))
+            continue
+        current = f"{current}\n\n{para}" if current else para
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _sliding_window(text: str, size: int, overlap: int) -> list[str]:
+    """Character-level sliding window with whitespace-aligned cuts."""
     chunks: list[str] = []
     start = 0
     while start < len(text):
@@ -42,7 +72,7 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
             break
         start = max(end - overlap, start + 1)
         while start < len(text) and not text[start - 1].isspace():
-            start += 1  # begin the next chunk on a word boundary
+            start += 1
     return chunks
 
 

@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
@@ -6,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from services.ai_service.rag.embedder import Embedder, get_embedder
 from services.shared.database import SessionLocal
 from services.shared.models import RagChunk
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -30,6 +33,11 @@ async def _search(
     source_prefix: str | None,
     require_citations: bool,
 ) -> RetrievalResult:
+    # Graceful handling: if index is empty, return empty result instead of crashing
+    count = await session.scalar(select(func.count()).select_from(RagChunk))
+    if not count:
+        logger.warning("RAG index is empty; returning no results")
+        return RetrievalResult()
     (vector,) = await embedder.embed([query])
     floor = embedder.default_min_score if min_score is None else min_score
     distance = RagChunk.embedding.cosine_distance(vector)
