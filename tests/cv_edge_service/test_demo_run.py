@@ -76,6 +76,14 @@ async def lots(
         yield client
 
 
+async def add_operator_lot(
+    db_session: AsyncSession, host: User, lot_id: str
+) -> None:
+    lot = await add_lot(db_session, lot_id, 32.0853, 34.7818)
+    lot.gate_operator_id = host.id
+    await db_session.commit()
+
+
 async def upload(cv: httpx.AsyncClient, path: Path) -> dict:
     with path.open("rb") as f:
         r = await cv.post("/v1/cv/videos", files={"file": (path.name, f, "video/mp4")})
@@ -97,9 +105,9 @@ async def test_video_run_updates_the_lot_count(
     db_session: AsyncSession,
     tmp_path: Path,
     detectors: list[ScriptedDetector],
+    host: User,
 ):
-    await add_lot(db_session, "gate", 32.0853, 34.7818)
-    await db_session.commit()
+    await add_operator_lot(db_session, host, "gate")
     r = await lots.put("/v1/lots/gate/gate", json={"capacity": 100, "occupied": 0})
     assert r.json()["free_spots"] == 100
 
@@ -131,10 +139,9 @@ async def test_video_run_updates_the_lot_count(
 
 
 async def test_run_against_a_lot_without_a_camera_fails_clearly(
-    cv: httpx.AsyncClient, db_session: AsyncSession, tmp_path: Path
+    cv: httpx.AsyncClient, db_session: AsyncSession, tmp_path: Path, host: User
 ):
-    await add_lot(db_session, "plain", 32.0853, 34.7818)
-    await db_session.commit()
+    await add_operator_lot(db_session, host, "plain")
     video = await upload(cv, write_tiny_video(tmp_path / "gate.mp4"))
     run = await run_to_end(
         cv, {"video_id": video["id"], "lot_id": "plain", "line": LINE, "realtime": False}
@@ -143,10 +150,9 @@ async def test_run_against_a_lot_without_a_camera_fails_clearly(
 
 
 async def test_stop_ends_a_run(
-    cv: httpx.AsyncClient, lots: httpx.AsyncClient, db_session, tmp_path
+    cv: httpx.AsyncClient, lots: httpx.AsyncClient, db_session, tmp_path, host: User
 ):
-    await add_lot(db_session, "gate", 32.0853, 34.7818)
-    await db_session.commit()
+    await add_operator_lot(db_session, host, "gate")
     await lots.put("/v1/lots/gate/gate", json={"capacity": 10})
     video = await upload(cv, write_tiny_video(tmp_path / "gate.mp4"))
     r = await cv.post(
@@ -196,9 +202,9 @@ async def test_videos_and_runs_are_private_to_their_host(
     make_user: Callable[..., Awaitable[User]],
     authed_client_factory: Callable[..., httpx.AsyncClient],
     db_session: AsyncSession,
+    host: User,
 ):
-    await add_lot(db_session, "plain", 32.0853, 34.7818)
-    await db_session.commit()
+    await add_operator_lot(db_session, host, "plain")
     video = await upload(cv, write_tiny_video(tmp_path / "gate.mp4"))
     run = await run_to_end(
         cv, {"video_id": video["id"], "lot_id": "plain", "line": LINE, "realtime": False}
@@ -211,3 +217,21 @@ async def test_videos_and_runs_are_private_to_their_host(
     driver = await make_user()
     async with authed_client_factory(cv_main.app, driver) as d:
         assert (await d.get("/v1/cv/videos")).status_code == 403
+
+
+async def test_other_host_cannot_start_camera_run_on_unassigned_lot(
+    cv: httpx.AsyncClient,
+    db_session: AsyncSession,
+    tmp_path: Path,
+    make_user: Callable[..., Awaitable[User]],
+) -> None:
+    another_host = await make_user(roles=["driver", "host"])
+    await add_operator_lot(db_session, another_host, "other-gate")
+    video = await upload(cv, write_tiny_video(tmp_path / "gate.mp4"))
+
+    denied = await cv.post(
+        "/v1/cv/runs",
+        json={"video_id": video["id"], "lot_id": "other-gate", "line": LINE},
+    )
+    assert denied.status_code == 403
+    assert cv_main.app.state.runs.active() == 0
