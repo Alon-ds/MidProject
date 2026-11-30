@@ -32,7 +32,8 @@ async def _search(
         .limit(top_k)
     )
     chunks = [
-        RagChunkOut(text=str(c), source=str(s), score=1.0 - float(d)) for c, s, d in rows.all()
+        RagChunkOut(text=str(c), source=str(s), score=1.0 - float(str(d)))  # type: ignore[arg-type]
+        for c, s, d in rows.all()
     ]
     return RetrievalResult(chunks=[c for c in chunks if c.score >= floor])
 

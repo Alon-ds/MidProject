@@ -26,7 +26,7 @@ async def prune_old_snapshots(session: AsyncSession, now: datetime) -> int:
             OccupancySnapshot.observed_at < now - HISTORY_WINDOW,
         )
     )
-    return result.rowcount or 0
+    return int(result.rowcount) if result.rowcount else 0  # type: ignore[arg-type]
 
 
 async def has_new_data(session: AsyncSession, lot_ids: list[str], since: datetime) -> bool:
