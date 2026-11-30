@@ -39,15 +39,20 @@ async def _search(
     if require_citations:
         stmt = stmt.where(func.jsonb_array_length(RagChunk.meta["citations"]) > 0)
     rows = await session.execute(stmt.order_by(distance).limit(top_k))
-    chunks = [
-        RagChunkOut(
-            text=str(content),
-            source=str(source),
-            score=1.0 - float(distance_value),
-            citations=[str(url) for url in (meta or {}).get("citations", [])],
+    chunks: list[RagChunkOut] = []
+    for content, source, meta, distance_value in rows.all():
+        citations_value = meta.get("citations", []) if isinstance(meta, dict) else []
+        citations = (
+            [str(url) for url in citations_value] if isinstance(citations_value, list) else []
         )
-        for content, source, meta, distance_value in rows.all()
-    ]
+        chunks.append(
+            RagChunkOut(
+                text=str(content),
+                source=str(source),
+                score=1.0 - float(str(distance_value)),
+                citations=citations,
+            )
+        )
     return RetrievalResult(chunks=[c for c in chunks if c.score >= floor])
 
 
