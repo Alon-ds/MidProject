@@ -70,7 +70,7 @@ def _to_float(value: Any) -> float | None:
 
 def _to_capacity(value: Any) -> int | None:
     """Accept nonnegative whole numbers that fit the database integer column."""
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
         return None
     if isinstance(value, float) and not value.is_integer():
         return None
@@ -87,7 +87,7 @@ def _to_text(value: Any) -> str | None:
         return value or None
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return str(value)
     return None
 
