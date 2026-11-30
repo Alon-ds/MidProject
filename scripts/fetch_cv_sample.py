@@ -15,7 +15,7 @@ from pathlib import Path
 from services.shared.config import settings
 
 SAMPLE_URL = (
-    "https://media.githubusercontent.com/media/intel-iot-devkit/sample-videos/master/"
+    "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/"
     "car-detection.mp4"
 )
 ATTRIBUTION = (
