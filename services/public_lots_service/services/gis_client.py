@@ -1,4 +1,5 @@
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,10 +59,37 @@ class GISLotRaw:
 
 
 def _to_float(value: Any) -> float | None:
-    try:
-        return float(value) if value is not None else None
-    except (TypeError, ValueError):
+    if isinstance(value, bool):
         return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _to_capacity(value: Any) -> int | None:
+    """Accept nonnegative whole numbers that fit the database integer column."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        capacity = int(value)
+    except (ValueError, OverflowError):
+        return None
+    return capacity if 0 <= capacity <= 2_147_483_647 else None
+
+
+def _to_text(value: Any) -> str | None:
+    """Preserve provider wording and represent numeric values, including zero, as text."""
+    if isinstance(value, str):
+        return value or None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return str(value)
+    return None
 
 
 def _parse_feature(feature: dict[str, Any]) -> GISLotRaw | None:
@@ -78,17 +106,17 @@ def _parse_feature(feature: dict[str, Any]) -> GISLotRaw | None:
         lat=lat,
         lon=lon,
         status=STATUS_MAP.get(str(raw_status).strip(), LotStatus.UNKNOWN),
-        address=attrs.get(FIELD_MAP["address"]),
+        address=_to_text(attrs.get(FIELD_MAP["address"])),
         observed_at=attrs.get(FIELD_MAP["observed_at"]),
-        capacity=attrs.get(FIELD_MAP["capacity"]),
+        capacity=_to_capacity(attrs.get(FIELD_MAP["capacity"])),
         tariff_day=_to_float(attrs.get(FIELD_MAP["tariff_day"])),
         tariff_night=_to_float(attrs.get(FIELD_MAP["tariff_night"])),
         tariff_daily=_to_float(attrs.get(FIELD_MAP["tariff_daily"])),
-        tariff_notes=attrs.get(FIELD_MAP["tariff_notes"]),
-        opening_hours=attrs.get(FIELD_MAP["opening_hours"]),
-        tariff_day_text=attrs.get(FIELD_MAP["tariff_day"]) or None,
-        tariff_night_text=attrs.get(FIELD_MAP["tariff_night"]) or None,
-        tariff_daily_text=attrs.get(FIELD_MAP["tariff_daily"]) or None,
+        tariff_notes=_to_text(attrs.get(FIELD_MAP["tariff_notes"])),
+        opening_hours=_to_text(attrs.get(FIELD_MAP["opening_hours"])),
+        tariff_day_text=_to_text(attrs.get(FIELD_MAP["tariff_day"])),
+        tariff_night_text=_to_text(attrs.get(FIELD_MAP["tariff_night"])),
+        tariff_daily_text=_to_text(attrs.get(FIELD_MAP["tariff_daily"])),
     )
 
 
