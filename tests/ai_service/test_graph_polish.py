@@ -8,6 +8,20 @@ from services.ai_service.agent.graph import run_agent
 from tests.ai_service.fakes import QUOTE_ID, ScriptedChatModel, tool_call
 
 
+def test_build_llm_omits_unsupported_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_chat_anthropic(**kwargs: object) -> ScriptedChatModel:
+        captured.update(kwargs)
+        return ScriptedChatModel(script=[])
+
+    monkeypatch.setattr(graph_mod, "ChatAnthropic", fake_chat_anthropic)
+
+    graph_mod.build_llm()
+
+    assert "temperature" not in captured
+
+
 def _unanswered_tool_calls(messages: list[BaseMessage]) -> set[str]:
     answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
     return {

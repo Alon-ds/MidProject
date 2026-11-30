@@ -97,7 +97,6 @@ def build_llm() -> BaseChatModel:
     return ChatAnthropic(  # type: ignore[call-arg]
         model_name=settings.ANTHROPIC_MODEL,
         api_key=settings.ANTHROPIC_API_KEY,  # type: ignore[arg-type]
-        temperature=0,
         timeout=LLM_TIMEOUT_S,
         max_retries=1,
     )
