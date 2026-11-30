@@ -39,9 +39,7 @@ def _forecast_status(avg_occupancy: float) -> LotStatus:
     return LotStatus.AVAILABLE
 
 
-def _snapshot_reading(
-    snapshot: OccupancySnapshot, now: datetime
-) -> OccupancyReading | None:
+def _snapshot_reading(snapshot: OccupancySnapshot, now: datetime) -> OccupancyReading | None:
     """Only the latest reported snapshot can represent current occupancy."""
     if snapshot.status == LotStatus.UNKNOWN:
         return None
