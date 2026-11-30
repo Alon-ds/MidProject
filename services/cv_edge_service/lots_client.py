@@ -42,11 +42,11 @@ class LotsClient:
         """Verify lot-level permission using the caller's JWT, not the CV service key."""
         url = f"/v1/lots/{quote(lot_id, safe='')}/gate/access"
         try:
-            response = await self._client.get(
-                url, headers={"Authorization": authorization}
-            )
+            response = await self._client.get(url, headers={"Authorization": authorization})
         except httpx.HTTPError as exc:
-            raise LotsServiceError("Could not verify gate access", "LOTS_SERVICE_UNAVAILABLE") from exc
+            raise LotsServiceError(
+                "Could not verify gate access", "LOTS_SERVICE_UNAVAILABLE"
+            ) from exc
         if response.status_code == 204:
             return
         if response.status_code == 403:
