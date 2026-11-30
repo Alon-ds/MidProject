@@ -342,9 +342,7 @@ async def test_search_batches_occupancy_and_forecast_queries(
     engine = db_session.get_bind()
     event.listen(engine, "before_cursor_execute", count_occupancy_queries)
     try:
-        response = await authed_client.get(
-            SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]}
-        )
+        response = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
     finally:
         event.remove(engine, "before_cursor_execute", count_occupancy_queries)
 
@@ -392,9 +390,7 @@ async def test_search_latest_unknown_supersedes_earlier_live(
         ]
     )
     await db_session.commit()
-    response = await authed_client.get(
-        SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]}
-    )
+    response = await authed_client.get(SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]})
     assert response.status_code == 200
     [lot] = response.json()["lots"]
     assert (lot["source"], lot["status"], lot["confidence"]) == (
