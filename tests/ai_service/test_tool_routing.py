@@ -186,7 +186,9 @@ async def test_sources_collected_from_tools(ctx: AgentContext) -> None:
 async def test_building_legal_question_uses_sourced_guidance(ctx: AgentContext) -> None:
     official_url = "https://www.gov.il/he/service/land_registration_extract/"
 
-    async def legal_retriever(query: str, source_prefix: str | None = None) -> RetrievalResult:
+    async def legal_retriever(
+        query: str, source_prefix: str | None = None, require_citations: bool = False
+    ) -> RetrievalResult:
         assert source_prefix == "legal/"
         return RetrievalResult(
             chunks=[

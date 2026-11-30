@@ -120,7 +120,9 @@ async def test_tariff_rules_does_not_use_rag(ctx: AgentContext) -> None:
 
 
 async def test_legal_guidance_returns_sources_and_evidence_limits(ctx: AgentContext) -> None:
-    async def legal_retriever(query: str, source_prefix: str | None = None) -> RetrievalResult:
+    async def legal_retriever(
+        query: str, source_prefix: str | None = None, require_citations: bool = False
+    ) -> RetrievalResult:
         assert "Ibn Gabirol 100" in query
         assert source_prefix == "legal/"
         return RetrievalResult(
@@ -151,7 +153,9 @@ async def test_legal_guidance_returns_sources_and_evidence_limits(ctx: AgentCont
 
 
 async def test_legal_guidance_does_not_guess_without_sources(ctx: AgentContext) -> None:
-    async def empty_retriever(query: str, source_prefix: str | None = None) -> RetrievalResult:
+    async def empty_retriever(
+        query: str, source_prefix: str | None = None, require_citations: bool = False
+    ) -> RetrievalResult:
         return RetrievalResult()
 
     ctx.retriever = empty_retriever

@@ -43,8 +43,10 @@ async def _search(
         RagChunkOut(
             text=str(content),
             source=str(source),
-            score=1.0 - float(distance_value),
-            citations=[str(url) for url in (meta or {}).get("citations", [])],
+            score=1.0 - float(str(distance_value)),  # type: ignore[arg-type]
+            citations=[
+                str(url) for url in (meta if isinstance(meta, dict) else {}).get("citations", [])
+            ],
         )
         for content, source, meta, distance_value in rows.all()
     ]
