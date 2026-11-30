@@ -44,9 +44,7 @@ async def assign_gate_operator(session: AsyncSession, lot_id: str, host: User) -
 
 
 @pytest.fixture
-async def gate_lot(
-    db_session: AsyncSession, host_client: httpx.AsyncClient, host: User
-) -> str:
+async def gate_lot(db_session: AsyncSession, host_client: httpx.AsyncClient, host: User) -> str:
     await add_lot(db_session, "gate", 32.0853, 34.7818)
     await assign_gate_operator(db_session, "gate", host)
     r = await host_client.put("/v1/lots/gate/gate", json={"capacity": 100, "occupied": 0})
