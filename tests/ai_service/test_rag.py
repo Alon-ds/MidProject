@@ -91,6 +91,7 @@ async def test_legal_retrieval_filters_in_database_and_returns_official_urls(
         session=db_session,
         min_score=-1,
         source_prefix="legal/",
+        require_citations=True,
     )
     assert result.chunks
     assert all(chunk.source.startswith("legal/") for chunk in result.chunks)
