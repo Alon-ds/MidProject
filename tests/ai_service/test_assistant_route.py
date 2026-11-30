@@ -46,7 +46,10 @@ async def client(
 
 async def test_health(client: httpx.AsyncClient) -> None:
     r = await client.get("/health")
-    assert r.json() == {"status": "ok", "service": "ai-service"}
+    body = r.json()
+    assert body["status"] in ("ok", "degraded")
+    assert body["service"] == "ai-service"
+    assert "db" in body
 
 
 async def test_query_requires_jwt(
