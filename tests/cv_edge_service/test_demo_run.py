@@ -76,9 +76,7 @@ async def lots(
         yield client
 
 
-async def add_operator_lot(
-    db_session: AsyncSession, host: User, lot_id: str
-) -> None:
+async def add_operator_lot(db_session: AsyncSession, host: User, lot_id: str) -> None:
     lot = await add_lot(db_session, lot_id, 32.0853, 34.7818)
     lot.gate_operator_id = host.id
     await db_session.commit()
