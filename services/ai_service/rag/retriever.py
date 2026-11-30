@@ -31,7 +31,9 @@ async def _search(
         .order_by(distance)
         .limit(top_k)
     )
-    chunks = [RagChunkOut(text=c, source=s, score=1.0 - d) for c, s, d in rows.all()]
+    chunks = [
+        RagChunkOut(text=str(c), source=str(s), score=1.0 - float(d)) for c, s, d in rows.all()
+    ]
     return RetrievalResult(chunks=[c for c in chunks if c.score >= floor])
 
 
