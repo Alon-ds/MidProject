@@ -14,7 +14,8 @@ from pathlib import Path
 
 from services.shared.config import settings
 
-SAMPLE_BASE_URL = "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master"
+# Use a fixed upstream commit so tests do not silently change when master moves.
+SAMPLE_BASE_URL = "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/57978890822836f2b4743852f04f62fc511757e4"
 SAMPLE_URL = f"{SAMPLE_BASE_URL}/car-detection.mp4"
 ATTRIBUTION = (
     "car-detection.mp4 by Intel IoT DevKit (github.com/intel-iot-devkit/sample-videos), "
