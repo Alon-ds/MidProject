@@ -212,9 +212,7 @@ async def test_gis_poll_does_not_overwrite_a_counted_lot(
         db_session, [GISLotRaw("7", "Gate lot", 32.08, 34.78, LotStatus.FULL, 12.0, 6.0)]
     )
     await assign_gate_operator(db_session, "tlv_7", host)
-    configured = await host_client.put(
-        "/v1/lots/tlv_7/gate", json={"capacity": 50, "occupied": 10}
-    )
+    configured = await host_client.put("/v1/lots/tlv_7/gate", json={"capacity": 50, "occupied": 10})
     assert configured.status_code == 200
     counts = await ingest_lots(
         db_session,
