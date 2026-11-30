@@ -47,8 +47,17 @@ def get_transport() -> httpx.AsyncBaseTransport | None:
 
 
 def get_retriever() -> Retriever:
-    async def _retrieve(query: str) -> Any:
-        return await retrieve(query)
+    async def _retrieve(
+        query: str,
+        source_prefix: str | None = None,
+        require_citations: bool = False,
+    ) -> Any:
+        return await retrieve(
+            query,
+            source_prefix=source_prefix,
+            require_citations=require_citations,
+            min_score=-1 if require_citations else None,
+        )
 
     return _retrieve
 

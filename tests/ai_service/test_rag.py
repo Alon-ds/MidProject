@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +11,24 @@ from services.shared.config import settings
 from services.shared.models import RagChunk
 
 CORPUS = Path(__file__).resolve().parents[2] / "docs" / "rag"
+
+
+async def test_indexing_missing_corpus_fails_loudly(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="RAG documents directory"):
+        await index_documents(str(tmp_path / "missing"), embedder=HashingEmbedder())
+
+
+async def test_indexing_empty_corpus_fails_loudly(db_session: AsyncSession, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="contains no supported documents"):
+        await index_documents(str(tmp_path), session=db_session, embedder=HashingEmbedder())
+
+
+async def test_indexing_empty_document_fails_loudly(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    (tmp_path / "empty.md").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="contains no content"):
+        await index_documents(str(tmp_path), session=db_session, embedder=HashingEmbedder())
 
 
 async def test_hashing_embedder_is_deterministic_normalized_and_1024d() -> None:
@@ -61,6 +80,23 @@ async def test_rag_returns_source_for_tariff_question(db_session: AsyncSession) 
     assert any("availability" in chunk.text.lower() for chunk in result.chunks)
     assert all(chunk.source.endswith(".md") for chunk in result.chunks)
     assert result.chunks[0].score >= result.chunks[-1].score
+
+
+async def test_legal_retrieval_filters_in_database_and_returns_official_urls(
+    db_session: AsyncSession,
+) -> None:
+    await index_documents(str(CORPUS), session=db_session)
+    result = await retrieve(
+        "shared condominium parking rental",
+        session=db_session,
+        min_score=-1,
+        source_prefix="legal/",
+        require_citations=True,
+    )
+    assert result.chunks
+    assert all(chunk.source.startswith("legal/") for chunk in result.chunks)
+    assert all(chunk.citations for chunk in result.chunks)
+    assert all(url.startswith("https://") for chunk in result.chunks for url in chunk.citations)
 
 
 async def test_rag_no_result_returns_unknown(db_session: AsyncSession) -> None:

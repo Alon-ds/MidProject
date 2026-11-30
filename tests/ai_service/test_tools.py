@@ -2,6 +2,7 @@ import pytest
 
 from services.ai_service.agent.context import AgentContext
 from services.ai_service.agent.tools import TEL_AVIV_PLACES, build_tools
+from services.ai_service.rag.retriever import RagChunkOut, RetrievalResult
 from tests.ai_service.fakes import LISTING_ID, MockServices
 
 START, END = "2030-01-02T10:00:00+02:00", "2030-01-02T12:00:00+02:00"
@@ -106,25 +107,71 @@ async def test_tariff_rules_for_unknown_lot_is_not_found_message(ctx: AgentConte
 
 async def test_tariff_rules_includes_rag_text(ctx: AgentContext) -> None:
     out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "lot-near"})
-    assert "12" in out and "\u05e4\u05ea\u05d5\u05d7 24/7" in out and "lots.md" in out
+    assert "12" in out and "Live public-lots API record" in out
 
 
-async def test_tariff_rules_rag_failure_degrades_gracefully(ctx: AgentContext) -> None:
-    async def broken(query: str):  # type: ignore[no-untyped-def]
+async def test_tariff_rules_does_not_use_rag(ctx: AgentContext) -> None:
+    async def broken(
+        query: str,
+        source_prefix: str | None = None,
+        require_citations: bool = False,
+    ):  # type: ignore[no-untyped-def]
         raise RuntimeError("db down")
 
     ctx.retriever = broken
     out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "lot-near"})
-    assert (
-        "12" in out and "\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd" in out
-    )
+    assert "12" in out and "Live public-lots API record" in out
 
 
-async def test_tariff_rules_by_name_only_uses_rag(ctx: AgentContext) -> None:
-    out = await build_tools(ctx)["get_tariff_rules"].ainvoke(
-        {"lot_name": "\u05d2\u05d5\u05e8\u05d3\u05d5\u05df"}
+async def test_legal_guidance_returns_sources_and_evidence_limits(ctx: AgentContext) -> None:
+    async def legal_retriever(
+        query: str,
+        source_prefix: str | None = None,
+        require_citations: bool = False,
+    ) -> RetrievalResult:
+        assert "Ibn Gabirol 100" in query
+        assert source_prefix == "legal/"
+        assert require_citations is True
+        return RetrievalResult(
+            chunks=[
+                RagChunkOut(
+                    text="A public lot has a day tariff.",
+                    source="lots.md",
+                    score=0.99,
+                ),
+                RagChunkOut(
+                    text="An address alone does not establish parking ownership or rental rights.",
+                    source="legal/shared-parking-israel.md",
+                    score=0.91,
+                    citations=["https://www.gov.il/he/service/land_registration_extract/"],
+                ),
+            ]
+        )
+
+    ctx.retriever = legal_retriever
+    message = await build_tools(ctx)["search_legal_guidance"].ainvoke(
+        {"question": "Can I rent parking at Ibn Gabirol 100?"}
     )
-    assert "lots.md" in out
+    assert "legal/shared-parking-israel.md" in message
+    assert "lots.md" not in message
+    assert "registry" in message.lower()
+    assert "not a legal determination" in message.lower()
+    assert "https://www.gov.il/" in message
+
+
+async def test_legal_guidance_does_not_guess_without_sources(ctx: AgentContext) -> None:
+    async def empty_retriever(
+        query: str,
+        source_prefix: str | None = None,
+        require_citations: bool = False,
+    ) -> RetrievalResult:
+        return RetrievalResult()
+
+    ctx.retriever = empty_retriever
+    message = await build_tools(ctx)["search_legal_guidance"].ainvoke(
+        {"question": "Is this allowed?"}
+    )
+    assert "No supporting source was found" in message
 
 
 async def test_get_routine_formats_hebrew_day(ctx: AgentContext) -> None:

@@ -13,7 +13,7 @@ from pydantic import create_model
 
 from services.ai_service.agent.context import AgentContext
 from services.ai_service.agent.places import TEL_AVIV_PLACES
-from services.ai_service.rag.retriever import RetrievalResult, retrieve
+from services.ai_service.rag.retriever import retrieve
 from services.public_lots_service.services import ranking
 from services.shared.config import settings
 from services.shared.models import LotStatus
@@ -314,53 +314,74 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         ]
         return "\n".join([header, *lines, *footer]), {"sources": sources}
 
-    async def get_tariff_rules(lot_id: str = "", lot_name: str = "") -> ToolOutput:
-        if not lot_id and not lot_name:
-            raise ToolError(
-                "\u05d9\u05e9 \u05dc\u05e6\u05d9\u05d9\u05df \u05de\u05d6\u05d4\u05d4 \u05d7\u05e0\u05d9\u05d5\u05df \u05d0\u05d5 \u05e9\u05dd \u05d7\u05e0\u05d9\u05d5\u05df"
-            )
+    async def get_tariff_rules(lot_id: str) -> ToolOutput:
         parts: list[str] = []
         sources: list[str] = []
-        if lot_id:
-            lot = await api.request(
-                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd",
-                lots_url,
-                "GET",
-                f"/v1/lots/{_safe_lot_id(lot_id)}",
-            )
-            day, night = lot.get("tariff_day"), lot.get("tariff_night")
-            parts.append(
-                f"\u05d7\u05e0\u05d9\u05d5\u05df {lot['name']} (id={lot['id']}): "
-                f"\u05ea\u05e2\u05e8\u05d9\u05e3 \u05d9\u05d5\u05dd: {f'₪{day:g} \u05dc\u05e9\u05e2\u05d4' if day is not None else '\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df'}; "
-                f"\u05ea\u05e2\u05e8\u05d9\u05e3 \u05dc\u05d9\u05dc\u05d4: {f'₪{night:g} \u05dc\u05e9\u05e2\u05d4' if night is not None else '\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df'}."
-            )
-            sources.append(f"lot:{lot['id']}")
-            query = f"{lot['name']} \u05ea\u05e2\u05e8\u05d9\u05e3 \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea"
-        else:
-            query = f"{lot_name} \u05ea\u05e2\u05e8\u05d9\u05e3 \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea"
-        result: RetrievalResult | None = None
-        try:
-            if ctx.retriever is not None:
-                result = await ctx.retriever(query)
-            else:
-                result = await retrieve(query)
-        except Exception:
-            parts.append(
-                "\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2, \u05dc\u05db\u05df \u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2 \u05e2\u05dc \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd."
-            )
-        else:
-            if result.chunks:
-                for chunk in result.chunks:
-                    parts.append(
-                        f"\u05de\u05ea\u05d5\u05da \u05d4\u05de\u05e1\u05de\u05da {chunk.source}: {chunk.text}"
-                    )
-                    if chunk.source not in sources:
-                        sources.append(chunk.source)
-            else:
-                parts.append(
-                    "\u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2 \u05e2\u05dc \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd \u05d1\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd \u05e2\u05d1\u05d5\u05e8 \u05d7\u05e0\u05d9\u05d5\u05df \u05d6\u05d4 (\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df)."
-                )
+        lot = await api.request(
+            "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd",
+            lots_url,
+            "GET",
+            f"/v1/lots/{_safe_lot_id(lot_id)}",
+        )
+        fields = (
+            ("day tariff", lot.get("tariff_day_text"), lot.get("tariff_day")),
+            ("night tariff", lot.get("tariff_night_text"), lot.get("tariff_night")),
+            ("daily tariff", lot.get("tariff_daily_text"), lot.get("tariff_daily")),
+        )
+        tariffs = [
+            f"{label}: {raw if raw else (f'₪{numeric:g}' if numeric is not None else 'no data')}"
+            for label, raw, numeric in fields
+        ]
+        parts.append(
+            f"Live public-lots API record for {lot['name']} (id={lot['id']}): "
+            + "; ".join(tariffs)
+            + f"; opening hours: {lot.get('opening_hours') or 'no data'}; "
+            + f"tariff notes: {lot.get('tariff_notes') or 'no data'}."
+        )
+        sources.append(f"lot:{lot['id']}")
         return "\n".join(parts), {"sources": sources}
+
+    async def search_legal_guidance(question: str) -> ToolOutput:
+        """Retrieve sourced parking-property guidance without making a legal determination."""
+        try:
+            result = (
+                await ctx.retriever(question, source_prefix="legal/", require_citations=True)
+                if ctx.retriever is not None
+                else await retrieve(
+                    question,
+                    source_prefix="legal/",
+                    require_citations=True,
+                    min_score=-1,
+                )
+            )
+        except Exception:
+            return _error("The legal document index is unavailable right now")
+        legal_chunks = [
+            chunk
+            for chunk in result.chunks
+            if chunk.source.startswith("legal/") and chunk.citations
+        ]
+        if not legal_chunks:
+            return (
+                "No supporting source was found in the legal document index. "
+                "Do not infer that the rental is permitted. Obtain a current land registry "
+                "extract, condominium order, plan and bylaws, plus any relevant agreement.",
+                {"sources": []},
+            )
+        sources = list(dict.fromkeys(chunk.source for chunk in legal_chunks))
+        evidence = "\n".join(
+            f"Source {chunk.source}: {chunk.text}\nOfficial sources for this evidence: "
+            + ", ".join(chunk.citations)
+            for chunk in legal_chunks
+        )
+        citations = list(dict.fromkeys(url for chunk in legal_chunks for url in chunk.citations))
+        limitations = (
+            "This is sourced general information, not a legal determination for a specific "
+            "building. An address alone is insufficient. Verify the current land registry "
+            "extract, condominium order, plan and bylaws, ownership or attachment of the "
+            "parking space, private agreements, and planning or permit restrictions."
+        )
+        return f"{evidence}\n{limitations}", {"sources": [*sources, *citations]}
 
     async def get_routine() -> ToolOutput:
         routines = await api.request(
@@ -442,8 +463,17 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         ),
         (
             get_tariff_rules,
-            "\u05ea\u05e2\u05e8\u05d9\u05e4\u05d9\u05dd, \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd \u05e9\u05dc \u05d7\u05e0\u05d9\u05d5\u05df. lot_id: \u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d5\u05df (\u05d0\u05dd \u05d9\u05d3\u05d5\u05e2, \u05de\u05ea\u05d5\u05e6\u05d0\u05d5\u05ea "
-            "\u05d7\u05d9\u05e4\u05d5\u05e9); lot_name: \u05e9\u05dd \u05d4\u05d7\u05e0\u05d9\u05d5\u05df \u05dc\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d1\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd.",
+            "Current tariffs, tariff notes, and opening hours from the live public-lots API. "
+            "lot_id: required live lot identifier from search_parking. Never use static "
+            "documents for current prices or opening hours.",
+        ),
+        (
+            search_legal_guidance,
+            "Search the sourced legal and regulatory document index for questions about "
+            "renting a private or shared parking space, condominium or common-property rights, "
+            "building-specific evidence, planning restrictions, permits, and Tel Aviv rules. "
+            "question: include the address and known ownership or building-document facts. "
+            "This tool provides evidence and missing-document requirements, not legal advice.",
         ),
         (
             get_routine,

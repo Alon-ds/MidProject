@@ -1,12 +1,19 @@
 import uuid
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Protocol
 
 import httpx
 
 from services.ai_service.rag.retriever import RetrievalResult
 
-Retriever = Callable[[str], Awaitable[RetrievalResult]]
+
+class Retriever(Protocol):
+    async def __call__(
+        self,
+        query: str,
+        source_prefix: str | None = None,
+        require_citations: bool = False,
+    ) -> RetrievalResult: ...
 
 
 @dataclass

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.ai_service.rag.embedder import Embedder, get_embedder
@@ -13,6 +13,7 @@ class RagChunkOut:
     text: str
     source: str
     score: float  # cosine similarity, 1 - pgvector cosine distance
+    citations: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -21,19 +22,31 @@ class RetrievalResult:
 
 
 async def _search(
-    session: AsyncSession, query: str, top_k: int, min_score: float | None, embedder: Embedder
+    session: AsyncSession,
+    query: str,
+    top_k: int,
+    min_score: float | None,
+    embedder: Embedder,
+    source_prefix: str | None,
+    require_citations: bool,
 ) -> RetrievalResult:
     (vector,) = await embedder.embed([query])
     floor = embedder.default_min_score if min_score is None else min_score
     distance = RagChunk.embedding.cosine_distance(vector)
-    rows = await session.execute(
-        select(RagChunk.content, RagChunk.source, distance.label("distance"))
-        .order_by(distance)
-        .limit(top_k)
-    )
+    stmt = select(RagChunk.content, RagChunk.source, RagChunk.meta, distance.label("distance"))
+    if source_prefix is not None:
+        stmt = stmt.where(RagChunk.source.startswith(source_prefix))
+    if require_citations:
+        stmt = stmt.where(func.jsonb_array_length(RagChunk.meta["citations"]) > 0)
+    rows = await session.execute(stmt.order_by(distance).limit(top_k))
     chunks = [
-        RagChunkOut(text=str(c), source=str(s), score=1.0 - float(str(d)))  # type: ignore[arg-type]
-        for c, s, d in rows.all()
+        RagChunkOut(
+            text=str(content),
+            source=str(source),
+            score=1.0 - float(distance_value),
+            citations=[str(url) for url in (meta or {}).get("citations", [])],
+        )
+        for content, source, meta, distance_value in rows.all()
     ]
     return RetrievalResult(chunks=[c for c in chunks if c.score >= floor])
 
@@ -44,11 +57,15 @@ async def retrieve(
     top_k: int = 5,
     min_score: float | None = None,
     embedder: Embedder | None = None,
+    source_prefix: str | None = None,
+    require_citations: bool = False,
 ) -> RetrievalResult:
     """Top-k chunks by cosine similarity; chunks scoring below ``min_score`` are dropped, so an
     unanswerable question yields an empty result (the agent must then say it does not know)."""
     emb = embedder or get_embedder()
     if session is not None:
-        return await _search(session, query, top_k, min_score, emb)
+        return await _search(
+            session, query, top_k, min_score, emb, source_prefix, require_citations
+        )
     async with SessionLocal() as own:
-        return await _search(own, query, top_k, min_score, emb)
+        return await _search(own, query, top_k, min_score, emb, source_prefix, require_citations)

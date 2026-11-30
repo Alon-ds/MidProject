@@ -7,6 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from services.ai_service.main import app
+from services.ai_service.rag.retriever import RetrievalResult
 from services.ai_service.routes import assistant
 from services.shared.models import User
 from tests.ai_service.conftest import fake_retriever
@@ -50,6 +51,26 @@ async def test_health(client: httpx.AsyncClient) -> None:
     assert body["status"] in ("ok", "degraded")
     assert body["service"] == "ai-service"
     assert "db" in body
+
+
+async def test_legal_retriever_uses_cited_corpus_without_similarity_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_retrieve(query: str, **kwargs: Any) -> RetrievalResult:
+        captured.update(kwargs)
+        return RetrievalResult()
+
+    monkeypatch.setattr(assistant, "retrieve", fake_retrieve)
+    await assistant.get_retriever()(
+        "shared parking law", source_prefix="legal/", require_citations=True
+    )
+    assert captured == {
+        "source_prefix": "legal/",
+        "require_citations": True,
+        "min_score": -1,
+    }
 
 
 async def test_query_requires_jwt(
