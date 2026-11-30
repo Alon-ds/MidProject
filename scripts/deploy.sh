@@ -59,8 +59,12 @@ done
 # Daily purge of uploaded ticket files past their 90-day retention.
 sudo install -m 644 deploy/systemd/just4park-appeals-purge.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/just4park-appeals-purge.timer /etc/systemd/system/
+# Daily retention pruning for the parking occupancy forecast history.
+sudo install -m 644 deploy/systemd/just4park-occupancy-prune.service /etc/systemd/system/
+sudo install -m 644 deploy/systemd/just4park-occupancy-prune.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now just4park-appeals-purge.timer >/dev/null 2>&1
+sudo systemctl enable --now just4park-occupancy-prune.timer >/dev/null 2>&1
 for svc in "${SERVICES[@]}"; do
   sudo systemctl enable "just4park-$svc" >/dev/null 2>&1
   sudo systemctl restart "just4park-$svc"
