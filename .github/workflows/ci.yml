@@ -70,7 +70,7 @@ jobs:
           alembic check
 
       - name: Run tests
-        run: pytest --tb=short -q
+        run: pytest --tb=short -q -rs
 
   typecheck:
     name: Typecheck
