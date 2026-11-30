@@ -41,7 +41,9 @@ async def test_unavailable_database_returns_http_503(
 
     monkeypatch.setattr("services.shared.middleware.check_db", unavailable)
     module = importlib.import_module(module_path)
-    async with AsyncClient(transport=ASGITransport(app=module.app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=module.app), base_url="http://test"
+    ) as client:
         resp = await client.get("/health")
     assert resp.status_code == 503
     assert resp.json() == {"status": "degraded", "service": service, "db": "down"}
