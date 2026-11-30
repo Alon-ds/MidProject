@@ -1,8 +1,10 @@
 import logging
 import time
+from collections import defaultdict
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from services.shared.config import settings
@@ -15,6 +17,24 @@ ALLOWED_ORIGINS = [
     "http://localhost:3000",
 ]
 
+RATE_LIMIT = 120
+RATE_WINDOW = 60.0
+AI_RATE_LIMIT = 20
+AI_PREFIXES = ("/v1/assistant",)
+
+_buckets: dict[str, list[float]] = defaultdict(list)
+
+
+def _check_rate(key: str, limit: int, now: float) -> bool:
+    """Return True if the request is allowed under the sliding window."""
+    bucket = _buckets[key]
+    cutoff = now - RATE_WINDOW
+    _buckets[key] = bucket = [t for t in bucket if t > cutoff]
+    if len(bucket) >= limit:
+        return False
+    bucket.append(now)
+    return True
+
 
 def register_middleware(app: FastAPI) -> None:
     app.add_middleware(
@@ -24,6 +44,20 @@ def register_middleware(app: FastAPI) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def rate_limit(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
+        if settings.ENV == "test":
+            return await call_next(request)
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        path = request.url.path
+        if any(path.startswith(p) for p in AI_PREFIXES):
+            if not _check_rate(f"ai:{client_ip}", AI_RATE_LIMIT, now):
+                return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
+        if not _check_rate(client_ip, RATE_LIMIT, now):
+            return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
+        return await call_next(request)
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]

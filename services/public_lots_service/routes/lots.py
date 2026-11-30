@@ -17,7 +17,7 @@ from services.shared.auth import UNAUTHENTICATED, get_current_user
 from services.shared.config import settings
 from services.shared.database import get_session
 from services.shared.errors import NOT_FOUND, AppError
-from services.shared.geo import haversine_m
+from services.shared.geo import bounding_box, haversine_m
 from services.shared.models import PublicLot, User
 from services.shared.models.user import DEFAULT_CITY
 from services.shared.schemas.public_lot import LotOut, LotSearchResult
@@ -91,7 +91,16 @@ async def search(
 ) -> LotSearchResult:
     now = datetime.now(UTC)
     arrival = at or now
-    lots = (await session.execute(select(PublicLot).where(PublicLot.city == city))).scalars().all()
+    min_lat, max_lat, min_lon, max_lon = bounding_box(lat, lon, radius_m)
+    lots = (
+        await session.execute(
+            select(PublicLot).where(
+                PublicLot.city == city,
+                PublicLot.lat.between(min_lat, max_lat),
+                PublicLot.lon.between(min_lon, max_lon),
+            )
+        )
+    ).scalars().all()
     candidates: list[tuple[PublicLot, float]] = []
     for lot in lots:
         distance = haversine_m(lat, lon, lot.lat, lot.lon)

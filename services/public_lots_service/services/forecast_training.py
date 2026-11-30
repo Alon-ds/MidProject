@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.models import LotStat, LotStatus, OccupancySnapshot
@@ -19,10 +19,45 @@ OCCUPANCY_VALUE = {
 }
 
 
-async def refresh_real_stats(session: AsyncSession, lot_ids: list[str], now: datetime) -> int:
-    """Replace affected forecast bins using distinct live source observations."""
+async def prune_old_snapshots(session: AsyncSession, now: datetime) -> int:
+    """Delete snapshots older than the history window. Returns rows removed."""
+    result = await session.execute(
+        delete(OccupancySnapshot).where(
+            OccupancySnapshot.observed_at < now - HISTORY_WINDOW,
+        )
+    )
+    return result.rowcount  # type: ignore[return-value]
+
+
+async def has_new_data(session: AsyncSession, lot_ids: list[str], since: datetime) -> bool:
+    """Return True if any live snapshot exists for these lots after *since*."""
+    row = await session.execute(
+        select(func.count()).select_from(OccupancySnapshot).where(
+            OccupancySnapshot.lot_id.in_(lot_ids),
+            OccupancySnapshot.source == "live",
+            OccupancySnapshot.observed_at > since,
+        ).limit(1)
+    )
+    return (row.scalar() or 0) > 0
+
+
+async def refresh_real_stats(
+    session: AsyncSession,
+    lot_ids: list[str],
+    now: datetime,
+    *,
+    since: datetime | None = None,
+) -> int:
+    """Replace affected forecast bins using distinct live source observations.
+
+    When *since* is given, skip retraining if no new snapshots exist after that
+    timestamp (avoids reloading 90 days of data on every cycle).  Returns -1
+    when skipped.
+    """
     if not lot_ids:
         return 0
+    if since is not None and not await has_new_data(session, lot_ids, since):
+        return -1
     rows = (
         await session.execute(
             select(OccupancySnapshot).where(
