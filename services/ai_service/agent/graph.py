@@ -65,7 +65,7 @@ def _dangling_tool_replies(messages: list[BaseMessage]) -> list[ToolMessage]:
     answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
     return [
         ToolMessage(
-            content=f"{ERROR_PREFIX}: הקריאה לכלי בוטלה",
+            content=f"{ERROR_PREFIX}: \u05d4\u05e7\u05e8\u05d9\u05d0\u05d4 \u05dc\u05db\u05dc\u05d9 \u05d1\u05d5\u05d8\u05dc\u05d4",
             tool_call_id=call["id"],
             name=call["name"],
         )
@@ -134,7 +134,10 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
             tool = tools.get(call["name"])
             artifact: dict[str, Any]
             if tool is None:
-                content, artifact = f"{ERROR_PREFIX}: כלי לא מוכר '{call['name']}'", {}
+                content, artifact = (
+                    f"{ERROR_PREFIX}: \u05db\u05dc\u05d9 \u05dc\u05d0 \u05de\u05d5\u05db\u05e8 '{call['name']}'",
+                    {},
+                )
             else:
                 try:
                     message = await tool.ainvoke(call)
@@ -142,7 +145,10 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
                     artifact = message.artifact or {}
                 except Exception:  # invalid LLM-supplied arguments must not kill the graph
                     logger.warning("tool %s rejected its arguments", call["name"], exc_info=True)
-                    content, artifact = f"{ERROR_PREFIX}: הארגומנטים של הכלי אינם תקינים", {}
+                    content, artifact = (
+                        f"{ERROR_PREFIX}: \u05d4\u05d0\u05e8\u05d2\u05d5\u05de\u05e0\u05d8\u05d9\u05dd \u05e9\u05dc \u05d4\u05db\u05dc\u05d9 \u05d0\u05d9\u05e0\u05dd \u05ea\u05e7\u05d9\u05e0\u05d9\u05dd",
+                        {},
+                    )
             sources.extend(artifact.get("sources", []))
             pending = artifact.get("pending_action") or pending
             out_messages.append(

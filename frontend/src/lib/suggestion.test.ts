@@ -66,10 +66,10 @@ describe("todaySuggestion", () => {
 
 describe("routineDestinationName", () => {
   it("prefers the label, then a matching place, then a generic name", () => {
-    expect(routineDestinationName(routine({ label: "עבודה" }))).toBe("לעבודה");
+    expect(routineDestinationName(routine({ label: "\u05e2\u05d1\u05d5\u05d3\u05d4" }))).toBe("\u05dc\u05e2\u05d1\u05d5\u05d3\u05d4");
     expect(routineDestinationName(routine({ destination_lat: 32.0777, destination_lon: 34.7745 }))).toBe(
-      "לכיכר דיזנגוף",
+      "\u05dc\u05db\u05d9\u05db\u05e8 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3",
     );
-    expect(routineDestinationName(routine({}))).toBe("ליעד השמור");
+    expect(routineDestinationName(routine({}))).toBe("\u05dc\u05d9\u05e2\u05d3 \u05d4\u05e9\u05de\u05d5\u05e8");
   });
 });

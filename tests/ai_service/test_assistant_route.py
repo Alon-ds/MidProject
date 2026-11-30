@@ -26,7 +26,7 @@ async def user(make_user: Callable[..., Awaitable[User]]) -> User:
 
 @pytest.fixture
 def model_box() -> dict[str, Any]:
-    return {"model": ScriptedChatModel(script=[AIMessage(content="שלום")])}
+    return {"model": ScriptedChatModel(script=[AIMessage(content="\u05e9\u05dc\u05d5\u05dd")])}
 
 
 @pytest.fixture
@@ -58,10 +58,10 @@ async def test_query_requires_jwt(
 
 
 async def test_query_returns_contract(client: httpx.AsyncClient) -> None:
-    r = await client.post("/v1/assistant/query", json={"message": "היי"})
+    r = await client.post("/v1/assistant/query", json={"message": "\u05d4\u05d9\u05d9"})
     assert r.status_code == 200
     body = r.json()
-    assert body["response"] == "שלום"
+    assert body["response"] == "\u05e9\u05dc\u05d5\u05dd"
     assert body["sources"] == [] and body["tool_calls"] == []
     assert body["pending_action"] is None
     assert body["trace_id"] and body["conversation_id"]
@@ -77,10 +77,10 @@ async def test_query_forwards_callers_token_and_surfaces_pending_action(
         script=[
             tool_call("get_routine"),
             tool_call("create_hold", quote_id=QUOTE_ID),
-            AIMessage(content="לאשר?"),
+            AIMessage(content="\u05dc\u05d0\u05e9\u05e8?"),
         ]
     )
-    r = await client.post("/v1/assistant/query", json={"message": "תזמין"})
+    r = await client.post("/v1/assistant/query", json={"message": "\u05ea\u05d6\u05de\u05d9\u05df"})
     body = r.json()
     assert body["tool_calls"] == ["get_routine", "create_hold"]
     assert body["pending_action"] == {"type": "confirm_booking", "quote_id": QUOTE_ID}
@@ -106,11 +106,11 @@ async def test_llm_failure_is_ai_unavailable(
     client: httpx.AsyncClient, model_box: dict[str, Any]
 ) -> None:
     model_box["model"] = FailingChatModel(script=[])
-    r = await client.post("/v1/assistant/query", json={"message": "היי"})
+    r = await client.post("/v1/assistant/query", json={"message": "\u05d4\u05d9\u05d9"})
     assert r.status_code == 503
     err = r.json()["error"]
     assert err["code"] == "AI_UNAVAILABLE"
-    assert "חיפוש" in err["message"]
+    assert "\u05d7\u05d9\u05e4\u05d5\u05e9" in err["message"]
 
 
 async def test_missing_api_key_is_ai_unavailable(
@@ -120,6 +120,6 @@ async def test_missing_api_key_is_ai_unavailable(
 ) -> None:
     monkeypatch.setattr(assistant.settings, "ANTHROPIC_API_KEY", "")
     async with authed_client_factory(app, user) as c:
-        r = await c.post("/v1/assistant/query", json={"message": "היי"})
+        r = await c.post("/v1/assistant/query", json={"message": "\u05d4\u05d9\u05d9"})
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "AI_UNAVAILABLE"

@@ -1,30 +1,39 @@
-# כללים כלליים לבקשת ביטול דוח חניה
+# General rules for a parking ticket cancellation request
 
-> תוכן לדוגמה לצורך הדגמה בלבד. יש לאמת מול המקור הרשמי (נוסח החוק ואתר הרשות) לפני כל שימוש.
+> Sample guidance for demonstration. Verify current law and the authority's official website before use.
 
-## [gen-deadline] המועד להגשת בקשה לביטול
-מי שקיבל הודעת תשלום קנס (ברירת משפט) על עבירת חניה רשאי, בתוך 90 ימים מיום שקיבל את ההודעה, להגיש לתובע בקשה לביטול ההודעה, או להודיע שהוא מבקש להישפט. Just4Park מחשבת את המועד באופן שמרני מתאריך הדוח, ולכן המועד בפועל עשוי להיות מאוחר יותר. מקור: חוק סדר הדין הפלילי, סעיף 229.
+## [gen-deadline] Submission deadline
 
-## [gen-cancel-grounds] על מה נשענת בקשה לביטול
-בבקשה לביטול יש לפרט את הנימוקים ואת העובדות שעליהן היא נשענת, ולצרף ראיות שבידי המבקש (למשל צילום, אישור תשלום או מסמך רשמי). התובע רשאי לבטל את הדוח, להשאיר אותו בתוקף או להמיר אותו באזהרה. אין ודאות שהבקשה תתקבל.
+A recipient can generally request cancellation or request a hearing within the statutory period. Just4Park calculates a conservative date from the ticket date. The actual period can depend on service of the notice and current law.
 
-## [gen-after-reject] אם הבקשה נדחתה
-אם התובע דחה את הבקשה לביטול, אפשר בדרך כלל לבקש להישפט בתוך 30 ימים מיום קבלת התשובה. ההגשה לבית המשפט אינה חלק מהשירות.
+## [gen-cancel-grounds] Grounds and evidence
 
-## [gen-signage] שילוט
-הסדר חניה מחייב רק כשהוא מסומן בתמרור או בסימון על המדרכה. שילוט חסר, מוסתר או סותר הוא נימוק מקובל לבקשת ביטול, ויש לתעד אותו בצילום מאותו מקום ומאותו זמן ככל האפשר.
+The request should explain the facts and attach available evidence such as photographs, a payment confirmation, or an official document. Acceptance is never guaranteed.
 
-## [gen-payment] תשלום עבור החניה
-מי ששילם עבור החניה באמצעות אפליקציה או מכשיר תשלום בזמן הדוח יכול לצרף אישור תשלום שמראה את מספר הרכב, את האזור ואת שעות החניה.
+## [gen-after-reject] After rejection
 
-## [gen-permit] תו חניה
-תו חניה אזורי או תג נכה שהיו בתוקף בזמן הדוח הם נימוק לביטול, אם הרכב חנה באזור שהתו חל עליו. יש לצרף צילום של התו ואת תוקפו.
+The authority's response normally explains the deadline and method for requesting a hearing. Court submission is outside this service.
 
-## [gen-not-driver] הרכב לא היה בחזקת הבעלים
-אם הרכב נמכר, נגנב או היה בחזקת אדם אחר בזמן הדוח, יש לצרף מסמך שמוכיח זאת, כמו אישור העברת בעלות או אישור משטרה על גניבה.
+## [gen-signage] Signage
 
-## [gen-details] פרטים שגויים בדוח
-טעות מהותית בפרטי הדוח, כמו מספר רכב, סוג רכב או מקום שאינם נכונים, היא נימוק לבקשת ביטול. יש לציין את הפרט השגוי ואת הפרט הנכון.
+Missing, hidden, contradictory, or unclear signage can be relevant. Photograph the sign, curb markings, location, and surrounding context as close as possible to the ticket time.
 
-## [gen-emergency] מצב חירום
-חניה שנבעה ממצב חירום רפואי או אחר יכולה להיות נימוק לביטול, בצירוף מסמך שמתעד את האירוע (למשל סיכום ביקור במיון).
+## [gen-payment] Parking payment
+
+Attach a payment confirmation that identifies the vehicle, zone, and paid period when payment was active at the ticket time.
+
+## [gen-permit] Parking permit
+
+Attach evidence that a regional permit or disability permit was valid and applied to the parked vehicle and location.
+
+## [gen-not-driver] Vehicle possession
+
+If the vehicle was sold, stolen, or possessed by another person, attach supporting ownership-transfer, police, or other official documentation.
+
+## [gen-details] Incorrect ticket details
+
+Identify any material mismatch in the vehicle, location, time, or other recorded details and provide evidence of the correct information.
+
+## [gen-emergency] Emergency
+
+An emergency may be relevant when supported by documentation that records the event and its timing.

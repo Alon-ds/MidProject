@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
 from services.shared.models import LotStatus
@@ -12,12 +14,21 @@ class LotOut(BaseModel):
     status: LotStatus
     source: str
     freshness_minutes: float | None = None
+    observed_at: datetime | None = None
+    fetched_at: datetime | None = None
     is_stale: bool = False
     tariff_day: float | None = None
     tariff_night: float | None = None
-    confidence: float
-    # Gate-camera lots: total spots and the free spots in the latest live count.
+    address: str | None = None
     capacity: int | None = None
+    tariff_daily: float | None = None
+    tariff_notes: str | None = None
+    opening_hours: str | None = None
+    tariff_day_text: str | None = None
+    tariff_night_text: str | None = None
+    tariff_daily_text: str | None = None
+    confidence: float
+    # Only gate-camera lots have an exact free-spot count.
     free_spots: int | None = None
     distance_m: float | None = None
     score: float | None = None

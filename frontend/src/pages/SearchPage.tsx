@@ -189,7 +189,7 @@ export function SearchPage() {
             setPlaceId(CUSTOM);
           }}
         />
-        <ul className="legend" aria-label="מקרא">
+        <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
           {(
             [
               ["AVAILABLE", he.search.legend.available],

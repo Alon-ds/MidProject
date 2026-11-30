@@ -464,7 +464,7 @@ async def test_search_returns_lots_within_radius(authed_client, seeded_lots):
 
 - [ ] **Step 12: Implement seed script**
 
-`scripts/seed_lots.py`: call GIS API once, insert lots + snapshots + generate synthetic LotStat history for all 94 lots.
+Historical plan note: `scripts/seed_lots.py` was originally planned to generate synthetic history. The production implementation now inserts live GIS lots and snapshots only; forecast bins are trained from repeated real observations.
 
 - [ ] **Step 13: Run all tests, commit**
 
@@ -622,10 +622,10 @@ git commit -m "feat: marketplace-service with listings, quotes, atomic bookings,
 ```python
 # tests/ai_service/test_tool_routing.py
 GOLDEN_CASES = [
-    {"input": "אני מחפש חניה ליד דיזנגוף מחר ב-10 בבוקר", "expected_tools": ["search_parking"]},
-    {"input": "כמה עולה חניון גורדון?", "expected_tools": ["get_tariff_rules"]},
-    {"input": "מה השגרה שלי?", "expected_tools": ["get_routine"]},
-    {"input": "תזמין לי את החניה הזו", "expected_tools": ["get_quote", "create_hold"]},
+    {"input": "Find parking near Dizengoff tomorrow at 10 AM", "expected_tools": ["search_parking"]},
+    {"input": "How much does Gordon parking cost?", "expected_tools": ["get_tariff_rules"]},
+    {"input": "What is my routine?", "expected_tools": ["get_routine"]},
+    {"input": "Book this parking space", "expected_tools": ["get_quote", "create_hold"]},
 ]
 
 @pytest.mark.parametrize("case", GOLDEN_CASES)
@@ -662,12 +662,12 @@ pytest tests/ai_service/test_tool_routing.py -v
 ```python
 # tests/ai_service/test_rag.py
 async def test_rag_returns_source_for_tariff_question(indexed_tariff_docs):
-    result = await retrieve("מה שעות הפעילות של חניון דיזנגוף?")
+    result = await retrieve("What are the opening hours of Dizengoff parking?")
     assert len(result.chunks) > 0
-    assert any("דיזנגוף" in chunk.text for chunk in result.chunks)
+    assert any("Dizengoff" in chunk.text for chunk in result.chunks)
 
 async def test_rag_no_result_returns_unknown():
-    result = await retrieve("מה מחיר חניון שלא קיים בכלל?")
+    result = await retrieve("What is the price of a parking lot that does not exist?")
     # Should return empty or low-confidence, agent should say "unknown"
 ```
 
@@ -830,7 +830,7 @@ pytest tests/integration/ -v
 
 - [ ] **Step 4: Create demo seed script**
 
-`scripts/seed_demo.py`: create 3 demo users (driver, host, both), 5 listings in central TLV, 10 bookings with various statuses, synthetic occupancy history for forecast demo, 2 routines for proactive suggestion.
+Historical plan note: `scripts/seed_demo.py` creates demo users, listings, bookings, and routines. Synthetic parking occupancy history was removed so forecasts cannot be influenced by fabricated observations.
 
 - [ ] **Step 5: Run full test suite, commit**
 

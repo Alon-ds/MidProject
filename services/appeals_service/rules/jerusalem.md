@@ -1,6 +1,7 @@
-# עיריית ירושלים
+# Jerusalem Municipality
 
-> תוכן לדוגמה לצורך הדגמה בלבד. יש לאמת מול אתר העירייה לפני כל שימוש.
+> Sample guidance for demonstration. Verify the current municipal website before use.
 
-## [jlm-route] איך מגישים בירושלים
-בקשה לביטול דוח חניה של עיריית ירושלים מוגשת לתובע העירוני דרך הטופס המקוון באתר העירייה (אגף החניה, "בקשה לביטול דוח"), עם מספר הדוח ומספר הרכב.
+## [jlm-route] Submission route
+
+Submit a parking ticket cancellation request through the municipality's online parking service with the ticket and vehicle identifiers and supporting evidence.

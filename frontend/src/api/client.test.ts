@@ -44,7 +44,21 @@ describe("api client", () => {
     expect(getToken()).toBe("t"); // clearing the token is the handler's job
   });
 
+  it.each(["old", null])("ignores a 401 sent with a superseded credential (%s)", async (old) => {
+    setToken(old);
+    setUnauthorizedHandler(() => setToken(null));
+    await expect(http.get("/x", {
+      adapter: async (config) => {
+        setToken("replacement");
+        throw Object.assign(new Error("Unauthorized"), {
+          isAxiosError: true, config, response: { status: 401, config },
+        });
+      },
+    })).rejects.toThrow("Unauthorized");
+    expect(getToken()).toBe("replacement");
+  });
+
   it("falls back to a Hebrew generic message for English backend errors", () => {
-    expect(errorMessage(new Error("boom"))).toMatch(/[֐-׿]/);
+    expect(errorMessage(new Error("boom"))).toMatch(/[\u0590-\u05ff]/);
   });
 });

@@ -138,8 +138,9 @@ async def test_exchange_code_upstream_failures_are_502(
 ) -> None:
     from services.user_service.services import oauth
 
+    real = httpx.AsyncClient
+
     def client_with(handler: Callable[[httpx.Request], httpx.Response]) -> None:
-        real = httpx.AsyncClient
         monkeypatch.setattr(
             oauth.httpx,
             "AsyncClient",
@@ -166,6 +167,44 @@ async def test_exchange_code_upstream_failures_are_502(
             await oauth.exchange_code("c")
         assert exc.value.code == "OAUTH_FAILED"
         assert exc.value.status == 502
+
+
+@pytest.mark.parametrize(
+    ("claims", "status"),
+    [
+        ({"sub": "subject", "email": "driver@example.org", "email_verified": True}, 200),
+        ({"sub": "subject", "email": "driver@example.org", "email_verified": False}, 403),
+        ({"sub": "subject", "email": "driver@example.org"}, 502),
+        ({"sub": "subject", "email": "driver@example.org", "email_verified": "true"}, 502),
+        ({"sub": "subject", "email": "driver@example.org", "email_verified": 1}, 502),
+        ({"sub": " ", "email": "driver@example.org", "email_verified": True}, 502),
+        ({"sub": "subject", "email": None, "email_verified": True}, 502),
+    ],
+)
+async def test_google_userinfo_requires_verified_identity(
+    claims: dict[str, object], status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from services.user_service.services import oauth
+
+    def google(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == oauth.TOKEN_URL:
+            return httpx.Response(200, json={"access_token": "token"})
+        assert str(request.url) == oauth.USERINFO_URL
+        assert request.headers["Authorization"] == "Bearer token"
+        return httpx.Response(200, json=claims)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(google))
+    monkeypatch.setattr(oauth.httpx, "AsyncClient", lambda **kwargs: client)
+    if status == 200:
+        assert await oauth.exchange_code("code") == {
+            "sub": "subject",
+            "email": "driver@example.org",
+        }
+    else:
+        with pytest.raises(AppError) as exc:
+            await oauth.exchange_code("code")
+        assert exc.value.status == status
+        assert exc.value.code == "OAUTH_FAILED"
 
 
 async def test_google_callback_missing_code_is_validation_error(

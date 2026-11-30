@@ -94,7 +94,7 @@ service refuses to start without a valid one when `ENV != dev`.
 
    ```bash
    cd /opt/just4park && set -a && source /etc/just4park/env && set +a
-   .venv/bin/python -m scripts.seed_lots   # needs working GIS access; the bundled sample
+   .venv/bin/python -m scripts.seed_lots   # requires working GIS access; no sample fallback
                                            # fallback is refused unless ENV=dev
    .venv/bin/python -m services.ai_service.rag.indexer docs/rag
    ```

@@ -8,7 +8,7 @@ export function Layout() {
     <>
       <header className="topbar">
         <span className="brand">{he.appName}</span>
-        <nav aria-label="ראשי">
+        <nav aria-label="\u05e8\u05d0\u05e9\u05d9">
           <NavLink to="/">{he.nav.search}</NavLink>
           <NavLink to="/bookings">{he.nav.bookings}</NavLink>
           {hasRole("host") && (

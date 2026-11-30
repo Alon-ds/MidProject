@@ -1,4 +1,3 @@
-from typing import Any
 from urllib.parse import urlencode
 
 import httpx
@@ -26,7 +25,7 @@ def _upstream_error(message: str) -> AppError:
     return AppError("OAUTH_FAILED", message, 502)
 
 
-async def exchange_code(code: str) -> dict[str, Any]:
+async def exchange_code(code: str) -> dict[str, str]:
     """Exchange an auth code for Google identity: returns ``{"sub", "email"}``."""
     try:
         async with httpx.AsyncClient(timeout=10) as client:
@@ -47,6 +46,14 @@ async def exchange_code(code: str) -> dict[str, Any]:
             )
             info_resp.raise_for_status()
             info = info_resp.json()
-            return {"sub": info["sub"], "email": info["email"]}
+            verified = info["email_verified"]
+            if verified is False:
+                raise AppError("OAUTH_FAILED", "Google email address is unverified", 403)
+            sub, email = info["sub"], info["email"]
+            if verified is not True or not isinstance(sub, str) or not sub.strip():
+                raise ValueError("Invalid Google identity")
+            if not isinstance(email, str) or not email.strip():
+                raise ValueError("Invalid Google email")
+            return {"sub": sub, "email": email}
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         raise _upstream_error("Google sign-in failed") from exc

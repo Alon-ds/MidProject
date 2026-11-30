@@ -17,11 +17,20 @@ PDF = b"%PDF-1.4\n" + b"ticket-pdf-bytes"
 
 GOOD_RAW: dict[str, Any] = {
     "ticket_number": {"value": "12345678", "confidence": 0.97},
-    "authority": {"value": "עיריית תל אביב-יפו", "confidence": 0.95},
+    "authority": {
+        "value": "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5",
+        "confidence": 0.95,
+    },
     "violation_date": {"value": "2026-11-20", "confidence": 0.9},
-    "violation_reason": {"value": "חניה באזור אדום לבן", "confidence": 0.85},
+    "violation_reason": {
+        "value": "\u05d7\u05e0\u05d9\u05d4 \u05d1\u05d0\u05d6\u05d5\u05e8 \u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df",
+        "confidence": 0.85,
+    },
     "vehicle_plate": {"value": "12-345-67", "confidence": 0.6},
-    "location": {"value": "רחוב דיזנגוף 100", "confidence": 0.9},
+    "location": {
+        "value": "\u05e8\u05d7\u05d5\u05d1 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 100",
+        "confidence": 0.9,
+    },
     "amount": {"value": "250 ₪", "confidence": 0.9},
 }
 
@@ -90,16 +99,16 @@ FIELDS_BODY = {
     "ticket_number": "12345678",
     "authority": "tel_aviv",
     "violation_date": "2026-11-20",
-    "violation_reason": "חניה באזור אדום לבן",
+    "violation_reason": "\u05d7\u05e0\u05d9\u05d4 \u05d1\u05d0\u05d6\u05d5\u05e8 \u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df",
     "vehicle_plate": "1234567",
-    "location": "רחוב דיזנגוף 100",
+    "location": "\u05e8\u05d7\u05d5\u05d1 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 100",
     "amount": "250",
 }
 
 ANSWERS_BODY = {
     "ground": "signage_unclear",
-    "facts": "התמרור היה מוסתר על ידי ענפי עץ ולא נראה מהמקום שבו חניתי.",
-    "evidence": "צילום של התמרור המוסתר",
+    "facts": "\u05d4\u05ea\u05de\u05e8\u05d5\u05e8 \u05d4\u05d9\u05d4 \u05de\u05d5\u05e1\u05ea\u05e8 \u05e2\u05dc \u05d9\u05d3\u05d9 \u05e2\u05e0\u05e4\u05d9 \u05e2\u05e5 \u05d5\u05dc\u05d0 \u05e0\u05e8\u05d0\u05d4 \u05de\u05d4\u05de\u05e7\u05d5\u05dd \u05e9\u05d1\u05d5 \u05d7\u05e0\u05d9\u05ea\u05d9.",
+    "evidence": "\u05e6\u05d9\u05dc\u05d5\u05dd \u05e9\u05dc \u05d4\u05ea\u05de\u05e8\u05d5\u05e8 \u05d4\u05de\u05d5\u05e1\u05ea\u05e8",
 }
 
 
@@ -115,7 +124,13 @@ async def to_draft(client: httpx.AsyncClient, data: bytes = PNG) -> dict[str, An
 
 
 def fill_placeholders(body: str) -> str:
-    return body.replace("[שם מלא]", "ישראל ישראלי").replace("[מספר תעודת זהות]", "000000018")
+    return body.replace(
+        "[\u05e9\u05dd \u05de\u05dc\u05d0]",
+        "\u05d9\u05e9\u05e8\u05d0\u05dc \u05d9\u05e9\u05e8\u05d0\u05dc\u05d9",
+    ).replace(
+        "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]",
+        "000000018",
+    )
 
 
 async def to_approved(client: httpx.AsyncClient, data: bytes = PNG) -> dict[str, Any]:

@@ -31,7 +31,11 @@ def test_low_confidence_is_marked_uncertain() -> None:
     ("name", "value", "problem"),
     [
         ("ticket_number", "12AB", "format"),
-        ("authority", "עיריית אילת", "unknown_authority"),
+        (
+            "authority",
+            "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d0\u05d9\u05dc\u05ea",
+            "unknown_authority",
+        ),
         ("violation_date", "20/11/2026", "format"),
         ("violation_date", "2030-01-01", "future_date"),
     ],

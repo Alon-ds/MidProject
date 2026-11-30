@@ -16,7 +16,7 @@ check_production_settings()
 
 
 def yolo_detector() -> Detector:
-    return YoloDetector(settings.CV_MODEL)
+    return YoloDetector(settings.CV_MODEL, confidence=settings.YOLO_CONFIDENCE)
 
 
 def configure(

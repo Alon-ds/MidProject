@@ -14,7 +14,7 @@ vi.mock("../api/services", () => ({
 const existing: Routine = {
   id: "r1",
   user_id: "u1",
-  label: "עבודה",
+  label: "\u05e2\u05d1\u05d5\u05d3\u05d4",
   destination_lat: 32.0853,
   destination_lon: 34.7818,
   day_of_week: 0,

@@ -64,11 +64,11 @@ React /host/camera ──JWT──> cv-edge-service :8006 ──X-Internal-Key�
 
 ## Frontend
 
-`/host/camera` (nav "מצלמת שער", hosts only), Hebrew/RTL: (1) pick a lot, capacity and current
+`/host/camera` (localized gate-camera navigation, hosts only): (1) pick a lot, capacity and current
 count, enable; (2) pick the sample or upload; (3) click two points on the first frame to set the
 gate line, arrow shows the entry direction, "flip" button; run → big free-spot counter, status
 badge, entered/exited, progress, live annotated frame, event log (polling every 0.7 s). Search
-lot cards show "X מתוך Y (ספירת מצלמה)" for counted lots.
+lot cards show the counted free spots and capacity for camera-enabled lots.
 
 ## Tests
 

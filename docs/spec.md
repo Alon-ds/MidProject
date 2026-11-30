@@ -97,7 +97,7 @@ graph TD
     UI --> OSM
 ```
 
-`public-lots-service` runs an abstract **occupancy-provider** with three sources in descending priority: `live` (API/camera) → `forecast` (history) → `seeded` (fallback). **Built:** `live` (GIS snapshots, only if not UNKNOWN and at most 60 min old) → `forecast` (LotStat) → `unknown`; no camera adapter yet. Bundled sample data (dev only) is written with source `sample`, never `live`. Adding a city or camera = a new adapter, no change elsewhere.
+`public-lots-service` runs an abstract **occupancy-provider** with three outcomes: `live` (API/camera), `forecast` (real collected history), or `unknown`. **Built:** fresh GIS snapshots → forecast bins trained only from repeated real observations → unknown; no camera adapter yet. Seed commands never substitute sample parking data for a failed GIS request. Adding a city or camera = a new adapter, no change elsewhere.
 
 | Service | Responsibility | Owns (data / external) |
 |---|---|---|
@@ -105,6 +105,10 @@ graph TD
 | `public-lots-service` | Live status + forecast + ranking via occupancy-provider; ingests camera events; seeded fallback | Lots cache, occupancy history; ext: TLV GIS, CV cameras |
 | `marketplace-service` | Listings, availability, bookings, **mock** payment, reviews | Listings, bookings |
 | `ai-service` | LangGraph agent (calls the 3 services as tools) + RAG + Langfuse tracing | Vector store |
+| `appeals-service` | Parking-ticket appeals: OCR extraction, rule matching, draft generation | Appeals; ext: Anthropic (Claude) |
+| `cv-edge-service` | Gate camera car-counting (YOLO), entry/exit events → occupancy | Camera events |
+
+**Legal / shared-parking constraints (PRD v4.1):** Listings carry `parking_right_type` (ownership / tama38 / tenant / commercial) and `rental_eligibility` (eligible / restricted / unknown). Spots under National Outline Plan 38 or tenant agreements may be restricted from subletting. The marketplace validates eligibility before confirming a booking. Commercial lots are treated as a first-class inventory source (P1).
 
 **Data sources (verified):** TLV GIS **layer 970** — 94 lots, name/address/lat-lon, **live status** (free/few/full/active/closed), day+night tariff, public ArcGIS REST, **no key** (status is a coarse flag; ~38/94 lack occupancy → forecast). **Layer 556** — 249 lots, location only. **CV cameras** — entry/exit counting at the edge, counting only (no faces/plates). **Forecast:** occupancy snapshots are aggregated into a per-lot `hour × day-of-week` profile with a confidence score; when no live snapshot exists, predicted occupancy is served (flagged), and confidence feeds the ranking. **Built details:** `LotStat` is keyed by Asia/Jerusalem local weekday (Mon=0) and hour; a snapshot older than 10 min keeps its status but is flagged stale and its confidence is halved in ranking; one older than 60 min, or UNKNOWN, is ignored in favour of the forecast; a future arrival time (> 30 min ahead) uses the forecast only; lots without a tariff get a neutral price score.
 
@@ -113,9 +117,9 @@ graph TD
 **Functional**
 - Sign in with Google (OAuth 2.0); a user can be driver and/or host.
 - Host: create/edit a listing (location, days, price/day).
-- Driver: search private spots (area + dates + max price), book, mock-pay, get confirmation. **Built:** "ההזמנות שלי" lists the driver's bookings (`GET /v1/bookings/mine`) with navigate and cancel; hosts see the bookings of each listing (`GET /v1/listings/{id}/bookings`). A user becomes a host via `POST /auth/me/become-host` (button on the host page).
+- Driver: search private spots (area + dates + max price), book, mock-pay, get confirmation. **Built:** the bookings page lists the driver's bookings (`GET /v1/bookings/mine`) with navigate and cancel; hosts see the bookings of each listing (`GET /v1/listings/{id}/bookings`). A user becomes a host via `POST /auth/me/become-host` (button on the host page).
 - Show public lots with live/predicted status + navigate link.
-- Agent: proactive suggestion from learned routine **or** manual destination; chat. "Proactive" = rendered on app open (no push in the slice). **Built (thin):** on opening the search page, if the user has a saved routine for today (Asia/Jerusalem, Sunday = 0) departing later today, a card "יוצא היום ב-HH:MM ל..." pre-fills and runs the search. A small "השגרות שלי" panel lists, adds and deletes routines.
+- Agent: proactive suggestion from learned routine **or** manual destination; chat. "Proactive" means rendered on app open. **Built (thin):** on opening the search page, if the user has a saved routine for today (Asia/Jerusalem, Sunday = 0) departing later today, a localized card pre-fills and runs the search. A routines panel lists, adds and deletes routines.
 - Habit learning: (a) manual routine; (b) log trips + detect patterns. **Built: manual routines only. Habit learning, trip logging and pattern detection are not implemented in the MVP (the `Trip` model exists, nothing writes or reads it).** The seeded demo routines stand in for learned ones.
 - Forecast when no usable live reading (none, UNKNOWN, or older than 60 min) or for a future arrival time, flagged "estimate" with confidence.
 - RAG: answer NL questions about lots (price/hours/rules).
@@ -171,6 +175,8 @@ erDiagram
         string city
         money price_per_day
         json availability
+        string parking_right_type
+        string rental_eligibility
     }
     BOOKING {
         uuid id
@@ -228,7 +234,7 @@ Relational data (USER/LISTING/BOOKING) in RDS; `OCCUPANCY_SNAPSHOT` is high-volu
 |---|---|
 | Services + CD target | EC2: systemd units + nginx (+ Let's Encrypt), no Docker (`docs/deployment.md`) |
 | Ingest city status (poll layer 970) | EventBridge (every 2 min) → Lambda → `POST /v1/lots/ingest` on `public-lots-service` over HTTPS with `X-Internal-Key` (**built**, see `docs/aws-setup.md`; SQS decoupling is a future step) |
-| Aggregate history → LOT_STAT | Future; **built:** synthetic LotStat seeded by `scripts/seed_lots.py` |
+| Aggregate history → LOT_STAT | **Built:** ingestion aggregates repeated real observations; at least three distinct samples are required per local weekday/hour bin |
 | Relational data | RDS (Postgres) |
 | Occupancy history (time-series) | **Built:** Postgres table (Timestream if volume warrants) |
 | Camera event ingestion | Future |

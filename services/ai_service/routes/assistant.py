@@ -17,7 +17,7 @@ from services.shared.models import User
 logger = logging.getLogger(__name__)
 
 AI_UNAVAILABLE = "AI_UNAVAILABLE"
-AI_UNAVAILABLE_MESSAGE = "העוזר החכם אינו זמין כרגע. אפשר להשתמש בחיפוש החניה הרגיל במקום."
+AI_UNAVAILABLE_MESSAGE = "\u05d4\u05e2\u05d5\u05d6\u05e8 \u05d4\u05d7\u05db\u05dd \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2. \u05d0\u05e4\u05e9\u05e8 \u05dc\u05d4\u05e9\u05ea\u05de\u05e9 \u05d1\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d4\u05d7\u05e0\u05d9\u05d4 \u05d4\u05e8\u05d2\u05d9\u05dc \u05d1\u05de\u05e7\u05d5\u05dd."
 
 router = APIRouter(prefix="/v1/assistant", tags=["assistant"])
 

@@ -30,29 +30,57 @@ PROFILES: dict[str, SiteProfile] = {
         start_url="https://www.tel-aviv.gov.il/About/Pages/CancelReports.aspx",
         verified_fields=False,
         note=(
-            "זה אתר העירייה האמיתי. בחר בו את הטופס המתאים. המערכת תנסה למלא שדות לפי הכותרות "
-            "שלהם, ומה שלא ימולא מופיע בחלונית הצד להעתקה. אתה לוחץ על שליחה בעצמך."
+            "\u05d6\u05d4 \u05d0\u05ea\u05e8 \u05d4\u05e2\u05d9\u05e8\u05d9\u05d9\u05d4 \u05d4\u05d0\u05de\u05d9\u05ea\u05d9. \u05d1\u05d7\u05e8 \u05d1\u05d5 \u05d0\u05ea \u05d4\u05d8\u05d5\u05e4\u05e1 \u05d4\u05de\u05ea\u05d0\u05d9\u05dd. \u05d4\u05de\u05e2\u05e8\u05db\u05ea \u05ea\u05e0\u05e1\u05d4 \u05dc\u05de\u05dc\u05d0 \u05e9\u05d3\u05d5\u05ea \u05dc\u05e4\u05d9 \u05d4\u05db\u05d5\u05ea\u05e8\u05d5\u05ea "
+            "\u05e9\u05dc\u05d4\u05dd, \u05d5\u05de\u05d4 \u05e9\u05dc\u05d0 \u05d9\u05de\u05d5\u05dc\u05d0 \u05de\u05d5\u05e4\u05d9\u05e2 \u05d1\u05d7\u05dc\u05d5\u05e0\u05d9\u05ea \u05d4\u05e6\u05d3 \u05dc\u05d4\u05e2\u05ea\u05e7\u05d4. \u05d0\u05ea\u05d4 \u05dc\u05d5\u05d7\u05e5 \u05e2\u05dc \u05e9\u05dc\u05d9\u05d7\u05d4 \u05d1\u05e2\u05e6\u05de\u05da."
         ),
     ),
 }
 
 # Label text the script looks for, per value. First match wins.
 LABELS: dict[str, list[str]] = {
-    "ticket_number": ["מספר דוח", "מס' דוח", "מספר הדוח", "מס דוח"],
-    "vehicle_plate": ["מספר רכב", "מס' רכב", "מספר הרכב", "מס רכב"],
-    "id_number": ["תעודת זהות", "מספר זהות", "ת.ז", 'ת"ז'],
-    "full_name": ["שם מלא", "שם המבקש", "שם"],
-    "violation_date": ["תאריך הדוח", "תאריך העבירה"],
-    "letter": ["נימוקי הבקשה", "נימוק", "פירוט הבקשה", "תוכן הבקשה", "הסבר"],
+    "ticket_number": [
+        "\u05de\u05e1\u05e4\u05e8 \u05d3\u05d5\u05d7",
+        "\u05de\u05e1' \u05d3\u05d5\u05d7",
+        "\u05de\u05e1\u05e4\u05e8 \u05d4\u05d3\u05d5\u05d7",
+        "\u05de\u05e1 \u05d3\u05d5\u05d7",
+    ],
+    "vehicle_plate": [
+        "\u05de\u05e1\u05e4\u05e8 \u05e8\u05db\u05d1",
+        "\u05de\u05e1' \u05e8\u05db\u05d1",
+        "\u05de\u05e1\u05e4\u05e8 \u05d4\u05e8\u05db\u05d1",
+        "\u05de\u05e1 \u05e8\u05db\u05d1",
+    ],
+    "id_number": [
+        "\u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea",
+        "\u05de\u05e1\u05e4\u05e8 \u05d6\u05d4\u05d5\u05ea",
+        "\u05ea.\u05d6",
+        '\u05ea"\u05d6',
+    ],
+    "full_name": [
+        "\u05e9\u05dd \u05de\u05dc\u05d0",
+        "\u05e9\u05dd \u05d4\u05de\u05d1\u05e7\u05e9",
+        "\u05e9\u05dd",
+    ],
+    "violation_date": [
+        "\u05ea\u05d0\u05e8\u05d9\u05da \u05d4\u05d3\u05d5\u05d7",
+        "\u05ea\u05d0\u05e8\u05d9\u05da \u05d4\u05e2\u05d1\u05d9\u05e8\u05d4",
+    ],
+    "letter": [
+        "\u05e0\u05d9\u05de\u05d5\u05e7\u05d9 \u05d4\u05d1\u05e7\u05e9\u05d4",
+        "\u05e0\u05d9\u05de\u05d5\u05e7",
+        "\u05e4\u05d9\u05e8\u05d5\u05d8 \u05d4\u05d1\u05e7\u05e9\u05d4",
+        "\u05ea\u05d5\u05db\u05df \u05d4\u05d1\u05e7\u05e9\u05d4",
+        "\u05d4\u05e1\u05d1\u05e8",
+    ],
 }
 
 FIELD_TITLES = {
-    "ticket_number": "מספר דוח",
-    "vehicle_plate": "מספר רכב",
-    "id_number": "תעודת זהות",
-    "full_name": "שם מלא",
-    "violation_date": "תאריך הדוח",
-    "letter": "נוסח הבקשה",
+    "ticket_number": "\u05de\u05e1\u05e4\u05e8 \u05d3\u05d5\u05d7",
+    "vehicle_plate": "\u05de\u05e1\u05e4\u05e8 \u05e8\u05db\u05d1",
+    "id_number": "\u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea",
+    "full_name": "\u05e9\u05dd \u05de\u05dc\u05d0",
+    "violation_date": "\u05ea\u05d0\u05e8\u05d9\u05da \u05d4\u05d3\u05d5\u05d7",
+    "letter": "\u05e0\u05d5\u05e1\u05d7 \u05d4\u05d1\u05e7\u05e9\u05d4",
 }
 
 
@@ -97,7 +125,7 @@ def build_package(
         "verified_fields": bool(profile and profile.verified_fields),
         "note": profile.note
         if profile
-        else "טופס הדגמה של Just4Park. שום דבר לא נשלח לרשות. בסוף יוצג מספר אסמכתא לדוגמה.",
+        else "\u05d8\u05d5\u05e4\u05e1 \u05d4\u05d3\u05d2\u05de\u05d4 \u05e9\u05dc Just4Park. \u05e9\u05d5\u05dd \u05d3\u05d1\u05e8 \u05dc\u05d0 \u05e0\u05e9\u05dc\u05d7 \u05dc\u05e8\u05e9\u05d5\u05ea. \u05d1\u05e1\u05d5\u05e3 \u05d9\u05d5\u05e6\u05d2 \u05de\u05e1\u05e4\u05e8 \u05d0\u05e1\u05de\u05db\u05ea\u05d0 \u05dc\u05d3\u05d5\u05d2\u05de\u05d4.",
         "text_hash": text_hash,
         "fields": [
             {"key": k, "title": FIELD_TITLES[k], "labels": LABELS[k], "value": v}

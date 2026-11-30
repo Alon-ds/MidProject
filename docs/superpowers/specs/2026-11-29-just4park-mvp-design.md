@@ -3,7 +3,7 @@
 **Date:** 2026-11-29
 **Approach:** Foundation First
 **Timeline:** 2 weeks (29 Nov – 12 Dec 2026)
-**Author:** אלו + Claude
+**Author:** Alon and Claude
 
 ---
 
@@ -40,7 +40,7 @@ This is a mid-course project that could become a startup foundation. The course 
 ## Constraints
 
 - **Deadline:** Dec 12, 2026. Internal review Dec 15.
-- **Team:** 1 developer (אלו) + Claude as AI pair programmer.
+- **Team:** one developer, Alon, with Claude as an AI pair programmer.
 - **Budget:** Course-level AWS (free tier where possible).
 - **Data:** TLV GIS layer 970 (94 lots, public, no key). Layer 556 (249 lots, location only).
 - **Legal:** Private parking rental eligibility must be declared by host. Shared/restricted parking blocked in MVP.
@@ -53,10 +53,10 @@ This is a mid-course project that could become a startup foundation. The course 
 Build the complete flow across all 4 services from day 1. High reward if everything works, high risk if anything stalls. **Rejected:** too risky for a solo 2-week build.
 
 ### B. Foundation First ✅ (chosen)
-Week 1: infrastructure — repo structure, DB schema, CI/CD pipeline, auth, API contracts, and public lots from GIS. Week 2: marketplace features, AI agent, and UI polish. **Chosen because:** אלו wants a strong, clean foundation. The risk of running out of time on AI is accepted — a solid base with partial AI is better than fragile full stack.
+Week 1: infrastructure, repository structure, database schema, CI/CD, authentication, API contracts, and public lots from GIS. Week 2: marketplace features, AI agent, and UI polish. **Chosen because:** Alon wants a strong, clean foundation.
 
 ### C. WOW Demo First
-Every day ends with a working demo. Features added in display-value order. **Rejected:** אלו prefers a methodical, clean build over incremental demo polish.
+Every day ends with a working demo. Features are added in display-value order. **Decision:** Alon prefers a methodical, clean build.
 
 ---
 

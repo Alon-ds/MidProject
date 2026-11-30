@@ -193,7 +193,7 @@ async def test_gis_poll_does_not_overwrite_a_counted_lot(
             GISLotRaw("8", "Other", 32.09, 34.78, LotStatus.FULL, 12.0, 6.0),
         ],
     )
-    assert counts == {"lots_upserted": 2, "snapshots_created": 1}
+    assert counts == {"lots_upserted": 2, "snapshots_created": 1, "forecast_bins": 0}
     lot = (await host_client.get("/v1/lots/tlv_7")).json()
     assert lot["name"] == "Gate lot (renamed)" and lot["tariff_day"] == 14.0
     assert lot["status"] == "AVAILABLE" and lot["free_spots"] == 40

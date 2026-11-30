@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { getToken, setToken, setUnauthorizedHandler } from "../api/client";
+import { getToken, setToken, setUnauthorizedHandler, TOKEN_KEY } from "../api/client";
 import { usersApi } from "../api/services";
 import type { User } from "../types";
 
@@ -21,46 +21,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(() => getToken() !== null);
 
+  const profileRequest = useRef(0);
+
   const logout = useCallback(() => {
+    profileRequest.current++;
     setToken(null);
     setUser(null);
+    setLoading(false);
   }, []);
 
-  const login = useCallback(async (token: string) => {
-    setToken(token);
+  const loadProfile = useCallback(async (token: string, replacing: boolean) => {
+    const request = ++profileRequest.current;
+    const isCurrent = () => request === profileRequest.current && getToken() === token;
+    if (replacing) {
+      setUser(null);
+      setLoading(true);
+    }
     try {
       const me = await usersApi.me();
+      if (!isCurrent()) throw new Error("Session changed while loading the profile");
       setUser(me);
       return me;
-    } catch (e) {
-      setToken(null);
-      throw e;
+    } catch (error) {
+      if (replacing && isCurrent()) logout();
+      throw error;
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [logout]);
 
-  const refresh = useCallback(async () => {
-    const me = await usersApi.me();
-    setUser(me);
-    return me;
-  }, []);
+  const login = useCallback((token: string) => {
+    setToken(token);
+    if (!token || getToken() !== token) {
+      logout();
+      return Promise.reject(new Error("Unable to store the session token"));
+    }
+    return loadProfile(token, true);
+  }, [loadProfile, logout]);
+
+  const refresh = useCallback(() => {
+    const token = getToken();
+    if (!token) return Promise.reject(new Error("No active session"));
+    return loadProfile(token, false);
+  }, [loadProfile]);
 
   useEffect(() => {
+    const requestCounter = profileRequest;
+    function restore() {
+      const token = getToken();
+      if (token) void loadProfile(token, true).catch(() => {});
+      else logout();
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.storageArea === localStorage && (event.key === TOKEN_KEY || event.key === null)) {
+        restore();
+      }
+    }
     setUnauthorizedHandler(logout);
-    return () => setUnauthorizedHandler(null);
-  }, [logout]);
-
-  useEffect(() => {
-    if (getToken() === null) return;
-    let cancelled = false;
-    usersApi
-      .me()
-      .then((me) => !cancelled && setUser(me))
-      .catch(() => !cancelled && logout())
-      .finally(() => !cancelled && setLoading(false));
+    window.addEventListener("storage", onStorage);
+    restore();
     return () => {
-      cancelled = true;
+      requestCounter.current++;
+      window.removeEventListener("storage", onStorage);
+      setUnauthorizedHandler(null);
     };
-  }, [logout]);
+  }, [loadProfile, logout]);
 
   const value = useMemo<AuthState>(
     () => ({ user, loading, login, logout, refresh, hasRole: (r) => user?.roles.includes(r) ?? false }),

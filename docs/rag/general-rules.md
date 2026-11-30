@@ -1,19 +1,19 @@
-# כללי חניה כלליים בתל אביב
+# General parking rules in Tel Aviv
 
-> תוכן לדוגמה לצורך הדגמה בלבד (sample content, אינו מידע רשמי של עיריית תל אביב).
+> Sample content for demonstration only. It is not official Tel Aviv municipal information.
 
-## אזורי חניה בתשלום
+## Paid parking zones
 
-באזורי החניה בתשלום בתל אביב משלמים באמצעות אפליקציית חניה או מכשיר תשלום. בדרך כלל החיוב חל בימים א' עד ה' משעה 08:00 עד 19:00, וביום שישי עד 14:00. בשבת ובחגים רוב האזורים חופשיים.
+Paid parking zones generally require payment through a parking application or payment device. Charging hours vary by the posted sign. Always rely on the sign at the parking location.
 
-## חניוני לילה
+## Night parking
 
-חניוני לילה מציעים תעריף מופחת בין 19:00 ל-08:00. תעריף הלילה בחניונים ציבוריים הוא בדרך כלל חצי מתעריף היום, עם תקרה יומית.
+Some public lots offer reduced night rates. The exact hours, eligibility, and price must come from the live lot record or the operator's published rules.
 
-## חניה פרטית דרך Just4Park
+## Private parking through Just4Park
 
-בעלי חניה פרטית יכולים להשכיר את החניה שלהם בחלונות זמן. התשלום הוא לפי חבילה: שעתית, יומית או לילית. הצעת מחיר תקפה ל-15 דקות, ולאחר מכן צריך לבקש הצעה חדשה. ביטול הזמנה אפשרי לפי כללי הביטול של ההזמנה.
+Private-space hosts can offer availability windows with hourly, daily, or nightly packages. A quote remains valid for 15 minutes. A new quote is required after it expires. Booking cancellation follows the booking's cancellation terms.
 
-## מידע על זמינות
+## Availability information
 
-נתוני הזמינות של חניונים ציבוריים מתעדכנים מדי כמה דקות. נתון שעבר יותר מ-10 דקות נחשב לא עדכני. כשאין נתון זמינות, אין לדעת אם יש מקום פנוי, ומומלץ לבדוק שוב קרוב לזמן ההגעה.
+Public-lot availability is refreshed periodically. The application displays the source observation time and marks old readings as stale. When no availability observation exists, the application reports unknown availability and may show a historical forecast with its confidence and sample count.

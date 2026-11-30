@@ -1,9 +1,11 @@
-# עיריית תל אביב-יפו
+# Tel Aviv-Yafo Municipality
 
-> תוכן לדוגמה לצורך הדגמה בלבד. יש לאמת מול אתר העירייה לפני כל שימוש.
+> Sample guidance for demonstration. Verify the current municipal website before use.
 
-## [tlv-route] איך מגישים בתל אביב-יפו
-בקשה לביטול דוח חניה של עיריית תל אביב-יפו מוגשת לתובע העירוני דרך הטופס המקוון באתר העירייה ("ערעור על דוח חניה"), עם מספר הדוח, מספר הרכב ותעודת זהות. אפשר לצרף קבצים לטופס.
+## [tlv-route] Submission route
 
-## [tlv-zones] אזורי חניה
-אזורי החניה בתשלום בתל אביב מסומנים בשלט כחול-לבן עם שעות החיוב. תושבי העיר עם תו אזורי פטורים מתשלום באזור התו שלהם בלבד.
+Submit a parking ticket cancellation request through the municipality's online cancellation form with the ticket number, vehicle number, identity details, and supporting files.
+
+## [tlv-zones] Parking zones
+
+Paid parking rules and resident-permit eligibility depend on the posted sign, location, time, and permit zone.

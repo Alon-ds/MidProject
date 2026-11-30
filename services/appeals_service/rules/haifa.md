@@ -1,6 +1,7 @@
-# עיריית חיפה
+# Haifa Municipality
 
-> תוכן לדוגמה לצורך הדגמה בלבד. יש לאמת מול אתר העירייה לפני כל שימוש.
+> Sample guidance for demonstration. Verify the current municipal website before use.
 
-## [hfa-route] איך מגישים בחיפה
-בקשה לביטול דוח חניה של עיריית חיפה מוגשת לתובע העירוני דרך אתר העירייה (מחלקת דוחות חניה), עם מספר הדוח ומספר הרכב.
+## [hfa-route] Submission route
+
+Submit a parking ticket cancellation request through the municipality's parking ticket service with the ticket and vehicle identifiers and supporting evidence.

@@ -9,24 +9,29 @@ PAYLOAD = {
     "features": [
         {
             "attributes": {
-                "oid_hanaya": 1,
-                "shem_hanaya": "Dizengoff Center",
-                "status_hanaya": "פנוי",
+                "code_achoza": 1,
+                "shem_chenyon": "Dizengoff Center",
+                "status_chenyon": "\u05e4\u05e0\u05d5\u05d9",
+                "ktovet": "Dizengoff 100",
+                "tr_status_chenyon": 1795965743300,
+                "mispar_mekomot_bchenyon": 200,
                 "taarif_yom": "18.5",
                 "taarif_layla": 9,
+                "hearot_taarif": "Resident discount",
+                "chalon_zman_chenyon_patoach": "07:00-23:00",
             },
             "geometry": {"x": 34.7750, "y": 32.0750},
         },
         {
             "attributes": {
-                "oid_hanaya": 2,
-                "shem_hanaya": "Gordon",
-                "status_hanaya": "פעיל",
+                "code_achoza": 2,
+                "shem_chenyon": "Gordon",
+                "status_chenyon": "\u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2",
                 "taarif_yom": None,
             },
             "geometry": {"x": 34.7690, "y": 32.0810},
         },
-        {"attributes": {"oid_hanaya": 3, "shem_hanaya": "No geometry"}},
+        {"attributes": {"code_achoza": 3, "shem_chenyon": "No geometry"}},
     ]
 }
 
@@ -50,7 +55,7 @@ async def test_fetch_layer_970_parses_features():
     assert lots[0].status == "AVAILABLE"
     assert (lots[0].lat, lots[0].lon) == (32.0750, 34.7750)
     assert lots[0].tariff_day == 18.5 and lots[0].tariff_night == 9.0
-    assert lots[1].status == LotStatus.UNKNOWN  # "פעיל" (active) is not an availability
+    assert lots[1].status == LotStatus.UNKNOWN
     assert lots[1].tariff_day is None
 
 

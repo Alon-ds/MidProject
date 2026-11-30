@@ -1,6 +1,7 @@
-# עיריית רמת גן
+# Ramat Gan Municipality
 
-> תוכן לדוגמה לצורך הדגמה בלבד. יש לאמת מול אתר העירייה לפני כל שימוש.
+> Sample guidance for demonstration. Verify the current municipal website before use.
 
-## [rg-route] איך מגישים ברמת גן
-בקשה לביטול דוח חניה של עיריית רמת גן מוגשת לתובע העירוני דרך הטופס המקוון באתר העירייה, עם מספר הדוח ומספר הרכב.
+## [rg-route] Submission route
+
+Submit a parking ticket cancellation request through the municipality's online form with the ticket and vehicle identifiers and supporting evidence.
