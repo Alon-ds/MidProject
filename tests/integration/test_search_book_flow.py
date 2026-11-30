@@ -3,6 +3,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -30,10 +31,16 @@ def at(hour: int) -> datetime:
 
 
 GIS_LOTS = [
-    GISLotRaw("1", "חניון דיזנגוף סנטר", 32.0757, 34.7750, LotStatus.AVAILABLE, 12.0, 6.0),
-    GISLotRaw("2", "חניון גורדון", 32.0790, 34.7700, LotStatus.LIMITED, 10.0, None),
-    GISLotRaw("3", "חניון רחוק", 32.2000, 34.9000, LotStatus.FULL, 9.0, None),
+    GISLotRaw("1", "\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8", 32.0757, 34.7750, LotStatus.AVAILABLE, 12.0, 6.0),
+    GISLotRaw("2", "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df", 32.0790, 34.7700, LotStatus.LIMITED, 10.0, None),
+    GISLotRaw("3", "\u05d7\u05e0\u05d9\u05d5\u05df \u05e8\u05d7\u05d5\u05e7", 32.2000, 34.9000, LotStatus.FULL, 9.0, None),
 ]
+
+
+def live_gis_lots() -> list[GISLotRaw]:
+    provider_clock = datetime.now(UTC).astimezone(ZoneInfo("Asia/Jerusalem")).replace(tzinfo=UTC)
+    observed_at = int(provider_clock.timestamp() * 1000)
+    return [GISLotRaw(**{**lot.__dict__, "observed_at": observed_at}) for lot in GIS_LOTS]
 
 
 def listing_body(lat: float, lon: float) -> dict[str, Any]:
@@ -128,7 +135,7 @@ async def test_full_search_to_booking_flow(
     services_up: Services, stub_gis: Callable[[list], None]
 ) -> None:
     stack = services_up
-    stub_gis(GIS_LOTS)
+    stub_gis(live_gis_lots())
 
     # 1. Auth through dev-login for a host, a driver and a second driver.
     host = await stack.login("host@example.com", ["driver", "host"])
@@ -141,7 +148,11 @@ async def test_full_search_to_booking_flow(
     denied = await stack.lots.post("/v1/lots/ingest", headers={"X-Internal-Key": "wrong"})
     assert denied.status_code == 401
     ingest = await stack.lots.post("/v1/lots/ingest", headers={"X-Internal-Key": INTERNAL_KEY})
-    assert ingest.json() == {"lots_upserted": 3, "snapshots_created": 3}
+    assert ingest.json() == {
+        "lots_upserted": 3,
+        "snapshots_created": 3,
+        "forecast_bins": 0,
+    }
     resp = await stack.lots.get(
         "/v1/lots/search",
         params={"lat": DIZENGOFF[0], "lon": DIZENGOFF[1], "radius_m": 1000},
@@ -150,7 +161,7 @@ async def test_full_search_to_booking_flow(
     lots = resp.json()["lots"]
 
     # 3. Lots carry status and freshness; the far lot is outside the radius.
-    assert {lot["name"] for lot in lots} == {"חניון דיזנגוף סנטר", "חניון גורדון"}
+    assert {lot["name"] for lot in lots} == {"\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8", "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df"}
     for lot in lots:
         assert lot["source"] == "live"
         assert lot["freshness_minutes"] is not None and not lot["is_stale"]
@@ -207,7 +218,7 @@ async def test_assistant_finds_private_listing_and_never_books(
     services_up: Services, stub_gis: Callable[[list], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stack = services_up
-    stub_gis(GIS_LOTS)
+    stub_gis(live_gis_lots())
     host = await stack.login("host@example.com", ["driver", "host"])
     driver = await stack.login("driver@example.com")
     await stack.lots.post("/v1/lots/ingest", headers={"X-Internal-Key": INTERNAL_KEY})
@@ -225,7 +236,7 @@ async def test_assistant_finds_private_listing_and_never_books(
             ),
             tool_call("get_quote", listing_id=listing_id, **window),
             tool_call("create_hold", quote_id="placeholder"),
-            AIMessage(content="מצאתי חניה פרטית. לאשר את ההזמנה?"),
+            AIMessage(content="\u05de\u05e6\u05d0\u05ea\u05d9 \u05d7\u05e0\u05d9\u05d4 \u05e4\u05e8\u05d8\u05d9\u05ea. \u05dc\u05d0\u05e9\u05e8 \u05d0\u05ea \u05d4\u05d4\u05d6\u05de\u05e0\u05d4?"),
         ]
     )
     ai_app.dependency_overrides[assistant.get_chat_model] = lambda: model
@@ -233,7 +244,7 @@ async def test_assistant_finds_private_listing_and_never_books(
     ai_app.dependency_overrides[assistant.get_retriever] = lambda: fake_retriever
 
     resp = await stack.ai.post(
-        "/v1/assistant/query", json={"message": "תמצא לי חניה ליד דיזנגוף"}, headers=driver
+        "/v1/assistant/query", json={"message": "\u05ea\u05de\u05e6\u05d0 \u05dc\u05d9 \u05d7\u05e0\u05d9\u05d4 \u05dc\u05d9\u05d3 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3"}, headers=driver
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -285,7 +296,7 @@ async def test_ingested_readings_turn_stale_after_ten_minutes(
     services_up: Services, stub_gis: Callable[[list], None]
 ) -> None:
     stack = services_up
-    stub_gis(GIS_LOTS)
+    stub_gis(live_gis_lots())
     driver = await stack.login("driver@example.com")
     await stack.lots.post("/v1/lots/ingest", headers={"X-Internal-Key": INTERNAL_KEY})
     params = {"lat": DIZENGOFF[0], "lon": DIZENGOFF[1], "radius_m": 1000}
@@ -296,7 +307,7 @@ async def test_ingested_readings_turn_stale_after_ten_minutes(
     async with stack.session_factory() as session:
         await session.execute(
             update(OccupancySnapshot).values(
-                fetched_at=OccupancySnapshot.fetched_at - timedelta(minutes=11)
+                observed_at=OccupancySnapshot.observed_at - timedelta(minutes=11)
             )
         )
         await session.commit()

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import func, select
@@ -42,6 +43,7 @@ async def test_search_ranks_cheap_available_near_first(
     )
     assert abs(near["score"] - expected) < 1e-6
     assert near["source"] == "live" and near["is_stale"] is False and near["confidence"] == 1.0
+    assert near["observed_at"] is not None and near["fetched_at"] is not None
 
 
 async def test_search_marks_stale_snapshot(
@@ -116,9 +118,17 @@ async def test_ingest_upserts_lots_and_snapshots(
     anon_client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch
 ):
     monkeypatch.setattr(settings, "INTERNAL_API_KEY", "s3cret")
+    provider_now = datetime.now(UTC).astimezone(ZoneInfo("Asia/Jerusalem")).replace(tzinfo=UTC)
+    observed_at = int(provider_now.timestamp() * 1000)
     raws = [
-        GISLotRaw("1", "Dizengoff Center", 32.075, 34.775, LotStatus.AVAILABLE, 18.0, 9.0),
-        GISLotRaw("2", "Gordon", 32.081, 34.769, LotStatus.UNKNOWN, None, None),
+        GISLotRaw(
+            "1", "Dizengoff Center", 32.075, 34.775, LotStatus.AVAILABLE, 18.0, 9.0,
+            observed_at=observed_at,
+        ),
+        GISLotRaw(
+            "2", "Gordon", 32.081, 34.769, LotStatus.UNKNOWN, None, None,
+            observed_at=observed_at,
+        ),
     ]
 
     async def fake_fetch() -> list[GISLotRaw]:
@@ -128,8 +138,11 @@ async def test_ingest_upserts_lots_and_snapshots(
     headers = {"X-Internal-Key": "s3cret"}
     r1 = await anon_client.post("/v1/lots/ingest", headers=headers)
     assert r1.status_code == 200
-    assert r1.json() == {"lots_upserted": 2, "snapshots_created": 2}
-    raws[0] = GISLotRaw("1", "Dizengoff Center 2", 32.075, 34.775, LotStatus.FULL, 20.0, 9.0)
+    assert r1.json() == {"lots_upserted": 2, "snapshots_created": 2, "forecast_bins": 0}
+    raws[0] = GISLotRaw(
+        "1", "Dizengoff Center 2", 32.075, 34.775, LotStatus.FULL, 20.0, 9.0,
+        observed_at=observed_at,
+    )
     await anon_client.post("/v1/lots/ingest", headers=headers)
 
     assert await db_session.scalar(select(func.count()).select_from(PublicLot)) == 2

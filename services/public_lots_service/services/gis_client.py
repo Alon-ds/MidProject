@@ -12,24 +12,28 @@ logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 10.0
 QUERY_PARAMS = {"where": "1=1", "outFields": "*", "f": "json", "outSR": "4326"}
 
-# Attribute names of Tel Aviv GIS layer 970. BEST EFFORT: these were NOT verified against the
-# live layer (the host was unreachable when this was written) and MUST be checked against
-# the real field list before relying on ingestion in production.
+# Attribute names of Tel Aviv GIS layer 970.
 FIELD_MAP = {
-    "lot_id": "oid_hanaya",
-    "name": "shem_hanaya",
-    "status": "status_hanaya",
+    "lot_id": "code_achoza",
+    "name": "shem_chenyon",
+    "status": "status_chenyon",
+    "address": "ktovet",
+    "observed_at": "tr_status_chenyon",
+    "capacity": "mispar_mekomot_bchenyon",
     "tariff_day": "taarif_yom",
     "tariff_night": "taarif_layla",
+    "tariff_daily": "taarif_yomi",
+    "tariff_notes": "hearot_taarif",
+    "opening_hours": "chalon_zman_chenyon_patoach",
 }
 
-# Hebrew availability labels -> LotStatus. Anything else (including "פעיל", "active")
-# carries no availability information and maps to UNKNOWN.
+# Source availability labels to LotStatus. Unknown labels map to UNKNOWN.
 STATUS_MAP = {
-    "פנוי": LotStatus.AVAILABLE,
-    "מעט מקומות": LotStatus.LIMITED,
-    "מלא": LotStatus.FULL,
-    "סגור": LotStatus.CLOSED,
+    "\u05e4\u05e0\u05d5\u05d9": LotStatus.AVAILABLE,
+    "\u05de\u05e2\u05d8": LotStatus.LIMITED,
+    "\u05de\u05e2\u05d8 \u05de\u05e7\u05d5\u05de\u05d5\u05ea": LotStatus.LIMITED,
+    "\u05de\u05dc\u05d0": LotStatus.FULL,
+    "\u05e1\u05d2\u05d5\u05e8": LotStatus.CLOSED,
 }
 
 
@@ -40,8 +44,17 @@ class GISLotRaw:
     lat: float
     lon: float
     status: LotStatus
-    tariff_day: float | None
-    tariff_night: float | None
+    tariff_day: float | None = None
+    tariff_night: float | None = None
+    address: str | None = None
+    observed_at: int | None = None
+    capacity: int | None = None
+    tariff_daily: float | None = None
+    tariff_notes: str | None = None
+    opening_hours: str | None = None
+    tariff_day_text: str | None = None
+    tariff_night_text: str | None = None
+    tariff_daily_text: str | None = None
 
 
 def _to_float(value: Any) -> float | None:
@@ -65,8 +78,17 @@ def _parse_feature(feature: dict[str, Any]) -> GISLotRaw | None:
         lat=lat,
         lon=lon,
         status=STATUS_MAP.get(str(raw_status).strip(), LotStatus.UNKNOWN),
+        address=attrs.get(FIELD_MAP["address"]),
+        observed_at=attrs.get(FIELD_MAP["observed_at"]),
+        capacity=attrs.get(FIELD_MAP["capacity"]),
         tariff_day=_to_float(attrs.get(FIELD_MAP["tariff_day"])),
         tariff_night=_to_float(attrs.get(FIELD_MAP["tariff_night"])),
+        tariff_daily=_to_float(attrs.get(FIELD_MAP["tariff_daily"])),
+        tariff_notes=attrs.get(FIELD_MAP["tariff_notes"]),
+        opening_hours=attrs.get(FIELD_MAP["opening_hours"]),
+        tariff_day_text=attrs.get(FIELD_MAP["tariff_day"]) or None,
+        tariff_night_text=attrs.get(FIELD_MAP["tariff_night"]) or None,
+        tariff_daily_text=attrs.get(FIELD_MAP["tariff_daily"]) or None,
     )
 
 

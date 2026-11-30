@@ -58,7 +58,7 @@ LOTS = {
     "lots": [
         {
             "id": "lot-near",
-            "name": "חניון דיזנגוף סנטר",
+            "name": "\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8",
             "lat": 32.0753,
             "lon": 34.7747,
             "city": "tel_aviv",
@@ -74,7 +74,7 @@ LOTS = {
         },
         {
             "id": "lot-unknown",
-            "name": "חניון גורדון",
+            "name": "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df",
             "lat": 32.08,
             "lon": 34.77,
             "city": "tel_aviv",
@@ -90,7 +90,7 @@ LOTS = {
         },
         {
             "id": "lot-stale",
-            "name": "חניון הבימה",
+            "name": "\u05d7\u05e0\u05d9\u05d5\u05df \u05d4\u05d1\u05d9\u05de\u05d4",
             "lat": 32.07,
             "lon": 34.78,
             "city": "tel_aviv",
@@ -122,7 +122,7 @@ ROUTINES = [
     {
         "id": "33333333-3333-4333-8333-333333333333",
         "user_id": "44444444-4444-4444-8444-444444444444",
-        "label": "עבודה",
+        "label": "\u05e2\u05d1\u05d5\u05d3\u05d4",
         "destination_lat": 32.0853,
         "destination_lon": 34.7818,
         "day_of_week": 0,

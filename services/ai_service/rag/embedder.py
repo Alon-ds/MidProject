@@ -14,7 +14,7 @@ VOYAGE_MODEL = "voyage-multilingual-2"
 _TOKEN = re.compile(r"\w+", re.UNICODE)
 # Very frequent Hebrew function words carry no topical signal for the hashing embedder.
 _STOPWORDS = frozenset(
-    "מה מי איך כמה איפה האם של את על עם אל או גם זה זו הוא היא יש אין לא כל מן מ ב ל ו ש כי".split()
+    "\u05de\u05d4 \u05de\u05d9 \u05d0\u05d9\u05da \u05db\u05de\u05d4 \u05d0\u05d9\u05e4\u05d4 \u05d4\u05d0\u05dd \u05e9\u05dc \u05d0\u05ea \u05e2\u05dc \u05e2\u05dd \u05d0\u05dc \u05d0\u05d5 \u05d2\u05dd \u05d6\u05d4 \u05d6\u05d5 \u05d4\u05d5\u05d0 \u05d4\u05d9\u05d0 \u05d9\u05e9 \u05d0\u05d9\u05df \u05dc\u05d0 \u05db\u05dc \u05de\u05df \u05de \u05d1 \u05dc \u05d5 \u05e9 \u05db\u05d9".split()
 )
 _NGRAM_SIZES = (2, 3, 4)
 _WORD_WEIGHT = 2.0
@@ -38,7 +38,7 @@ class HashingEmbedder:
     """Offline, deterministic embedder: signed character n-gram hashing into 1024 dims.
 
     Works on Hebrew (and any \\w text) with no model download; prefixes attached to a word
-    (ב/ה/ל...) still share n-grams with the bare word.
+    (\u05d1/\u05d4/\u05dc...) still share n-grams with the bare word.
     """
 
     default_min_score = 0.3

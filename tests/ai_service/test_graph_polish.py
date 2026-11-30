@@ -24,21 +24,21 @@ async def test_pending_action_survives_later_tool_rounds(ctx: AgentContext) -> N
         script=[
             tool_call("create_hold", quote_id=QUOTE_ID),
             tool_call("get_routine"),
-            AIMessage(content="לאשר?"),
+            AIMessage(content="\u05dc\u05d0\u05e9\u05e8?"),
         ]
     )
-    result = await run_agent("תזמין", ctx, llm=llm)
+    result = await run_agent("\u05ea\u05d6\u05de\u05d9\u05df", ctx, llm=llm)
     assert result.pending_action == {"type": "confirm_booking", "quote_id": QUOTE_ID}
 
 
 async def test_pending_action_does_not_leak_into_next_turn(ctx: AgentContext) -> None:
     first = ScriptedChatModel(
-        script=[tool_call("create_hold", quote_id=QUOTE_ID), AIMessage(content="לאשר?")]
+        script=[tool_call("create_hold", quote_id=QUOTE_ID), AIMessage(content="\u05dc\u05d0\u05e9\u05e8?")]
     )
-    r1 = await run_agent("תזמין", ctx, llm=first, conversation_id="c1")
+    r1 = await run_agent("\u05ea\u05d6\u05de\u05d9\u05df", ctx, llm=first, conversation_id="c1")
     assert r1.pending_action is not None
-    second = ScriptedChatModel(script=[AIMessage(content="בסדר")])
-    r2 = await run_agent("עזוב", ctx, llm=second, conversation_id="c1")
+    second = ScriptedChatModel(script=[AIMessage(content="\u05d1\u05e1\u05d3\u05e8")])
+    r2 = await run_agent("\u05e2\u05d6\u05d5\u05d1", ctx, llm=second, conversation_id="c1")
     assert r2.pending_action is None
 
 
@@ -48,14 +48,14 @@ async def test_dangling_tool_calls_repaired_after_recursion_abort(
     monkeypatch.setattr(graph_mod, "MAX_GRAPH_STEPS", 15)  # abort lands right after an agent step
     looping = ScriptedChatModel(script=[tool_call("get_routine") for _ in range(40)])
     with pytest.raises(GraphRecursionError):
-        await run_agent("תתעסק", ctx, llm=looping, conversation_id="loop")
+        await run_agent("\u05ea\u05ea\u05e2\u05e1\u05e7", ctx, llm=looping, conversation_id="loop")
 
-    llm = ScriptedChatModel(script=[AIMessage(content="סליחה, ננסה שוב")])
-    result = await run_agent("שלום שוב", ctx, llm=llm, conversation_id="loop")
-    assert result.response == "סליחה, ננסה שוב"
+    llm = ScriptedChatModel(script=[AIMessage(content="\u05e1\u05dc\u05d9\u05d7\u05d4, \u05e0\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1")])
+    result = await run_agent("\u05e9\u05dc\u05d5\u05dd \u05e9\u05d5\u05d1", ctx, llm=llm, conversation_id="loop")
+    assert result.response == "\u05e1\u05dc\u05d9\u05d7\u05d4, \u05e0\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1"
     shown = llm.seen[0]
     assert not _unanswered_tool_calls(shown)
-    assert any(isinstance(m, ToolMessage) and "בוטל" in str(m.content) for m in shown)
+    assert any(isinstance(m, ToolMessage) and "\u05d1\u05d5\u05d8\u05dc" in str(m.content) for m in shown)
     assert isinstance(shown[-1], HumanMessage)
 
 

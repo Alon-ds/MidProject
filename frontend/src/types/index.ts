@@ -26,12 +26,21 @@ export interface Lot {
   /** "live" | "sample" (demo data) | "forecast" | "none" (see occupancy provider) */
   source: string;
   freshness_minutes: number | null;
+  observed_at?: string | null;
+  fetched_at?: string | null;
   is_stale: boolean;
   tariff_day: number | null;
   tariff_night: number | null;
+  tariff_daily?: number | null;
+  tariff_day_text?: string | null;
+  tariff_night_text?: string | null;
+  tariff_daily_text?: string | null;
+  tariff_notes?: string | null;
+  address?: string | null;
+  opening_hours?: string | null;
   confidence: number;
-  /** Gate-camera lots only: total spots and free spots in the latest count. */
   capacity?: number | null;
+  /** Gate-camera lots only: free spots in the latest count. */
   free_spots?: number | null;
   distance_m: number | null;
   score: number | null;

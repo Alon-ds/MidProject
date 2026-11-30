@@ -15,11 +15,11 @@ const NEAR_DEG = 0.0015; // ~150 m: a routine saved from the places list matches
 
 /** Human name of a routine destination: its label, else a matching known place, else generic. */
 export function routineDestinationName(r: Routine): string {
-  if (r.label.trim()) return `ל${r.label.trim()}`;
+  if (r.label.trim()) return `\u05dc${r.label.trim()}`;
   const place = PLACES.find(
     (p) => Math.abs(p.lat - r.destination_lat) < NEAR_DEG && Math.abs(p.lon - r.destination_lon) < NEAR_DEG,
   );
-  return place ? `ל${place.name}` : he.search.suggestion.defaultDest;
+  return place ? `\u05dc${place.name}` : he.search.suggestion.defaultDest;
 }
 
 /**

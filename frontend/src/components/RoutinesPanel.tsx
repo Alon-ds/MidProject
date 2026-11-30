@@ -73,7 +73,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
           <li className="routine-row" key={r.id} data-testid="routine-item">
             <span>
               {he.routines.days[r.day_of_week]} {he.routines.at}
-              {r.departure_time.slice(0, 5)} · {routineDestinationName(r).replace(/^ל/, "")}
+              {r.departure_time.slice(0, 5)} · {routineDestinationName(r).replace(/^\u05dc/, "")}
             </span>
             <button type="button" className="link" onClick={() => void remove(r)}>
               {he.routines.remove}

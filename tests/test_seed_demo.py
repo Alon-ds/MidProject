@@ -2,11 +2,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from scripts import seed_demo, seed_lots
+from services.public_lots_service.services.gis_client import GISLotRaw
 from services.shared.models import (
     AvailabilityWindow,
     Booking,
     BookingStatus,
     Listing,
+    LotStatus,
     OccupancySnapshot,
     Payment,
     PublicLot,
@@ -34,15 +36,15 @@ async def counts(session: AsyncSession) -> dict[str, int]:
 
 
 async def test_seed_demo_is_idempotent(db_session: AsyncSession, monkeypatch) -> None:
-    async def no_gis() -> list:
-        return []
+    async def live_gis() -> list[GISLotRaw]:
+        return [GISLotRaw("1", "Live lot", 32.07, 34.77, LotStatus.AVAILABLE, 10.0, 5.0)]
 
-    monkeypatch.setattr(seed_lots, "fetch_layer_970", no_gis)
+    monkeypatch.setattr(seed_lots, "fetch_layer_970", live_gis)
     first = await seed_demo.seed(db_session)
     after_first = await counts(db_session)
     second = await seed_demo.seed(db_session)
     assert await counts(db_session) == after_first
-    assert second == {"listings": 0, "bookings": 0, "occupancy_snapshots": 0, "routines": 0}
+    assert second == {"listings": 0, "bookings": 0, "routines": 0}
     assert first["listings"] == 5 and first["bookings"] == 10 and first["routines"] == 2
 
     assert after_first["User"] == 3
@@ -56,10 +58,10 @@ async def test_seed_demo_is_idempotent(db_session: AsyncSession, monkeypatch) ->
 
 
 async def test_seed_demo_tolerates_existing_user(db_session: AsyncSession, monkeypatch) -> None:
-    async def no_gis() -> list:
-        return []
+    async def live_gis() -> list[GISLotRaw]:
+        return [GISLotRaw("1", "Live lot", 32.07, 34.77, LotStatus.AVAILABLE, 10.0, 5.0)]
 
-    monkeypatch.setattr(seed_lots, "fetch_layer_970", no_gis)
+    monkeypatch.setattr(seed_lots, "fetch_layer_970", live_gis)
     db_session.add(User(email=seed_demo.HOST, google_sub="dev:other", roles=["driver"]))
     await db_session.commit()
     await seed_demo.seed(db_session)

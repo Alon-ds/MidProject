@@ -33,7 +33,7 @@ export function setToken(token: string | null): void {
 }
 
 let onUnauthorized: (() => void) | null = null;
-/** AuthProvider registers its logout here so a 401 anywhere clears the session. */
+/** AuthProvider registers its logout here so a 401 for the current token clears the session. */
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn;
 }
@@ -49,8 +49,9 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (r) => r,
   (error: unknown) => {
-    if (axios.isAxiosError(error) && error.response?.status === 401 && getToken()) {
-      onUnauthorized?.();
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const token = getToken();
+      if (token && error.config?.headers.Authorization === `Bearer ${token}`) onUnauthorized?.();
     }
     return Promise.reject(error);
   },
@@ -73,7 +74,7 @@ export function errorMessage(error: unknown): string {
     if (!error.response) return he.common.genericError;
     const msg = (error as AxiosError<ApiErrorBody>).response?.data?.error?.message;
     // Backend messages are English except the AI ones; show them only when Hebrew.
-    if (msg && /[֐-׿]/.test(msg)) return msg;
+    if (msg && /[\u0590-\u05ff]/.test(msg)) return msg;
   }
   return he.common.genericError;
 }

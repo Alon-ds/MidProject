@@ -44,7 +44,7 @@ vi.mock("../api/services", () => ({
 const host: User = { id: "u1", email: "h@x.com", roles: ["driver", "host"] };
 const lot: Lot = {
   id: "tlv_1",
-  name: "חניון דיזנגוף",
+  name: "\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3",
   lat: 32.07,
   lon: 34.77,
   city: "tel_aviv",
@@ -145,7 +145,7 @@ describe("GateCameraPage", () => {
     expect(screen.getByText(he.camera.runStatus.done)).toBeInTheDocument();
     const events = screen.getByTestId("gate-events");
     expect(events).toHaveTextContent(he.camera.eventEntered);
-    expect(events).toHaveTextContent("נותרו 98 מקומות");
+    expect(events).toHaveTextContent("\u05e0\u05d5\u05ea\u05e8\u05d5 98 \u05de\u05e7\u05d5\u05de\u05d5\u05ea");
   });
 
   it("flips the entry direction", async () => {

@@ -19,7 +19,7 @@ async def fake_retriever(query: str) -> RetrievalResult:
     return RetrievalResult(
         chunks=[
             RagChunkOut(
-                text="חניון דיזנגוף: פתוח 24/7. תעריף יום 12 ש״ח לשעה.",
+                text="\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3: \u05e4\u05ea\u05d5\u05d7 24/7. \u05ea\u05e2\u05e8\u05d9\u05e3 \u05d9\u05d5\u05dd 12 \u05e9\u05f4\u05d7 \u05dc\u05e9\u05e2\u05d4.",
                 source="lots.md",
                 score=0.8,
             )

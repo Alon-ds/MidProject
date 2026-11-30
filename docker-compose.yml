@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: just4park
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
@@ -19,7 +19,7 @@ services:
   user-service:
     build: .
     command: uvicorn services.user_service.main:app --host 0.0.0.0 --port 8001
-    env_file: .env
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
     environment:
       ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -32,7 +32,7 @@ services:
   public-lots-service:
     build: .
     command: uvicorn services.public_lots_service.main:app --host 0.0.0.0 --port 8002
-    env_file: .env
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
     environment:
       ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -42,10 +42,22 @@ services:
       postgres:
         condition: service_healthy
 
+  gis-poller:
+    build: .
+    command: python -m scripts.poll_gis
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
+    environment:
+      ENV: dev
+      GIS_INGEST_URL: http://public-lots-service:8002/v1/lots/ingest
+      GIS_POLL_INTERVAL_SECONDS: 120
+    depends_on:
+      public-lots-service:
+        condition: service_started
+
   marketplace-service:
     build: .
     command: uvicorn services.marketplace_service.main:app --host 0.0.0.0 --port 8003
-    env_file: .env
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
     environment:
       ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -58,10 +70,13 @@ services:
   ai-service:
     build: .
     command: uvicorn services.ai_service.main:app --host 0.0.0.0 --port 8004
-    env_file: .env
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
     environment:
       ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+      USER_SERVICE_URL: http://user-service:8001
+      PUBLIC_LOTS_SERVICE_URL: http://public-lots-service:8002
+      MARKETPLACE_SERVICE_URL: http://marketplace-service:8003
     ports:
       - "8004:8004"
     depends_on:
@@ -71,7 +86,7 @@ services:
   appeals-service:
     build: .
     command: uvicorn services.appeals_service.main:app --host 0.0.0.0 --port 8005
-    env_file: .env
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
     environment:
       ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
@@ -84,7 +99,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.cv
-    env_file: .env
+    env_file: ${JUST4PARK_ENV_FILE:-.env}
     environment:
       ENV: dev  # local compose only
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park

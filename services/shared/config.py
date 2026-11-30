@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-change-me"
@@ -21,6 +22,7 @@ class Settings(BaseSettings):
     MARKETPLACE_SERVICE_URL: str = "http://localhost:8003"
     # cv-edge-service (gate camera demo)
     CV_MODEL: str = "yolov8n.pt"  # ultralytics downloads it on first use if not on disk
+    YOLO_CONFIDENCE: float = Field(default=0.45, ge=0.0, le=1.0, allow_inf_nan=False)
     CV_VIDEO_DIR: str = "data/cv_videos"
     CV_SAMPLE_VIDEO: str = "data/cv_sample/gate-demo.mp4"
     CV_MAX_UPLOAD_MB: int = 100

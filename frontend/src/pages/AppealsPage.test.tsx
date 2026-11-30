@@ -27,9 +27,9 @@ const t = he.appeals;
 const HASH = "a".repeat(64);
 
 const meta: AppealsMeta = {
-  grounds: [{ key: "signage_unclear", label: "השילוט לא ברור" }],
-  authorities: [{ key: "tel_aviv", label: "עיריית תל אביב-יפו" }],
-  disclaimer: "Just4Park לא שולחת את הבקשה בשמך.",
+  grounds: [{ key: "signage_unclear", label: "\u05d4\u05e9\u05d9\u05dc\u05d5\u05d8 \u05dc\u05d0 \u05d1\u05e8\u05d5\u05e8" }],
+  authorities: [{ key: "tel_aviv", label: "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5" }],
+  disclaimer: "Just4Park \u05dc\u05d0 \u05e9\u05d5\u05dc\u05d7\u05ea \u05d0\u05ea \u05d4\u05d1\u05e7\u05e9\u05d4 \u05d1\u05e9\u05de\u05da.",
 };
 
 function field(value: string | null, confidence = 0.95, uncertain = false) {
@@ -43,7 +43,7 @@ const extracted: Appeal = {
     ticket_number: field("12345678"),
     authority: field("tel_aviv"),
     violation_date: field("2026-11-20"),
-    violation_reason: field("חניה באדום לבן"),
+    violation_reason: field("\u05d7\u05e0\u05d9\u05d4 \u05d1\u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df"),
     vehicle_plate: field("12-345-67", 0.6, true),
     location: field(null, 0, true),
     amount: field("250"),
@@ -73,7 +73,7 @@ const drafted: Appeal = {
   ...extracted,
   status: "drafted",
   ground: "signage_unclear",
-  facts: "התמרור היה מוסתר",
+  facts: "\u05d4\u05ea\u05de\u05e8\u05d5\u05e8 \u05d4\u05d9\u05d4 \u05de\u05d5\u05e1\u05ea\u05e8",
   review: {
     ...extracted.review,
     deadline: { deadline: "2027-02-18", days_left: 81, status: "ok" },
@@ -82,19 +82,19 @@ const drafted: Appeal = {
   draft: {
     id: "d1",
     version: 1,
-    body: "לכבוד\nהתובע העירוני\n[שם מלא]",
+    body: "\u05dc\u05db\u05d1\u05d5\u05d3\n\u05d4\u05ea\u05d5\u05d1\u05e2 \u05d4\u05e2\u05d9\u05e8\u05d5\u05e0\u05d9\n[\u05e9\u05dd \u05de\u05dc\u05d0]",
     text_hash: HASH,
-    citations: [{ id: "gen-signage", title: "שילוט", source: "general.md", quote: "הסדר חניה מחייב רק כשהוא מסומן." }],
+    citations: [{ id: "gen-signage", title: "\u05e9\u05d9\u05dc\u05d5\u05d8", source: "general.md", quote: "\u05d4\u05e1\u05d3\u05e8 \u05d7\u05e0\u05d9\u05d4 \u05de\u05d7\u05d9\u05d9\u05d1 \u05e8\u05e7 \u05db\u05e9\u05d4\u05d5\u05d0 \u05de\u05e1\u05d5\u05de\u05df." }],
     edited_by_user: false,
     approved: false,
-    unfilled_placeholders: ["[שם מלא]"],
+    unfilled_placeholders: ["[\u05e9\u05dd \u05de\u05dc\u05d0]"],
   },
 };
 
 const approved: Appeal = {
   ...drafted,
   status: "approved",
-  draft: { ...drafted.draft!, body: "לכבוד\nישראל ישראלי", approved: true, unfilled_placeholders: [] },
+  draft: { ...drafted.draft!, body: "\u05dc\u05db\u05d1\u05d5\u05d3\n\u05d9\u05e9\u05e8\u05d0\u05dc \u05d9\u05e9\u05e8\u05d0\u05dc\u05d9", approved: true, unfilled_placeholders: [] },
 };
 
 async function openWith(appeal: Appeal) {
@@ -127,7 +127,7 @@ describe("AppealsPage", () => {
   it("shows the no-auto-submit disclaimer and uploads a ticket", async () => {
     api.upload.mockResolvedValue(extracted);
     render(<AppealsPage />);
-    expect(await screen.findByRole("note")).toHaveTextContent("לא שולחת את הבקשה");
+    expect(await screen.findByRole("note")).toHaveTextContent("\u05dc\u05d0 \u05e9\u05d5\u05dc\u05d7\u05ea \u05d0\u05ea \u05d4\u05d1\u05e7\u05e9\u05d4");
     const file = new File(["x"], "ticket.png", { type: "image/png" });
     await userEvent.upload(screen.getByLabelText(t.upload), file);
     await userEvent.click(screen.getByRole("button", { name: t.upload }));
@@ -153,15 +153,15 @@ describe("AppealsPage", () => {
 
   it("blocks approval while placeholders remain", async () => {
     await openWith(drafted);
-    expect(screen.getByTestId("placeholders")).toHaveTextContent("[שם מלא]");
+    expect(screen.getByTestId("placeholders")).toHaveTextContent("[\u05e9\u05dd \u05de\u05dc\u05d0]");
     expect(screen.getByRole("button", { name: t.approve })).toBeDisabled();
     expect(screen.getByTestId("deadline")).toHaveTextContent("18/02/2027");
     const box = screen.getByRole("textbox", { name: t.stepDraft });
     await userEvent.clear(box);
-    await userEvent.type(box, "לכבוד ישראל");
+    await userEvent.type(box, "\u05dc\u05db\u05d1\u05d5\u05d3 \u05d9\u05e9\u05e8\u05d0\u05dc");
     api.editDraft.mockResolvedValue(approved);
     await userEvent.click(screen.getByRole("button", { name: t.saveDraft }));
-    expect(api.editDraft).toHaveBeenCalledWith("ap1", "לכבוד ישראל");
+    expect(api.editDraft).toHaveBeenCalledWith("ap1", "\u05dc\u05db\u05d1\u05d5\u05d3 \u05d9\u05e9\u05e8\u05d0\u05dc");
   });
 
   it("needs explicit consent before preparing the autofill, then the user reports the send", async () => {

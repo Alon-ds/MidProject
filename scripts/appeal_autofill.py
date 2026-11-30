@@ -9,7 +9,7 @@ The JSON file is the "autofill package" downloaded from the Just4Park appeals pa
 approve the letter. The script:
 
 1. opens ``start_url`` in a normal, visible Chromium window;
-2. on every page you reach, fills empty fields whose label matches (e.g. "מספר דוח");
+2. on every page you reach, fills empty fields whose label matches (e.g. "\u05de\u05e1\u05e4\u05e8 \u05d3\u05d5\u05d7");
 3. shows a side panel with every value and a copy button, for anything it could not fill;
 4. never clicks a submit button, never ticks declaration boxes, and never sends anything itself.
 
@@ -20,7 +20,6 @@ enter the confirmation number the site showed you.
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -41,10 +40,10 @@ PANEL_JS = r"""
     root.style.marginLeft = "310px";
     const h = document.createElement("div");
     h.style.cssText = "font-weight:700;margin-bottom:6px";
-    h.textContent = "Just4Park: מילוי אוטומטי";
+    h.textContent = "Just4Park: \u05de\u05d9\u05dc\u05d5\u05d9 \u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9";
     const warn = document.createElement("div");
     warn.style.cssText = "background:#fff4d6;border-radius:6px;padding:6px;margin-bottom:8px";
-    warn.textContent = "המערכת לא לוחצת על שליחה. קרא את הטופס, סמן הצהרות ולחץ שליחה בעצמך.";
+    warn.textContent = "\u05d4\u05de\u05e2\u05e8\u05db\u05ea \u05dc\u05d0 \u05dc\u05d5\u05d7\u05e6\u05ea \u05e2\u05dc \u05e9\u05dc\u05d9\u05d7\u05d4. \u05e7\u05e8\u05d0 \u05d0\u05ea \u05d4\u05d8\u05d5\u05e4\u05e1, \u05e1\u05de\u05df \u05d4\u05e6\u05d4\u05e8\u05d5\u05ea \u05d5\u05dc\u05d7\u05e5 \u05e9\u05dc\u05d9\u05d7\u05d4 \u05d1\u05e2\u05e6\u05de\u05da.";
     box.append(h, warn);
     if (pkg.note) {
       const n = document.createElement("div");
@@ -63,17 +62,17 @@ PANEL_JS = r"""
       v.textContent = f.value;
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = "העתק";
+      b.textContent = "\u05d4\u05e2\u05ea\u05e7";
       b.style.cssText = "margin-top:4px;padding:2px 10px;cursor:pointer";
       b.onclick = () => navigator.clipboard.writeText(f.value).then(() => {
-        b.textContent = "הועתק"; setTimeout(() => (b.textContent = "העתק"), 1200);
+        b.textContent = "\u05d4\u05d5\u05e2\u05ea\u05e7"; setTimeout(() => (b.textContent = "\u05d4\u05e2\u05ea\u05e7"), 1200);
       });
       row.append(t, v, b);
       box.append(row);
     }
     const close = document.createElement("button");
     close.type = "button";
-    close.textContent = "הסתר חלונית";
+    close.textContent = "\u05d4\u05e1\u05ea\u05e8 \u05d7\u05dc\u05d5\u05e0\u05d9\u05ea";
     close.style.cssText = "margin-top:8px;cursor:pointer";
     close.onclick = () => { box.remove(); root.style.marginLeft = prevMargin; };
     box.append(close);
@@ -162,4 +161,4 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

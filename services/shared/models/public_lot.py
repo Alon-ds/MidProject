@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +38,13 @@ class PublicLot(Base):
     cv_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     capacity: Mapped[int | None] = mapped_column(Integer, default=None)
     occupied_count: Mapped[int | None] = mapped_column(Integer, default=None)
+    address: Mapped[str | None] = mapped_column(String, default=None)
+    tariff_daily: Mapped[float | None] = mapped_column(Float, default=None)
+    tariff_notes: Mapped[str | None] = mapped_column(Text, default=None)
+    opening_hours: Mapped[str | None] = mapped_column(String, default=None)
+    tariff_day_text: Mapped[str | None] = mapped_column(Text, default=None)
+    tariff_night_text: Mapped[str | None] = mapped_column(Text, default=None)
+    tariff_daily_text: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class OccupancySnapshot(Base):

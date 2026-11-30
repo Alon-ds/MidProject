@@ -1,19 +1,15 @@
-# חניונים ציבוריים לדוגמה
+# Public parking lot knowledge
 
-> תוכן לדוגמה לצורך הדגמה בלבד (sample content). השעות והתעריפים כאן הם נתוני הדגמה ואינם רשמיים.
+Parking lot names, addresses, opening hours, capacity, tariffs, tariff notes, status, and source observation times are ingested from the Tel Aviv GIS provider. The database is the retrieval source after ingestion.
 
-## חניון דיזנגוף סנטר
+Tariff fields may contain operator prose rather than a comparable numeric hourly rate. Preserve that wording and do not infer a price from arbitrary numbers in the text.
 
-חניון דיזנגוף סנטר נמצא בסמוך לדיזנגוף סנטר ולכיכר דיזנגוף. שעות הפעילות: פתוח 24 שעות ביממה, כל ימות השבוע. תעריף יום: 12 ש"ח לשעה. תעריף לילה (19:00 עד 08:00): 6 ש"ח לשעה. תקרה יומית: 70 ש"ח. הכניסה מרחוב זמנהוף.
+Availability meanings are normalized as follows:
 
-## חניון גורדון
+- `AVAILABLE` means the provider reported available parking.
+- `LIMITED` means the provider reported limited parking.
+- `FULL` means the provider reported full capacity.
+- `CLOSED` means the provider reported the lot closed.
+- `UNKNOWN` means the provider supplied no occupancy meaning or supplied an operational status such as active.
 
-חניון גורדון נמצא ברחוב גורדון, קרוב לחוף הים. שעות הפעילות: ימים א' עד ה' 06:00 עד 24:00, שישי ושבת 07:00 עד 02:00. תעריף יום: 10 ש"ח לשעה. תעריף לילה: 5 ש"ח לשעה.
-
-## חניון הבימה
-
-חניון הבימה נמצא מתחת לכיכר הבימה, ליד תיאטרון הבימה והיכל התרבות. שעות הפעילות: ימים א' עד ה' 07:00 עד 01:00, ובימי שישי ושבת עד 02:00. תעריף יום: 14 ש"ח לשעה. תעריף לילה: 7 ש"ח לשעה. בערבי הופעות החניון עלול להתמלא מוקדם.
-
-## חניון עזריאלי
-
-חניון עזריאלי משרת את מגדלי עזריאלי. שעות הפעילות: פתוח 24/7. תעריף יום: 18 ש"ח לשעה. תעריף לילה: 8 ש"ח לשעה. קיימות עמדות טעינה לרכב חשמלי בקומה מינוס 2.
+Forecasts are learned from real occupancy snapshots grouped by lot, local weekday, and local hour. A forecast is identified as a forecast and never presented as a live reading.

@@ -27,6 +27,8 @@ class OccupancyReading:
     is_stale: bool
     freshness_minutes: float | None = None
     free_spots: int | None = None  # exact count, only from a gate camera
+    observed_at: datetime | None = None
+    fetched_at: datetime | None = None
 
 
 def _forecast_status(avg_occupancy: float) -> LotStatus:
@@ -82,13 +84,13 @@ async def get_occupancy(
         await session.execute(
             select(OccupancySnapshot)
             .where(OccupancySnapshot.lot_id == lot_id)
-            .order_by(OccupancySnapshot.fetched_at.desc())
+            .order_by(OccupancySnapshot.fetched_at.desc(), OccupancySnapshot.id.desc())
             .limit(1)
         )
     ).scalar_one_or_none()
     if snapshot is not None and snapshot.status != LotStatus.UNKNOWN:
-        age = now - snapshot.fetched_at
-        if age <= SNAPSHOT_MAX_AGE:
+        age = now - snapshot.observed_at
+        if timedelta(0) <= age <= SNAPSHOT_MAX_AGE:
             return OccupancyReading(
                 status=snapshot.status,
                 confidence=snapshot.confidence,
@@ -96,5 +98,7 @@ async def get_occupancy(
                 is_stale=age > STALE_AFTER,
                 freshness_minutes=age.total_seconds() / 60,
                 free_spots=snapshot.free_spots,
+                observed_at=snapshot.observed_at,
+                fetched_at=snapshot.fetched_at,
             )
     return await _forecast(session, lot_id, at) or unknown

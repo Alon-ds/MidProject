@@ -1,4 +1,4 @@
-# Appeals service (ערור דוחות חניה) — demo plan
+# Appeals service demo plan
 
 PRD v4.1, P2 extension: FR-15, FR-16, FR-17. The system never submits on the user's behalf: it fills
 the form in the user's own browser and the user presses "send" themselves.

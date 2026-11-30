@@ -20,9 +20,9 @@ from services.appeals_service.services.rules import (
     relevant_rules,
 )
 
-PLACEHOLDER = re.compile(r"\[[^\]]*(שם|תעודת זהות|השלם)[^\]]*\]")
-NAME_PLACEHOLDER = "[שם מלא]"
-ID_PLACEHOLDER = "[מספר תעודת זהות]"
+PLACEHOLDER = re.compile(r"\[[^\]]*(\u05e9\u05dd|\u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea|\u05d4\u05e9\u05dc\u05dd)[^\]]*\]")
+NAME_PLACEHOLDER = "[\u05e9\u05dd \u05de\u05dc\u05d0]"
+ID_PLACEHOLDER = "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]"
 
 
 @dataclass(frozen=True)
@@ -63,17 +63,17 @@ def review(
     questions: list[Question] = []
     warnings: list[str] = []
     labels = {
-        "ticket_number": "מספר הדוח",
-        "authority": "הרשות שהנפיקה את הדוח",
-        "violation_date": "תאריך העבירה",
-        "violation_reason": "סיבת הדוח",
+        "ticket_number": "\u05de\u05e1\u05e4\u05e8 \u05d4\u05d3\u05d5\u05d7",
+        "authority": "\u05d4\u05e8\u05e9\u05d5\u05ea \u05e9\u05d4\u05e0\u05e4\u05d9\u05e7\u05d4 \u05d0\u05ea \u05d4\u05d3\u05d5\u05d7",
+        "violation_date": "\u05ea\u05d0\u05e8\u05d9\u05da \u05d4\u05e2\u05d1\u05d9\u05e8\u05d4",
+        "violation_reason": "\u05e1\u05d9\u05d1\u05ea \u05d4\u05d3\u05d5\u05d7",
     }
     for name, label in labels.items():
         if not _value(fields, name):
-            questions.append(Question(f"field:{name}", f"חסר {label}. אנא השלם אותו בטופס.", True))
+            questions.append(Question(f"field:{name}", f"\u05d7\u05e1\u05e8 {label}. \u05d0\u05e0\u05d0 \u05d4\u05e9\u05dc\u05dd \u05d0\u05d5\u05ea\u05d5 \u05d1\u05d8\u05d5\u05e4\u05e1.", True))
         elif (fields.get(name) or {}).get("uncertain"):
             questions.append(
-                Question(f"field:{name}", f"{label} סומן כלא ודאי. אנא בדוק ותקן אם צריך.", True)
+                Question(f"field:{name}", f"{label} \u05e1\u05d5\u05de\u05df \u05db\u05dc\u05d0 \u05d5\u05d3\u05d0\u05d9. \u05d0\u05e0\u05d0 \u05d1\u05d3\u05d5\u05e7 \u05d5\u05ea\u05e7\u05df \u05d0\u05dd \u05e6\u05e8\u05d9\u05da.", True)
             )
 
     authority = _value(fields, "authority")
@@ -82,7 +82,7 @@ def review(
         route = load_rules().get(AUTHORITIES[authority].route_rule)
     elif authority:
         warnings.append(
-            "אין לנו כללים לרשות הזו. יש לבדוק מול הרשות את דרך ההגשה ואת המועד לפני השליחה."
+            "\u05d0\u05d9\u05df \u05dc\u05e0\u05d5 \u05db\u05dc\u05dc\u05d9\u05dd \u05dc\u05e8\u05e9\u05d5\u05ea \u05d4\u05d6\u05d5. \u05d9\u05e9 \u05dc\u05d1\u05d3\u05d5\u05e7 \u05de\u05d5\u05dc \u05d4\u05e8\u05e9\u05d5\u05ea \u05d0\u05ea \u05d3\u05e8\u05da \u05d4\u05d4\u05d2\u05e9\u05d4 \u05d5\u05d0\u05ea \u05d4\u05de\u05d5\u05e2\u05d3 \u05dc\u05e4\u05e0\u05d9 \u05d4\u05e9\u05dc\u05d9\u05d7\u05d4."
         )
 
     deadline = None
@@ -96,16 +96,16 @@ def review(
             questions.append(
                 Question(
                     "deadline",
-                    f"המועד המחושב להגשת בקשה לביטול ({deadline.deadline:%d/%m/%Y}) עבר. "
-                    "אם קיבלת את הדוח מאוחר יותר מתאריך העבירה, בדוק את המועד מול הרשות.",
+                    f"\u05d4\u05de\u05d5\u05e2\u05d3 \u05d4\u05de\u05d7\u05d5\u05e9\u05d1 \u05dc\u05d4\u05d2\u05e9\u05ea \u05d1\u05e7\u05e9\u05d4 \u05dc\u05d1\u05d9\u05d8\u05d5\u05dc ({deadline.deadline:%d/%m/%Y}) \u05e2\u05d1\u05e8. "
+                    "\u05d0\u05dd \u05e7\u05d9\u05d1\u05dc\u05ea \u05d0\u05ea \u05d4\u05d3\u05d5\u05d7 \u05de\u05d0\u05d5\u05d7\u05e8 \u05d9\u05d5\u05ea\u05e8 \u05de\u05ea\u05d0\u05e8\u05d9\u05da \u05d4\u05e2\u05d1\u05d9\u05e8\u05d4, \u05d1\u05d3\u05d5\u05e7 \u05d0\u05ea \u05d4\u05de\u05d5\u05e2\u05d3 \u05de\u05d5\u05dc \u05d4\u05e8\u05e9\u05d5\u05ea.",
                     True,
                 )
             )
         elif deadline and deadline.status == "soon":
-            warnings.append(f"נותרו {deadline.days_left} ימים בלבד עד המועד המחושב להגשה.")
+            warnings.append(f"\u05e0\u05d5\u05ea\u05e8\u05d5 {deadline.days_left} \u05d9\u05de\u05d9\u05dd \u05d1\u05dc\u05d1\u05d3 \u05e2\u05d3 \u05d4\u05de\u05d5\u05e2\u05d3 \u05d4\u05de\u05d7\u05d5\u05e9\u05d1 \u05dc\u05d4\u05d2\u05e9\u05d4.")
 
     if ground not in GROUNDS:
-        questions.append(Question("ground", "על איזה נימוק מבוססת הבקשה?", True))
+        questions.append(Question("ground", "\u05e2\u05dc \u05d0\u05d9\u05d6\u05d4 \u05e0\u05d9\u05de\u05d5\u05e7 \u05de\u05d1\u05d5\u05e1\u05e1\u05ea \u05d4\u05d1\u05e7\u05e9\u05d4?", True))
     else:
         g = GROUNDS[ground]
         if not (user_facts or "").strip():
@@ -114,7 +114,7 @@ def review(
             questions.append(
                 Question(
                     "evidence",
-                    f"איזו ראיה תוכל לצרף? (למשל: {g.evidence_hint}). אם אין, כתוב 'אין'.",
+                    f"\u05d0\u05d9\u05d6\u05d5 \u05e8\u05d0\u05d9\u05d4 \u05ea\u05d5\u05db\u05dc \u05dc\u05e6\u05e8\u05e3? (\u05dc\u05de\u05e9\u05dc: {g.evidence_hint}). \u05d0\u05dd \u05d0\u05d9\u05df, \u05db\u05ea\u05d5\u05d1 '\u05d0\u05d9\u05df'.",
                     False,
                 )
             )
@@ -153,37 +153,37 @@ def build_draft(
         for r in cited
     ]
 
-    vehicle = f"לרכב שמספרו {plate}" if plate else "לרכבי"
-    where = f" ב{location}" if location else ""
+    vehicle = f"\u05dc\u05e8\u05db\u05d1 \u05e9\u05de\u05e1\u05e4\u05e8\u05d5 {plate}" if plate else "\u05dc\u05e8\u05db\u05d1\u05d9"
+    where = f" \u05d1{location}" if location else ""
     lines = [
-        "לכבוד",
-        f"התובע העירוני, {authority_name}",
+        "\u05dc\u05db\u05d1\u05d5\u05d3",
+        f"\u05d4\u05ea\u05d5\u05d1\u05e2 \u05d4\u05e2\u05d9\u05e8\u05d5\u05e0\u05d9, {authority_name}",
         "",
-        f"הנדון: בקשה לביטול דוח חניה מספר {ticket}",
+        f"\u05d4\u05e0\u05d3\u05d5\u05df: \u05d1\u05e7\u05e9\u05d4 \u05dc\u05d1\u05d9\u05d8\u05d5\u05dc \u05d3\u05d5\u05d7 \u05d7\u05e0\u05d9\u05d4 \u05de\u05e1\u05e4\u05e8 {ticket}",
         "",
-        f'1. ביום {vdate:%d/%m/%Y} נרשם {vehicle} דוח חניה מספר {ticket}{where}, בגין "{reason}".',
-        f"2. אני מבקש/ת לבטל את הדוח מהנימוק הבא: {g.label}.",
-        f"3. העובדות: {user_facts.strip()}",
+        f'1. \u05d1\u05d9\u05d5\u05dd {vdate:%d/%m/%Y} \u05e0\u05e8\u05e9\u05dd {vehicle} \u05d3\u05d5\u05d7 \u05d7\u05e0\u05d9\u05d4 \u05de\u05e1\u05e4\u05e8 {ticket}{where}, \u05d1\u05d2\u05d9\u05df "{reason}".',
+        f"2. \u05d0\u05e0\u05d9 \u05de\u05d1\u05e7\u05e9/\u05ea \u05dc\u05d1\u05d8\u05dc \u05d0\u05ea \u05d4\u05d3\u05d5\u05d7 \u05de\u05d4\u05e0\u05d9\u05de\u05d5\u05e7 \u05d4\u05d1\u05d0: {g.label}.",
+        f"3. \u05d4\u05e2\u05d5\u05d1\u05d3\u05d5\u05ea: {user_facts.strip()}",
     ]
     n = 4
     evidence = str(answers.get("evidence") or "").strip()
-    if evidence and evidence != "אין":
-        lines.append(f"{n}. מצורפות ראיות: {evidence}")
+    if evidence and evidence != "\u05d0\u05d9\u05df":
+        lines.append(f"{n}. \u05de\u05e6\u05d5\u05e8\u05e4\u05d5\u05ea \u05e8\u05d0\u05d9\u05d5\u05ea: {evidence}")
         n += 1
     main = rules[g.rule_id]
-    lines.append(f"{n}. {_first_sentence(main.text)} [מקור: {main.title}]")
+    lines.append(f"{n}. {_first_sentence(main.text)} [\u05de\u05e7\u05d5\u05e8: {main.title}]")
     n += 1
     lines.append(
-        f"{n}. הבקשה מוגשת בתוך המועד: הדוח מיום {vdate:%d/%m/%Y}, והמועד המחושב להגשה "
-        f"הוא {deadline.deadline:%d/%m/%Y}. [מקור: {rules['gen-deadline'].title}]"
+        f"{n}. \u05d4\u05d1\u05e7\u05e9\u05d4 \u05de\u05d5\u05d2\u05e9\u05ea \u05d1\u05ea\u05d5\u05da \u05d4\u05de\u05d5\u05e2\u05d3: \u05d4\u05d3\u05d5\u05d7 \u05de\u05d9\u05d5\u05dd {vdate:%d/%m/%Y}, \u05d5\u05d4\u05de\u05d5\u05e2\u05d3 \u05d4\u05de\u05d7\u05d5\u05e9\u05d1 \u05dc\u05d4\u05d2\u05e9\u05d4 "
+        f"\u05d4\u05d5\u05d0 {deadline.deadline:%d/%m/%Y}. [\u05de\u05e7\u05d5\u05e8: {rules['gen-deadline'].title}]"
     )
     lines += [
         "",
-        "לאור האמור, אבקש לבטל את הדוח.",
+        "\u05dc\u05d0\u05d5\u05e8 \u05d4\u05d0\u05de\u05d5\u05e8, \u05d0\u05d1\u05e7\u05e9 \u05dc\u05d1\u05d8\u05dc \u05d0\u05ea \u05d4\u05d3\u05d5\u05d7.",
         "",
-        "בכבוד רב,",
+        "\u05d1\u05db\u05d1\u05d5\u05d3 \u05e8\u05d1,",
         NAME_PLACEHOLDER,
-        f"ת.ז. {ID_PLACEHOLDER}",
+        f"\u05ea.\u05d6. {ID_PLACEHOLDER}",
     ]
     return "\n".join(lines), citations
 

@@ -20,9 +20,9 @@ PKG = build_package(
     target="demo",
     authority="tel_aviv",
     fields={"ticket_number": {"value": "12345678"}, "vehicle_plate": {"value": "1234567"}},
-    letter="לכבוד התובע העירוני, נוסח הבקשה.",
+    letter="\u05dc\u05db\u05d1\u05d5\u05d3 \u05d4\u05ea\u05d5\u05d1\u05e2 \u05d4\u05e2\u05d9\u05e8\u05d5\u05e0\u05d9, \u05e0\u05d5\u05e1\u05d7 \u05d4\u05d1\u05e7\u05e9\u05d4.",
     text_hash="0" * 64,
-    full_name="ישראל ישראלי",
+    full_name="\u05d9\u05e9\u05e8\u05d0\u05dc \u05d9\u05e9\u05e8\u05d0\u05dc\u05d9",
     id_number="000000018",
 )
 
@@ -62,14 +62,14 @@ def _browser_check() -> None:
             }
             assert page.input_value("#ticket") == "12345678"
             assert page.input_value("#tz") == "000000018"
-            assert page.input_value("#reason") == "לכבוד התובע העירוני, נוסח הבקשה."
+            assert page.input_value("#reason") == "\u05dc\u05db\u05d1\u05d5\u05d3 \u05d4\u05ea\u05d5\u05d1\u05e2 \u05d4\u05e2\u05d9\u05e8\u05d5\u05e0\u05d9, \u05e0\u05d5\u05e1\u05d7 \u05d4\u05d1\u05e7\u05e9\u05d4."
             assert page.is_checked("#decl") is False  # the declaration stays for the user
             assert page.is_visible("#f") and page.is_hidden("#done")  # nothing was submitted
             assert page.locator("#j4p-autofill-panel").count() == 1
             # A second pass leaves values the user may have edited alone.
-            page.fill("#name", "שם אחר")
+            page.fill("#name", "\u05e9\u05dd \u05d0\u05d7\u05e8")
             appeal_autofill.fill_page(page, PKG["fields"])
-            assert page.input_value("#name") == "שם אחר"
+            assert page.input_value("#name") == "\u05e9\u05dd \u05d0\u05d7\u05e8"
         finally:
             browser.close()
 

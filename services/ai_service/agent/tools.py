@@ -25,20 +25,20 @@ ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
 HTTP_TIMEOUT_S = 10.0
 MAX_RADIUS_M = 5000
 NEUTRAL_PRICE_NORM = 0.5  # lot without a published tariff: neither cheap nor expensive
-ERROR_PREFIX = "שגיאה"
+ERROR_PREFIX = "\u05e9\u05d2\u05d9\u05d0\u05d4"
 
 # (text for the LLM, artifact: {"sources": [...], "pending_action": {...}})
 ToolOutput = tuple[str, dict[str, Any]]
 
 STATUS_HE: dict[LotStatus, str] = {
-    LotStatus.AVAILABLE: "פנוי",
-    LotStatus.LIMITED: "מקומות מוגבלים",
-    LotStatus.FULL: "מלא",
-    LotStatus.CLOSED: "סגור",
-    LotStatus.UNKNOWN: "אין נתון זמינות",
+    LotStatus.AVAILABLE: "\u05e4\u05e0\u05d5\u05d9",
+    LotStatus.LIMITED: "\u05de\u05e7\u05d5\u05de\u05d5\u05ea \u05de\u05d5\u05d2\u05d1\u05dc\u05d9\u05dd",
+    LotStatus.FULL: "\u05de\u05dc\u05d0",
+    LotStatus.CLOSED: "\u05e1\u05d2\u05d5\u05e8",
+    LotStatus.UNKNOWN: "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea",
 }
-DAYS_HE = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"]
-PACKAGE_HE = {"hourly": "שעתית", "daily": "יומית", "nightly": "לילית"}
+DAYS_HE = ["\u05e8\u05d0\u05e9\u05d5\u05df", "\u05e9\u05e0\u05d9", "\u05e9\u05dc\u05d9\u05e9\u05d9", "\u05e8\u05d1\u05d9\u05e2\u05d9", "\u05d7\u05de\u05d9\u05e9\u05d9", "\u05e9\u05d9\u05e9\u05d9", "\u05e9\u05d1\u05ea"]
+PACKAGE_HE = {"hourly": "\u05e9\u05e2\u05ea\u05d9\u05ea", "daily": "\u05d9\u05d5\u05de\u05d9\u05ea", "nightly": "\u05dc\u05d9\u05dc\u05d9\u05ea"}
 
 
 class ToolError(Exception):
@@ -53,14 +53,14 @@ def _parse_dt(value: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:
-        raise ToolError(f"פורמט זמן לא תקין '{value}', נדרש ISO 8601") from exc
+        raise ToolError(f"\u05e4\u05d5\u05e8\u05de\u05d8 \u05d6\u05de\u05df \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df '{value}', \u05e0\u05d3\u05e8\u05e9 ISO 8601") from exc
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=ISRAEL_TZ)
 
 
 def _time_range(start_at: str, end_at: str) -> tuple[datetime, datetime]:
     start, end = _parse_dt(start_at), _parse_dt(end_at)
     if end <= start:
-        raise ToolError("זמן הסיום חייב להיות אחרי זמן ההתחלה")
+        raise ToolError("\u05d6\u05de\u05df \u05d4\u05e1\u05d9\u05d5\u05dd \u05d7\u05d9\u05d9\u05d1 \u05dc\u05d4\u05d9\u05d5\u05ea \u05d0\u05d7\u05e8\u05d9 \u05d6\u05de\u05df \u05d4\u05d4\u05ea\u05d7\u05dc\u05d4")
     return start, end
 
 
@@ -70,7 +70,7 @@ _LOT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 def _safe_lot_id(value: str) -> str:
     """LLM-supplied ids go into a URL path: allowlist first, then percent-encode."""
     if not _LOT_ID.fullmatch(value):
-        raise ToolError("מזהה החניון לא תקין")
+        raise ToolError("\u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d5\u05df \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df")
     return quote(value, safe="")
 
 
@@ -78,7 +78,7 @@ def _parse_uuid(value: str, what: str) -> str:
     try:
         return str(uuid.UUID(value))
     except ValueError as exc:
-        raise ToolError(f"{what} לא תקין") from exc
+        raise ToolError(f"{what} \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df") from exc
 
 
 class _Downstream:
@@ -99,7 +99,7 @@ class _Downstream:
             try:
                 resp = await client.request(method, path, **kwargs)
             except httpx.HTTPError as exc:
-                raise ToolError(f"השירות {service} אינו זמין כרגע") from exc
+                raise ToolError(f"\u05d4\u05e9\u05d9\u05e8\u05d5\u05ea {service} \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2") from exc
         if resp.status_code >= 400:
             raise ToolError(self._describe(service, resp))
         return resp.json()
@@ -107,30 +107,30 @@ class _Downstream:
     @staticmethod
     def _describe(service: str, resp: httpx.Response) -> str:
         if resp.status_code == 404:
-            return f"{service}: הפריט המבוקש לא נמצא"
+            return f"{service}: \u05d4\u05e4\u05e8\u05d9\u05d8 \u05d4\u05de\u05d1\u05d5\u05e7\u05e9 \u05dc\u05d0 \u05e0\u05de\u05e6\u05d0"
         if resp.status_code in (401, 403):
-            return f"{service}: אין הרשאה לבצע את הפעולה"
+            return f"{service}: \u05d0\u05d9\u05df \u05d4\u05e8\u05e9\u05d0\u05d4 \u05dc\u05d1\u05e6\u05e2 \u05d0\u05ea \u05d4\u05e4\u05e2\u05d5\u05dc\u05d4"
         if resp.status_code >= 500:
-            return f"השירות {service} אינו זמין כרגע"
+            return f"\u05d4\u05e9\u05d9\u05e8\u05d5\u05ea {service} \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2"
         try:
             detail = resp.json()["error"]["message"]
         except (ValueError, KeyError, TypeError):
             detail = f"HTTP {resp.status_code}"
-        return f"{service}: הבקשה נדחתה ({detail})"
+        return f"{service}: \u05d4\u05d1\u05e7\u05e9\u05d4 \u05e0\u05d3\u05d7\u05ea\u05d4 ({detail})"
 
 
 def _freshness_note(lot: dict[str, Any]) -> str:
     if lot["source"] == "none":
-        return "אין נתון זמינות"
+        return "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea"
     minutes = lot.get("freshness_minutes")
-    age = f" (לפני {round(minutes)} דקות)" if minutes is not None else ""
+    age = f" (\u05dc\u05e4\u05e0\u05d9 {round(minutes)} \u05d3\u05e7\u05d5\u05ea)" if minutes is not None else ""
     if lot["is_stale"]:
         return ""  # staleness is stated inline with the status
     if lot["source"] == "forecast":
-        return "תחזית היסטורית, לא נתון חי"
+        return "\u05ea\u05d7\u05d6\u05d9\u05ea \u05d4\u05d9\u05e1\u05d8\u05d5\u05e8\u05d9\u05ea, \u05dc\u05d0 \u05e0\u05ea\u05d5\u05df \u05d7\u05d9"
     if lot["source"] == "sample":
-        return "נתוני דוגמה (דמו), לא נתון אמיתי"
-    return f"נתון עדכני{age}"
+        return "\u05e0\u05ea\u05d5\u05e0\u05d9 \u05d3\u05d5\u05d2\u05de\u05d4 (\u05d3\u05de\u05d5), \u05dc\u05d0 \u05e0\u05ea\u05d5\u05df \u05d0\u05de\u05d9\u05ea\u05d9"
+    return f"\u05e0\u05ea\u05d5\u05df \u05e2\u05d3\u05db\u05e0\u05d9{age}"
 
 
 def _lot_line(rank: int, lot: dict[str, Any], opt: RankedOption) -> str:
@@ -140,27 +140,27 @@ def _lot_line(rank: int, lot: dict[str, Any], opt: RankedOption) -> str:
     status_text = STATUS_HE[status]
     if lot["is_stale"] and status is not LotStatus.UNKNOWN:
         minutes = lot.get("freshness_minutes")
-        age = f"לפני {round(minutes)} דקות, " if minutes is not None else ""
-        status_text += f" ({age}נתון לא עדכני)"
+        age = f"\u05dc\u05e4\u05e0\u05d9 {round(minutes)} \u05d3\u05e7\u05d5\u05ea, " if minutes is not None else ""
+        status_text += f" ({age}\u05e0\u05ea\u05d5\u05df \u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9)"
     price = (
-        f"₪{lot['tariff_day']:g} לשעה (יום)"
+        f"₪{lot['tariff_day']:g} \u05dc\u05e9\u05e2\u05d4 (\u05d9\u05d5\u05dd)"
         if lot.get("tariff_day") is not None
-        else "אין נתון תעריף"
+        else "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05ea\u05e2\u05e8\u05d9\u05e3"
     )
     note = _freshness_note(lot)
     return (
-        f"{rank}. [חניון ציבורי] {lot['name']} (id={lot['id']}) | מרחק {opt.distance_m:.0f} מ' | "
-        f"סטטוס: {status_text} | {note + ' | ' if note else ''}תעריף: {price} | "
-        f"ציון {ranking.score(opt):.2f}"
+        f"{rank}. [\u05d7\u05e0\u05d9\u05d5\u05df \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9] {lot['name']} (id={lot['id']}) | \u05de\u05e8\u05d7\u05e7 {opt.distance_m:.0f} \u05de' | "
+        f"\u05e1\u05d8\u05d8\u05d5\u05e1: {status_text} | {note + ' | ' if note else ''}\u05ea\u05e2\u05e8\u05d9\u05e3: {price} | "
+        f"\u05e6\u05d9\u05d5\u05df {ranking.score(opt):.2f}"
     )
 
 
 def _listing_line(rank: int, item: dict[str, Any], opt: RankedOption) -> str:
     package = PACKAGE_HE.get(item["package_type"], item["package_type"])
     return (
-        f"{rank}. [חניה פרטית] (listing_id={item['id']}) | מרחק {opt.distance_m:.0f} מ' | "
-        f"סטטוס: זמינה בחלון הזמן המבוקש (לפי הזמינות שהבעלים פרסם) | חבילה {package} | "
-        f"מחיר כולל ₪{item['total']} | גישה: {item['access_type']} | ציון {ranking.score(opt):.2f}"
+        f"{rank}. [\u05d7\u05e0\u05d9\u05d4 \u05e4\u05e8\u05d8\u05d9\u05ea] (listing_id={item['id']}) | \u05de\u05e8\u05d7\u05e7 {opt.distance_m:.0f} \u05de' | "
+        f"\u05e1\u05d8\u05d8\u05d5\u05e1: \u05d6\u05de\u05d9\u05e0\u05d4 \u05d1\u05d7\u05dc\u05d5\u05df \u05d4\u05d6\u05de\u05df \u05d4\u05de\u05d1\u05d5\u05e7\u05e9 (\u05dc\u05e4\u05d9 \u05d4\u05d6\u05de\u05d9\u05e0\u05d5\u05ea \u05e9\u05d4\u05d1\u05e2\u05dc\u05d9\u05dd \u05e4\u05e8\u05e1\u05dd) | \u05d7\u05d1\u05d9\u05dc\u05d4 {package} | "
+        f"\u05de\u05d7\u05d9\u05e8 \u05db\u05d5\u05dc\u05dc ₪{item['total']} | \u05d2\u05d9\u05e9\u05d4: {item['access_type']} | \u05e6\u05d9\u05d5\u05df {ranking.score(opt):.2f}"
     )
 
 
@@ -194,23 +194,23 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         listings: list[dict[str, Any]] = []
         try:
             data = await api.request(
-                "החניונים הציבוריים", lots_url, "GET", "/v1/lots/search", params=lot_params
+                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd", lots_url, "GET", "/v1/lots/search", params=lot_params
             )
             lots = data["lots"]
         except ToolError as exc:
-            failures.append(f"חניונים ציבוריים: {exc} (לא זמין, אין נתונים עליהם)")
+            failures.append(f"\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05dd)")
         try:
             listings = await api.request(
-                "שוק החניות הפרטיות",
+                "\u05e9\u05d5\u05e7 \u05d4\u05d7\u05e0\u05d9\u05d5\u05ea \u05d4\u05e4\u05e8\u05d8\u05d9\u05d5\u05ea",
                 market_url,
                 "GET",
                 "/v1/listings/search",
                 params=listing_params,
             )
         except ToolError as exc:
-            failures.append(f"חניות פרטיות: {exc} (לא זמין, אין נתונים עליהן)")
+            failures.append(f"\u05d7\u05e0\u05d9\u05d5\u05ea \u05e4\u05e8\u05d8\u05d9\u05d5\u05ea: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05df)")
         if len(failures) == 2:
-            return _error("שני מקורות החיפוש אינם זמינים כרגע. " + " ".join(failures))
+            return _error("\u05e9\u05e0\u05d9 \u05de\u05e7\u05d5\u05e8\u05d5\u05ea \u05d4\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d0\u05d9\u05e0\u05dd \u05d6\u05de\u05d9\u05e0\u05d9\u05dd \u05db\u05e8\u05d2\u05e2. " + " ".join(failures))
 
         if max_price is not None:
             # lots search has no price filter; drop only lots whose known tariff exceeds the cap
@@ -263,33 +263,33 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             else:
                 lines.append(_listing_line(n, row, opt))
                 sources.append(f"listing:{row['id']}")
-        header = f"תוצאות חיפוש ({len(ranked)} אפשרויות, מהטובה לפחות טובה):"
+        header = f"\u05ea\u05d5\u05e6\u05d0\u05d5\u05ea \u05d7\u05d9\u05e4\u05d5\u05e9 ({len(ranked)} \u05d0\u05e4\u05e9\u05e8\u05d5\u05d9\u05d5\u05ea, \u05de\u05d4\u05d8\u05d5\u05d1\u05d4 \u05dc\u05e4\u05d7\u05d5\u05ea \u05d8\u05d5\u05d1\u05d4):"
         if not ranked:
-            header = "לא נמצאו אפשרויות חניה בטווח הנתון."
-        footer = (["הערה: " + " ".join(failures)] if failures else []) + [
-            "זמינות מוצגת רק כפי שמופיעה לעיל; אין לשער זמינות עבור 'אין נתון זמינות'."
+            header = "\u05dc\u05d0 \u05e0\u05de\u05e6\u05d0\u05d5 \u05d0\u05e4\u05e9\u05e8\u05d5\u05d9\u05d5\u05ea \u05d7\u05e0\u05d9\u05d4 \u05d1\u05d8\u05d5\u05d5\u05d7 \u05d4\u05e0\u05ea\u05d5\u05df."
+        footer = (["\u05d4\u05e2\u05e8\u05d4: " + " ".join(failures)] if failures else []) + [
+            "\u05d6\u05de\u05d9\u05e0\u05d5\u05ea \u05de\u05d5\u05e6\u05d2\u05ea \u05e8\u05e7 \u05db\u05e4\u05d9 \u05e9\u05de\u05d5\u05e4\u05d9\u05e2\u05d4 \u05dc\u05e2\u05d9\u05dc; \u05d0\u05d9\u05df \u05dc\u05e9\u05e2\u05e8 \u05d6\u05de\u05d9\u05e0\u05d5\u05ea \u05e2\u05d1\u05d5\u05e8 '\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea'."
         ]
         return "\n".join([header, *lines, *footer]), {"sources": sources}
 
     async def get_tariff_rules(lot_id: str = "", lot_name: str = "") -> ToolOutput:
         if not lot_id and not lot_name:
-            raise ToolError("יש לציין מזהה חניון או שם חניון")
+            raise ToolError("\u05d9\u05e9 \u05dc\u05e6\u05d9\u05d9\u05df \u05de\u05d6\u05d4\u05d4 \u05d7\u05e0\u05d9\u05d5\u05df \u05d0\u05d5 \u05e9\u05dd \u05d7\u05e0\u05d9\u05d5\u05df")
         parts: list[str] = []
         sources: list[str] = []
         if lot_id:
             lot = await api.request(
-                "החניונים הציבוריים", lots_url, "GET", f"/v1/lots/{_safe_lot_id(lot_id)}"
+                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd", lots_url, "GET", f"/v1/lots/{_safe_lot_id(lot_id)}"
             )
             day, night = lot.get("tariff_day"), lot.get("tariff_night")
             parts.append(
-                f"חניון {lot['name']} (id={lot['id']}): "
-                f"תעריף יום: {f'₪{day:g} לשעה' if day is not None else 'אין נתון'}; "
-                f"תעריף לילה: {f'₪{night:g} לשעה' if night is not None else 'אין נתון'}."
+                f"\u05d7\u05e0\u05d9\u05d5\u05df {lot['name']} (id={lot['id']}): "
+                f"\u05ea\u05e2\u05e8\u05d9\u05e3 \u05d9\u05d5\u05dd: {f'₪{day:g} \u05dc\u05e9\u05e2\u05d4' if day is not None else '\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df'}; "
+                f"\u05ea\u05e2\u05e8\u05d9\u05e3 \u05dc\u05d9\u05dc\u05d4: {f'₪{night:g} \u05dc\u05e9\u05e2\u05d4' if night is not None else '\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df'}."
             )
             sources.append(f"lot:{lot['id']}")
-            query = f"{lot['name']} תעריף שעות פעילות"
+            query = f"{lot['name']} \u05ea\u05e2\u05e8\u05d9\u05e3 \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea"
         else:
-            query = f"{lot_name} תעריף שעות פעילות"
+            query = f"{lot_name} \u05ea\u05e2\u05e8\u05d9\u05e3 \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea"
         result: RetrievalResult | None = None
         try:
             if ctx.retriever is not None:
@@ -297,56 +297,56 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             else:
                 result = await retrieve(query)
         except Exception:
-            parts.append("מאגר המסמכים אינו זמין כרגע, לכן אין מידע על שעות פעילות וכללים.")
+            parts.append("\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2, \u05dc\u05db\u05df \u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2 \u05e2\u05dc \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd.")
         else:
             if result.chunks:
                 for chunk in result.chunks:
-                    parts.append(f"מתוך המסמך {chunk.source}: {chunk.text}")
+                    parts.append(f"\u05de\u05ea\u05d5\u05da \u05d4\u05de\u05e1\u05de\u05da {chunk.source}: {chunk.text}")
                     if chunk.source not in sources:
                         sources.append(chunk.source)
             else:
                 parts.append(
-                    "אין מידע על שעות פעילות וכללים במאגר המסמכים עבור חניון זה (אין נתון)."
+                    "\u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2 \u05e2\u05dc \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd \u05d1\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd \u05e2\u05d1\u05d5\u05e8 \u05d7\u05e0\u05d9\u05d5\u05df \u05d6\u05d4 (\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df)."
                 )
         return "\n".join(parts), {"sources": sources}
 
     async def get_routine() -> ToolOutput:
         routines = await api.request(
-            "שירות המשתמשים", settings.USER_SERVICE_URL, "GET", "/v1/routines"
+            "\u05e9\u05d9\u05e8\u05d5\u05ea \u05d4\u05de\u05e9\u05ea\u05de\u05e9\u05d9\u05dd", settings.USER_SERVICE_URL, "GET", "/v1/routines"
         )
         if not routines:
-            return "אין שגרה שמורה למשתמש.", {"sources": ["user-routines"]}
+            return "\u05d0\u05d9\u05df \u05e9\u05d2\u05e8\u05d4 \u05e9\u05de\u05d5\u05e8\u05d4 \u05dc\u05de\u05e9\u05ea\u05de\u05e9.", {"sources": ["user-routines"]}
         lines = [
-            f"- {r['label'] or 'ללא שם'}: יום {DAYS_HE[r['day_of_week']]} ב-{r['departure_time']}, "
-            f"יעד {r['destination_lat']}, {r['destination_lon']}"
+            f"- {r['label'] or '\u05dc\u05dc\u05d0 \u05e9\u05dd'}: \u05d9\u05d5\u05dd {DAYS_HE[r['day_of_week']]} \u05d1-{r['departure_time']}, "
+            f"\u05d9\u05e2\u05d3 {r['destination_lat']}, {r['destination_lon']}"
             for r in routines
         ]
-        return "השגרה השמורה של המשתמש:\n" + "\n".join(lines), {"sources": ["user-routines"]}
+        return "\u05d4\u05e9\u05d2\u05e8\u05d4 \u05d4\u05e9\u05de\u05d5\u05e8\u05d4 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9:\n" + "\n".join(lines), {"sources": ["user-routines"]}
 
     async def get_quote(listing_id: str, start_at: str, end_at: str) -> ToolOutput:
-        listing = _parse_uuid(listing_id, "מזהה החניה")
+        listing = _parse_uuid(listing_id, "\u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d4")
         start, end = _time_range(start_at, end_at)
         quote = await api.request(
-            "שוק החניות הפרטיות",
+            "\u05e9\u05d5\u05e7 \u05d4\u05d7\u05e0\u05d9\u05d5\u05ea \u05d4\u05e4\u05e8\u05d8\u05d9\u05d5\u05ea",
             market_url,
             "POST",
             "/v1/quotes",
             json={"listing_id": listing, "start_at": start.isoformat(), "end_at": end.isoformat()},
         )
         text = (
-            f"הצעת מחיר (quote_id={quote['id']}): חניה {quote['listing_id']}, "
-            f'{quote["start_at"]} עד {quote["end_at"]}, סה"כ ₪{quote["total"]}. '
-            f"תקפה עד {quote['expires_at']}. ההצעה אינה הזמנה; נדרש אישור מפורש של המשתמש."
+            f"\u05d4\u05e6\u05e2\u05ea \u05de\u05d7\u05d9\u05e8 (quote_id={quote['id']}): \u05d7\u05e0\u05d9\u05d4 {quote['listing_id']}, "
+            f'{quote["start_at"]} \u05e2\u05d3 {quote["end_at"]}, \u05e1\u05d4"\u05db ₪{quote["total"]}. '
+            f"\u05ea\u05e7\u05e4\u05d4 \u05e2\u05d3 {quote['expires_at']}. \u05d4\u05d4\u05e6\u05e2\u05d4 \u05d0\u05d9\u05e0\u05d4 \u05d4\u05d6\u05de\u05e0\u05d4; \u05e0\u05d3\u05e8\u05e9 \u05d0\u05d9\u05e9\u05d5\u05e8 \u05de\u05e4\u05d5\u05e8\u05e9 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9."
         )
         return text, {"sources": [f"listing:{listing}"]}
 
     async def create_hold(quote_id: str) -> ToolOutput:
-        quote = _parse_uuid(quote_id, "מזהה הצעת המחיר")
+        quote = _parse_uuid(quote_id, "\u05de\u05d6\u05d4\u05d4 \u05d4\u05e6\u05e2\u05ea \u05d4\u05de\u05d7\u05d9\u05e8")
         # Autonomous booking is a non-goal: no POST /v1/bookings here. The UI asks the user
         # to confirm and then calls the marketplace directly.
         return (
-            "ההזמנה הוכנה וממתינה לאישור מפורש של המשתמש בממשק. עדיין לא בוצעה הזמנה. "
-            "בקש מהמשתמש לאשר.",
+            "\u05d4\u05d4\u05d6\u05de\u05e0\u05d4 \u05d4\u05d5\u05db\u05e0\u05d4 \u05d5\u05de\u05de\u05ea\u05d9\u05e0\u05d4 \u05dc\u05d0\u05d9\u05e9\u05d5\u05e8 \u05de\u05e4\u05d5\u05e8\u05e9 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9 \u05d1\u05de\u05de\u05e9\u05e7. \u05e2\u05d3\u05d9\u05d9\u05df \u05dc\u05d0 \u05d1\u05d5\u05e6\u05e2\u05d4 \u05d4\u05d6\u05de\u05e0\u05d4. "
+            "\u05d1\u05e7\u05e9 \u05de\u05d4\u05de\u05e9\u05ea\u05de\u05e9 \u05dc\u05d0\u05e9\u05e8.",
             {"pending_action": {"type": "confirm_booking", "quote_id": quote}},
         )
 
@@ -357,7 +357,7 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             except ToolError as exc:
                 return _error(str(exc))
             except Exception:
-                return _error("אירעה תקלה בלתי צפויה בכלי")
+                return _error("\u05d0\u05d9\u05e8\u05e2\u05d4 \u05ea\u05e7\u05dc\u05d4 \u05d1\u05dc\u05ea\u05d9 \u05e6\u05e4\u05d5\u05d9\u05d4 \u05d1\u05db\u05dc\u05d9")
 
         safe.__name__ = fn.__name__
         return safe
@@ -366,26 +366,26 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
     specs: list[tuple[Callable[..., Awaitable[ToolOutput]], str]] = [
         (
             search_parking,
-            "חיפוש חניה ליד יעד: חניונים ציבוריים וחניות פרטיות, מדורגים. "
-            "destination_lat/lon: קואורדינטות היעד (מקומות מוכרים: " + places + "). "
-            "radius_m: רדיוס במטרים. start_at/end_at: זמנים ב-ISO 8601 (שעון ישראל). "
-            "max_price: תקרת מחיר אופציונלית.",
+            "\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d7\u05e0\u05d9\u05d4 \u05dc\u05d9\u05d3 \u05d9\u05e2\u05d3: \u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd \u05d5\u05d7\u05e0\u05d9\u05d5\u05ea \u05e4\u05e8\u05d8\u05d9\u05d5\u05ea, \u05de\u05d3\u05d5\u05e8\u05d2\u05d9\u05dd. "
+            "destination_lat/lon: \u05e7\u05d5\u05d0\u05d5\u05e8\u05d3\u05d9\u05e0\u05d8\u05d5\u05ea \u05d4\u05d9\u05e2\u05d3 (\u05de\u05e7\u05d5\u05de\u05d5\u05ea \u05de\u05d5\u05db\u05e8\u05d9\u05dd: " + places + "). "
+            "radius_m: \u05e8\u05d3\u05d9\u05d5\u05e1 \u05d1\u05de\u05d8\u05e8\u05d9\u05dd. start_at/end_at: \u05d6\u05de\u05e0\u05d9\u05dd \u05d1-ISO 8601 (\u05e9\u05e2\u05d5\u05df \u05d9\u05e9\u05e8\u05d0\u05dc). "
+            "max_price: \u05ea\u05e7\u05e8\u05ea \u05de\u05d7\u05d9\u05e8 \u05d0\u05d5\u05e4\u05e6\u05d9\u05d5\u05e0\u05dc\u05d9\u05ea.",
         ),
         (
             get_tariff_rules,
-            "תעריפים, שעות פעילות וכללים של חניון. lot_id: מזהה החניון (אם ידוע, מתוצאות "
-            "חיפוש); lot_name: שם החניון לחיפוש במאגר המסמכים.",
+            "\u05ea\u05e2\u05e8\u05d9\u05e4\u05d9\u05dd, \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd \u05e9\u05dc \u05d7\u05e0\u05d9\u05d5\u05df. lot_id: \u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d5\u05df (\u05d0\u05dd \u05d9\u05d3\u05d5\u05e2, \u05de\u05ea\u05d5\u05e6\u05d0\u05d5\u05ea "
+            "\u05d7\u05d9\u05e4\u05d5\u05e9); lot_name: \u05e9\u05dd \u05d4\u05d7\u05e0\u05d9\u05d5\u05df \u05dc\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d1\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd.",
         ),
-        (get_routine, "שגרת הנסיעות השמורה של המשתמש המחובר."),
+        (get_routine, "\u05e9\u05d2\u05e8\u05ea \u05d4\u05e0\u05e1\u05d9\u05e2\u05d5\u05ea \u05d4\u05e9\u05de\u05d5\u05e8\u05d4 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9 \u05d4\u05de\u05d7\u05d5\u05d1\u05e8."),
         (
             get_quote,
-            "הצעת מחיר לחניה פרטית. listing_id: מזהה החניה (listing_id מתוצאות החיפוש). "
-            "start_at/end_at ב-ISO 8601. ההצעה אינה הזמנה.",
+            "\u05d4\u05e6\u05e2\u05ea \u05de\u05d7\u05d9\u05e8 \u05dc\u05d7\u05e0\u05d9\u05d4 \u05e4\u05e8\u05d8\u05d9\u05ea. listing_id: \u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d4 (listing_id \u05de\u05ea\u05d5\u05e6\u05d0\u05d5\u05ea \u05d4\u05d7\u05d9\u05e4\u05d5\u05e9). "
+            "start_at/end_at \u05d1-ISO 8601. \u05d4\u05d4\u05e6\u05e2\u05d4 \u05d0\u05d9\u05e0\u05d4 \u05d4\u05d6\u05de\u05e0\u05d4.",
         ),
         (
             create_hold,
-            "מכין הזמנה לאישור המשתמש (אינו מבצע הזמנה). quote_id: מזהה הצעת המחיר "
-            "מ-get_quote. השתמש רק אחרי שהמשתמש ביקש להזמין.",
+            "\u05de\u05db\u05d9\u05df \u05d4\u05d6\u05de\u05e0\u05d4 \u05dc\u05d0\u05d9\u05e9\u05d5\u05e8 \u05d4\u05de\u05e9\u05ea\u05de\u05e9 (\u05d0\u05d9\u05e0\u05d5 \u05de\u05d1\u05e6\u05e2 \u05d4\u05d6\u05de\u05e0\u05d4). quote_id: \u05de\u05d6\u05d4\u05d4 \u05d4\u05e6\u05e2\u05ea \u05d4\u05de\u05d7\u05d9\u05e8 "
+            "\u05de-get_quote. \u05d4\u05e9\u05ea\u05de\u05e9 \u05e8\u05e7 \u05d0\u05d7\u05e8\u05d9 \u05e9\u05d4\u05de\u05e9\u05ea\u05de\u05e9 \u05d1\u05d9\u05e7\u05e9 \u05dc\u05d4\u05d6\u05de\u05d9\u05df.",
         ),
     ]
     return {

@@ -6,8 +6,21 @@ export function statusLabel(status: LotStatus): string {
   return he.status[status] ?? he.status.UNKNOWN;
 }
 
-function tariff(value: number | null): string {
-  return value === null ? he.lot.noTariff : `${he.common.shekel}${value} ${he.lot.perHour}`;
+function tariff(text: string | null | undefined, value: number | null | undefined, unit = "") {
+  if (text?.trim()) return text;
+  if (value == null) return null;
+  const price = `${he.common.shekel}${value}`;
+  return unit ? `${price} ${unit}` : price;
+}
+
+function LotFact({ label, value }: { label: string; value?: string | number | null }) {
+  if (value == null || (typeof value === "string" && !value.trim())) return null;
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd style={{ whiteSpace: "pre-wrap" }}>{value}</dd>
+    </>
+  );
 }
 
 export function LotCard({ lot, selected }: { lot: Lot; selected?: boolean }) {
@@ -44,16 +57,25 @@ export function LotCard({ lot, selected }: { lot: Lot; selected?: boolean }) {
       )}
 
       <dl className="facts">
+        <LotFact label={he.lot.address} value={lot.address} />
+        <LotFact label={he.lot.openingHours} value={lot.opening_hours} />
+        <LotFact label={he.lot.capacity} value={lot.capacity} />
         {lot.free_spots != null && lot.capacity != null && !forecast && !noData && (
           <>
             <dt>{he.lot.freeSpots}</dt>
             <dd data-testid="free-spots">{he.lot.freeSpotsValue(lot.free_spots, lot.capacity)}</dd>
           </>
         )}
-        <dt>{he.lot.tariffDay}</dt>
-        <dd>{tariff(lot.tariff_day)}</dd>
-        <dt>{he.lot.tariffNight}</dt>
-        <dd>{tariff(lot.tariff_night)}</dd>
+        <LotFact
+          label={he.lot.tariffDay}
+          value={tariff(lot.tariff_day_text, lot.tariff_day, he.lot.perHour) ?? he.lot.noTariff}
+        />
+        <LotFact
+          label={he.lot.tariffNight}
+          value={tariff(lot.tariff_night_text, lot.tariff_night, he.lot.perHour) ?? he.lot.noTariff}
+        />
+        <LotFact label={he.lot.tariffDaily} value={tariff(lot.tariff_daily_text, lot.tariff_daily)} />
+        <LotFact label={he.lot.tariffNotes} value={lot.tariff_notes} />
         {lot.distance_m !== null && (
           <>
             <dt>{he.lot.distance}</dt>

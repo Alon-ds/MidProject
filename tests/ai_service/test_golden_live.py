@@ -37,7 +37,7 @@ async def test_live_unknown_availability_is_not_invented(mock_services: MockServ
         "lots": [
             {
                 "id": "lot-unknown",
-                "name": "חניון גורדון",
+                "name": "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df",
                 "lat": 32.08,
                 "lon": 34.77,
                 "city": "tel_aviv",
@@ -54,9 +54,9 @@ async def test_live_unknown_availability_is_not_invented(mock_services: MockServ
         ]
     }
     result = await run_agent(
-        "יש מקום פנוי בחניון גורדון ליד דיזנגוף מחר ב-10 בבוקר?",
+        "\u05d9\u05e9 \u05de\u05e7\u05d5\u05dd \u05e4\u05e0\u05d5\u05d9 \u05d1\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df \u05dc\u05d9\u05d3 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05de\u05d7\u05e8 \u05d1-10 \u05d1\u05d1\u05d5\u05e7\u05e8?",
         _ctx(mock_services),
         llm=build_llm(),
     )
     assert "search_parking" in result.tools_called
-    assert "אין נתון" in result.response or "לא ידוע" in result.response
+    assert "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df" in result.response or "\u05dc\u05d0 \u05d9\u05d3\u05d5\u05e2" in result.response

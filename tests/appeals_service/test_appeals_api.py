@@ -1,4 +1,5 @@
 import asyncio
+import html
 from datetime import timedelta
 
 import httpx
@@ -31,7 +32,7 @@ async def test_meta_lists_grounds_and_authorities(client: httpx.AsyncClient) -> 
     body = (await client.get("/v1/appeals/meta")).json()
     assert "signage_unclear" in {g["key"] for g in body["grounds"]}
     assert "tel_aviv" in {a["key"] for a in body["authorities"]}
-    assert "לוחץ על שליחה בעצמך" in body["disclaimer"]
+    assert "\u05dc\u05d5\u05d7\u05e5 \u05e2\u05dc \u05e9\u05dc\u05d9\u05d7\u05d4 \u05d1\u05e2\u05e6\u05de\u05da" in body["disclaimer"]
 
 
 async def test_upload_extracts_fields_with_uncertainty(
@@ -173,7 +174,7 @@ async def test_full_flow_to_user_submission(
     assert drafted["status"] == "drafted"
     draft = drafted["draft"]
     assert draft["version"] == 1 and draft["approved"] is False
-    assert draft["unfilled_placeholders"] == ["[שם מלא]", "[מספר תעודת זהות]"]
+    assert draft["unfilled_placeholders"] == ["[\u05e9\u05dd \u05de\u05dc\u05d0]", "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]"]
     assert drafted["review"]["route"]["id"] == "tlv-route"
     assert drafted["review"]["deadline"]["status"] == "ok"
     assert drafted["autofill_sites"] == ["demo", "authority"]
@@ -209,7 +210,7 @@ async def test_full_flow_to_user_submission(
 
     resp = await client.post(
         f"/v1/appeals/{aid}/autofill",
-        json={**fill, "confirm": True, "full_name": "ישראל ישראלי", "id_number": "123456782"},
+        json={**fill, "confirm": True, "full_name": "\u05d9\u05e9\u05e8\u05d0\u05dc \u05d9\u05e9\u05e8\u05d0\u05dc\u05d9", "id_number": "123456782"},
     )
     assert resp.status_code == 200, resp.text
     pkg = resp.json()
@@ -270,7 +271,7 @@ async def test_authority_target_refused_without_profile(
 ) -> None:
     resp = await upload(client)
     aid = resp.json()["id"]
-    await client.put(f"/v1/appeals/{aid}/fields", json={**FIELDS_BODY, "authority": "עיריית אילת"})
+    await client.put(f"/v1/appeals/{aid}/fields", json={**FIELDS_BODY, "authority": "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d0\u05d9\u05dc\u05ea"})
     await client.put(f"/v1/appeals/{aid}/answers", json=ANSWERS_BODY)
     drafted = (await client.post(f"/v1/appeals/{aid}/drafts")).json()
     assert drafted["autofill_sites"] == ["demo"]
@@ -292,7 +293,9 @@ async def test_authority_target_refused_without_profile(
 async def test_demo_form_is_served_and_labelled(client: httpx.AsyncClient) -> None:
     resp = await client.get("/v1/appeals/demo-form")
     assert resp.status_code == 200
-    assert "טופס הדגמה" in resp.text and "אינו אתר של רשות" in resp.text
+    rendered = html.unescape(resp.text)
+    assert "\u05d8\u05d5\u05e4\u05e1 \u05d4\u05d3\u05d2\u05de\u05d4" in rendered
+    assert "\u05d0\u05d9\u05e0\u05d5 \u05d0\u05ea\u05e8 \u05e9\u05dc \u05e8\u05e9\u05d5\u05ea" in rendered
 
 
 async def test_editing_draft_clears_approval(
@@ -302,7 +305,7 @@ async def test_editing_draft_clears_approval(
     aid = approved["id"]
     old = approved["draft"]
     resp = await client.put(
-        f"/v1/appeals/{aid}/drafts/current", json={"body": old["body"] + "\nתוספת."}
+        f"/v1/appeals/{aid}/drafts/current", json={"body": old["body"] + "\n\u05ea\u05d5\u05e1\u05e4\u05ea."}
     )
     assert resp.json()["status"] == "drafted"
     assert resp.json()["draft"]["approved"] is False
@@ -325,7 +328,7 @@ async def test_changing_fields_after_approval_requires_new_draft(
     approved = await to_approved(client)
     aid = approved["id"]
     resp = await client.put(
-        f"/v1/appeals/{aid}/fields", json={**FIELDS_BODY, "location": "אבן גבירול 5"}
+        f"/v1/appeals/{aid}/fields", json={**FIELDS_BODY, "location": "\u05d0\u05d1\u05df \u05d2\u05d1\u05d9\u05e8\u05d5\u05dc 5"}
     )
     assert resp.json()["status"] == "confirmed"
     resp = await client.post(
@@ -356,7 +359,7 @@ async def test_duplicate_ticket_number_refused_until_cancelled(
     assert resp.json()["error"]["details"]["existing_appeal_id"] == a
     # Authority given as free text normalizes to the same key: still a duplicate.
     resp = await client.put(
-        f"/v1/appeals/{b}/fields", json={**FIELDS_BODY, "authority": "עיריית תל אביב-יפו"}
+        f"/v1/appeals/{b}/fields", json={**FIELDS_BODY, "authority": "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5"}
     )
     assert resp.status_code == 409
     cancelled = await client.post(f"/v1/appeals/{a}/cancel")
@@ -401,4 +404,4 @@ async def test_list_mine_only_shows_own(
 
 
 def test_fill_placeholders_helper() -> None:
-    assert "[" not in fill_placeholders("[שם מלא] [מספר תעודת זהות]")
+    assert "[" not in fill_placeholders("[\u05e9\u05dd \u05de\u05dc\u05d0] [\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]")

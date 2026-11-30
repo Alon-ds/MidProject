@@ -1,4 +1,4 @@
-"""Seed a demo-ready dataset: users, listings, bookings, occupancy history, routines.
+"""Seed demo users, listings, bookings, and routines.
 
 Usage: ``python -m scripts.seed_demo`` (uses DATABASE_URL). Idempotent: every row is looked up
 by a natural key (user google_sub, listing host+location, booking idempotency key, ...) before
@@ -24,9 +24,6 @@ from services.shared.models import (
     Booking,
     BookingStatus,
     Listing,
-    LotStat,
-    LotStatus,
-    OccupancySnapshot,
     PackageType,
     Payment,
     PaymentStatus,
@@ -93,8 +90,8 @@ BOOKINGS = [
 ]
 
 ROUTINES = [
-    ("עבודה", 0, "08:30", 32.0853, 34.7818),  # Sunday, Azrieli area
-    ("חדר כושר", 3, "18:00", 32.0786, 34.7740),  # Wednesday evening
+    ("\u05e2\u05d1\u05d5\u05d3\u05d4", 0, "08:30", 32.0853, 34.7818),  # Sunday, Azrieli area
+    ("\u05d7\u05d3\u05e8 \u05db\u05d5\u05e9\u05e8", 3, "18:00", 32.0786, 34.7740),  # Wednesday evening
 ]
 
 
@@ -199,52 +196,6 @@ async def _seed_bookings(
     return created
 
 
-async def _seed_occupancy_history(session: AsyncSession, now: datetime) -> int:
-    """24 hourly snapshots per lot, ending an hour before its earliest reading."""
-    created = 0
-    lot_ids = (await session.execute(select(PublicLot.id))).scalars().all()
-    for lot_id in lot_ids:
-        has_history = await session.scalar(
-            select(func.count())
-            .select_from(OccupancySnapshot)
-            .where(OccupancySnapshot.lot_id == lot_id, OccupancySnapshot.source == "history")
-        )
-        if has_history:
-            continue
-        latest = await session.scalar(
-            select(func.min(OccupancySnapshot.fetched_at)).where(OccupancySnapshot.lot_id == lot_id)
-        )
-        end = (latest or now) - timedelta(hours=1)
-        stats = {
-            (s.day_of_week, s.hour): s.avg_occupancy
-            for s in (await session.execute(select(LotStat).where(LotStat.lot_id == lot_id)))
-            .scalars()
-            .all()
-        }
-        for h in range(24):
-            at = end - timedelta(hours=h)
-            occ = stats.get((at.weekday(), at.hour), 0.5)
-            status = (
-                LotStatus.FULL
-                if occ >= 0.9
-                else LotStatus.LIMITED
-                if occ >= 0.6
-                else LotStatus.AVAILABLE
-            )
-            session.add(
-                OccupancySnapshot(
-                    lot_id=lot_id,
-                    observed_at=at,
-                    fetched_at=at,
-                    status=status,
-                    confidence=0.8,
-                    source="history",
-                )
-            )
-            created += 1
-    return created
-
-
 async def _seed_routines(session: AsyncSession, driver: User) -> int:
     created = 0
     for label, day, hhmm, lat, lon in ROUTINES:
@@ -289,7 +240,6 @@ async def seed(session: AsyncSession, now: datetime | None = None) -> dict[str, 
         new_listings += is_new
     summary["listings"] = new_listings
     summary["bookings"] = await _seed_bookings(session, users, listings, now)
-    summary["occupancy_snapshots"] = await _seed_occupancy_history(session, now)
     summary["routines"] = await _seed_routines(session, users[DRIVER])
     await session.commit()
     return summary
