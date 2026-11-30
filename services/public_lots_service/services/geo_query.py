@@ -13,11 +13,6 @@ def distance_m(lat: float, lon: float) -> ColumnElement[float]:
     lon_delta = func.radians(PublicLot.lon - lon)
     half_lat = func.sin(lat_delta / 2)
     half_lon = func.sin(lon_delta / 2)
-    a = (
-        half_lat * half_lat
-        + func.cos(func.radians(lat))
-        * func.cos(func.radians(PublicLot.lat))
-        * half_lon
-        * half_lon
-    )
+    cos_product = func.cos(func.radians(lat)) * func.cos(func.radians(PublicLot.lat))
+    a = half_lat * half_lat + cos_product * half_lon * half_lon
     return 2 * EARTH_RADIUS_M * func.asin(func.sqrt(func.least(1.0, func.greatest(0.0, a))))
