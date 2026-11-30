@@ -23,19 +23,32 @@ def internal_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
+async def host(make_user: Callable[..., Awaitable[User]]) -> User:
+    return await make_user(roles=["driver", "host"])
+
+
+@pytest.fixture
 async def host_client(
-    make_user: Callable[..., Awaitable[User]],
+    host: User,
     authed_client_factory: Callable[..., httpx.AsyncClient],
 ) -> AsyncGenerator[httpx.AsyncClient]:
-    host = await make_user(roles=["driver", "host"])
     async with authed_client_factory(app, host) as client:
         yield client
 
 
+async def assign_gate_operator(session: AsyncSession, lot_id: str, host: User) -> None:
+    lot = await session.get(PublicLot, lot_id)
+    assert lot is not None
+    lot.gate_operator_id = host.id
+    await session.commit()
+
+
 @pytest.fixture
-async def gate_lot(db_session: AsyncSession, host_client: httpx.AsyncClient) -> str:
+async def gate_lot(
+    db_session: AsyncSession, host_client: httpx.AsyncClient, host: User
+) -> str:
     await add_lot(db_session, "gate", 32.0853, 34.7818)
-    await db_session.commit()
+    await assign_gate_operator(db_session, "gate", host)
     r = await host_client.put("/v1/lots/gate/gate", json={"capacity": 100, "occupied": 0})
     assert r.status_code == 200, r.text
     return "gate"
@@ -72,10 +85,13 @@ async def test_enter_takes_a_spot_and_exit_gives_it_back(
 
 
 async def test_status_follows_the_count(
-    anon_client: httpx.AsyncClient, host_client: httpx.AsyncClient, db_session: AsyncSession
+    anon_client: httpx.AsyncClient,
+    host_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    host: User,
 ):
     await add_lot(db_session, "small", 32.0853, 34.7818)
-    await db_session.commit()
+    await assign_gate_operator(db_session, "small", host)
     await host_client.put("/v1/lots/small/gate", json={"capacity": 10, "occupied": 8})
     r = await anon_client.post("/v1/lots/small/events", json=event("entered"), headers=KEY)
     assert r.json()["status"] == "LIMITED" and r.json()["free_spots"] == 1
@@ -87,10 +103,13 @@ async def test_status_follows_the_count(
 
 
 async def test_count_is_clamped_to_capacity_and_zero(
-    anon_client: httpx.AsyncClient, host_client: httpx.AsyncClient, db_session: AsyncSession
+    anon_client: httpx.AsyncClient,
+    host_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    host: User,
 ):
     await add_lot(db_session, "tiny", 32.0853, 34.7818)
-    await db_session.commit()
+    await assign_gate_operator(db_session, "tiny", host)
     await host_client.put("/v1/lots/tiny/gate", json={"capacity": 1, "occupied": 0})
     r = await anon_client.post("/v1/lots/tiny/events", json=event("exited"), headers=KEY)
     assert r.json()["occupied"] == 0
@@ -165,7 +184,10 @@ async def test_bad_event_payload_is_rejected(anon_client: httpx.AsyncClient, gat
 
 
 async def test_gate_config_is_host_only(
-    authed_client: httpx.AsyncClient, host_client: httpx.AsyncClient, db_session: AsyncSession
+    authed_client: httpx.AsyncClient,
+    host_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    host: User,
 ):
     await add_lot(db_session, "cfg", 32.0853, 34.7818)
     await db_session.commit()
@@ -175,17 +197,27 @@ async def test_gate_config_is_host_only(
     assert r.status_code == 422
     r = await host_client.put("/v1/lots/nope/gate", json={"capacity": 10})
     assert r.status_code == 404
+    denied = await host_client.put("/v1/lots/cfg/gate", json={"capacity": 10, "occupied": 3})
+    assert denied.status_code == 403
+    await assign_gate_operator(db_session, "cfg", host)
     r = await host_client.put("/v1/lots/cfg/gate", json={"capacity": 10, "occupied": 3})
-    assert r.json()["free_spots"] == 7
+    assert r.status_code == 200 and r.json()["free_spots"] == 7
 
 
 async def test_gis_poll_does_not_overwrite_a_counted_lot(
-    db_session: AsyncSession, anon_client: httpx.AsyncClient, host_client: httpx.AsyncClient
+    db_session: AsyncSession,
+    anon_client: httpx.AsyncClient,
+    host_client: httpx.AsyncClient,
+    host: User,
 ):
     await ingest_lots(
         db_session, [GISLotRaw("7", "Gate lot", 32.08, 34.78, LotStatus.FULL, 12.0, 6.0)]
     )
-    await host_client.put("/v1/lots/tlv_7/gate", json={"capacity": 50, "occupied": 10})
+    await assign_gate_operator(db_session, "tlv_7", host)
+    configured = await host_client.put(
+        "/v1/lots/tlv_7/gate", json={"capacity": 50, "occupied": 10}
+    )
+    assert configured.status_code == 200
     counts = await ingest_lots(
         db_session,
         [
@@ -202,3 +234,52 @@ async def test_gis_poll_does_not_overwrite_a_counted_lot(
 async def test_plain_lots_have_no_count(host_client: httpx.AsyncClient, seeded_lots: list[str]):
     lot = (await host_client.get("/v1/lots/near")).json()
     assert lot["capacity"] is None and lot["free_spots"] is None
+
+
+async def test_gate_access_is_lot_specific(
+    db_session: AsyncSession,
+    host: User,
+    host_client: httpx.AsyncClient,
+    make_user: Callable[..., Awaitable[User]],
+    authed_client_factory: Callable[..., httpx.AsyncClient],
+) -> None:
+    await add_lot(db_session, "assigned", 32.0853, 34.7818)
+    await add_lot(db_session, "unassigned", 32.0853, 34.7818)
+    await assign_gate_operator(db_session, "assigned", host)
+
+    assert (await host_client.get("/v1/lots/assigned/gate/access")).status_code == 204
+    assert (await host_client.get("/v1/lots/unassigned/gate/access")).status_code == 403
+    assert (await host_client.get("/v1/lots/missing/gate/access")).status_code == 404
+
+    another = await make_user(roles=["driver", "host"])
+    async with authed_client_factory(app, another) as other_client:
+        assert (await other_client.get("/v1/lots/assigned/gate/access")).status_code == 403
+        denied = await other_client.put(
+            "/v1/lots/assigned/gate", json={"capacity": 5, "occupied": 3}
+        )
+        assert denied.status_code == 403
+
+    configured = await host_client.put(
+        "/v1/lots/assigned/gate", json={"capacity": 5, "occupied": 2}
+    )
+    assert configured.status_code == 200
+    assert configured.json()["free_spots"] == 3
+    untouched = await db_session.get(PublicLot, "unassigned")
+    await db_session.refresh(untouched)
+    assert untouched is not None and untouched.cv_enabled is False
+
+
+async def test_revoking_gate_operator_blocks_future_changes(
+    db_session: AsyncSession, host: User, host_client: httpx.AsyncClient
+) -> None:
+    await add_lot(db_session, "revoked", 32.0853, 34.7818)
+    await assign_gate_operator(db_session, "revoked", host)
+    assert (await host_client.get("/v1/lots/revoked/gate/access")).status_code == 204
+    lot = await db_session.get(PublicLot, "revoked")
+    assert lot is not None
+    lot.gate_operator_id = None
+    await db_session.commit()
+
+    assert (await host_client.get("/v1/lots/revoked/gate/access")).status_code == 403
+    denied = await host_client.put("/v1/lots/revoked/gate", json={"capacity": 10})
+    assert denied.status_code == 403
