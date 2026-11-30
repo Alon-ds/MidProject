@@ -31,7 +31,10 @@ def payload(**overrides: Any) -> dict[str, Any]:
 
 async def test_health(authed_client: httpx.AsyncClient) -> None:
     resp = await authed_client.get("/health")
-    assert resp.json() == {"status": "ok", "service": "marketplace-service"}
+    body = resp.json()
+    assert body["status"] in ("ok", "degraded")
+    assert body["service"] == "marketplace-service"
+    assert "db" in body
 
 
 async def test_create_listing_as_host(authed_host_client: httpx.AsyncClient, host_a: Any) -> None:

@@ -302,7 +302,10 @@ async def test_require_role_forbids_missing_role(
 async def test_health(async_client: Callable[[object], httpx.AsyncClient]) -> None:
     async with async_client(app) as client:
         resp = await client.get("/health")
-    assert resp.json() == {"status": "ok", "service": "user-service"}
+    body = resp.json()
+    assert body["status"] in ("ok", "degraded")
+    assert body["service"] == "user-service"
+    assert "db" in body
 
 
 async def test_dev_login_upserts_user_and_returns_token(

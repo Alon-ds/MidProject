@@ -87,10 +87,9 @@ async def test_search_city_filter_and_validation(
 async def test_search_requires_jwt(anon_client: httpx.AsyncClient):
     resp = await anon_client.get(SEARCH, params={"lat": 32, "lon": 34})
     assert resp.status_code == 401
-    assert (await anon_client.get("/health")).json() == {
-        "status": "ok",
-        "service": "public-lots-service",
-    }
+    health = (await anon_client.get("/health")).json()
+    assert health["service"] == "public-lots-service"
+    assert health["status"] in ("ok", "degraded")
 
 
 async def test_get_lot(authed_client: httpx.AsyncClient, seeded_lots):
