@@ -61,22 +61,34 @@ async def refresh_real_stats(
         return 0
     if since is not None and not await has_new_data(session, lot_ids, since):
         return -1
+    # GIS polls can repeat the same provider observation many times. Deduplicate
+    # in PostgreSQL, so the application does not hydrate every repeated snapshot.
+    # Prefer the most recently fetched copy if the provider corrected its status.
     rows = (
         await session.execute(
-            select(OccupancySnapshot).where(
+            select(
+                OccupancySnapshot.lot_id,
+                OccupancySnapshot.observed_at,
+                OccupancySnapshot.status,
+            )
+            .where(
                 OccupancySnapshot.lot_id.in_(lot_ids),
                 OccupancySnapshot.source == "live",
                 OccupancySnapshot.observed_at >= now - HISTORY_WINDOW,
                 OccupancySnapshot.status.in_(tuple(OCCUPANCY_VALUE)),
             )
+            .distinct(OccupancySnapshot.lot_id, OccupancySnapshot.observed_at)
+            .order_by(
+                OccupancySnapshot.lot_id,
+                OccupancySnapshot.observed_at,
+                OccupancySnapshot.fetched_at.desc(),
+                OccupancySnapshot.id.desc(),
+            )
         )
-    ).scalars()
-    unique: dict[tuple[str, datetime], LotStatus] = {}
-    for row in rows:
-        unique[(row.lot_id, row.observed_at)] = row.status
+    ).all()
 
     bins: dict[tuple[str, int, int], list[float]] = defaultdict(list)
-    for (lot_id, observed_at), status in unique.items():
+    for lot_id, observed_at, status in rows:
         local = observed_at.astimezone(LOCAL_TZ)
         bins[(lot_id, local.weekday(), local.hour)].append(OCCUPANCY_VALUE[status])
 
