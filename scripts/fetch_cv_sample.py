@@ -14,10 +14,8 @@ from pathlib import Path
 
 from services.shared.config import settings
 
-SAMPLE_URL = (
-    "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/"
-    "car-detection.mp4"
-)
+SAMPLE_BASE_URL = "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master"
+SAMPLE_URL = f"{SAMPLE_BASE_URL}/car-detection.mp4"
 ATTRIBUTION = (
     "car-detection.mp4 by Intel IoT DevKit (github.com/intel-iot-devkit/sample-videos), "
     "CC BY 4.0. Used unmodified as the Just4Park gate-camera demo clip.\n"
