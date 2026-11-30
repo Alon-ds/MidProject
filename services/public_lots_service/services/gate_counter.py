@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.shared.errors import NOT_FOUND, AppError
+from services.shared.errors import FORBIDDEN, NOT_FOUND, AppError
 from services.shared.models import (
     GateEvent,
     GateEventType,
@@ -56,15 +56,34 @@ def _snapshot(state: CountState, at: datetime, confidence: float) -> OccupancySn
     )
 
 
-async def configure(
-    session: AsyncSession, lot_id: str, *, enabled: bool, capacity: int, occupied: int
-) -> CountState:
-    """Turn counting on/off for a lot and set its capacity and current count. Commits."""
-    if occupied > capacity:
-        raise AppError("VALIDATION", "occupied cannot exceed capacity", 422)
-    lot = await session.get(PublicLot, lot_id, with_for_update=True)
+async def require_gate_operator(
+    session: AsyncSession, lot_id: str, user_id: uuid.UUID, *, lock: bool = False
+) -> PublicLot:
+    """Require an explicitly assigned lot operator; a host role alone is insufficient."""
+    stmt = select(PublicLot).where(PublicLot.id == lot_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    lot = (await session.execute(stmt)).scalar_one_or_none()
     if lot is None:
         raise AppError(NOT_FOUND, "Lot not found", 404)
+    if lot.gate_operator_id != user_id:
+        raise AppError(FORBIDDEN, "Not authorized to manage this parking lot", 403)
+    return lot
+
+
+async def configure(
+    session: AsyncSession,
+    lot_id: str,
+    *,
+    operator_id: uuid.UUID,
+    enabled: bool,
+    capacity: int,
+    occupied: int,
+) -> CountState:
+    """Turn counting on/off only for an assigned lot operator. Commits."""
+    if occupied > capacity:
+        raise AppError("VALIDATION", "occupied cannot exceed capacity", 422)
+    lot = await require_gate_operator(session, lot_id, operator_id, lock=True)
     lot.cv_enabled = enabled
     lot.capacity = capacity
     lot.occupied_count = occupied
