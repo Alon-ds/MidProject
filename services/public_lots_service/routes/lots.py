@@ -93,14 +93,18 @@ async def search(
     arrival = at or now
     min_lat, max_lat, min_lon, max_lon = bounding_box(lat, lon, radius_m)
     lots = (
-        await session.execute(
-            select(PublicLot).where(
-                PublicLot.city == city,
-                PublicLot.lat.between(min_lat, max_lat),
-                PublicLot.lon.between(min_lon, max_lon),
+        (
+            await session.execute(
+                select(PublicLot).where(
+                    PublicLot.city == city,
+                    PublicLot.lat.between(min_lat, max_lat),
+                    PublicLot.lon.between(min_lon, max_lon),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     candidates: list[tuple[PublicLot, float]] = []
     for lot in lots:
         distance = haversine_m(lat, lon, lot.lat, lot.lon)

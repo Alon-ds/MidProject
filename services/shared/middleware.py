@@ -47,7 +47,7 @@ def register_middleware(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def rate_limit(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
-        if settings.ENV == "test":
+        if settings.ENV in ("test", "dev"):
             return await call_next(request)
         client_ip = request.client.host if request.client else "unknown"
         now = time.monotonic()
