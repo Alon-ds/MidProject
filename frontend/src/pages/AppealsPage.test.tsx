@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
   upload: vi.fn(),
+  retryExtraction: vi.fn(),
   updateFields: vi.fn(),
   updateAnswers: vi.fn(),
   createDraft: vi.fn(),
@@ -67,6 +68,15 @@ const extracted: Appeal = {
   submitted_at: null,
   created_at: "2026-11-29T10:00:00Z",
   disclaimer: meta.disclaimer,
+};
+
+const extractionFailed: Appeal = {
+  ...extracted,
+  status: "uploaded",
+  extraction_ok: false,
+  fields: Object.fromEntries(
+    Object.keys(extracted.fields).map((key) => [key, field(null, 0, true)]),
+  ),
 };
 
 const drafted: Appeal = {
@@ -133,6 +143,18 @@ describe("AppealsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: t.upload }));
     expect(api.upload).toHaveBeenCalledWith(file);
     expect(await screen.findByText(t.stepFields)).toBeInTheDocument();
+  });
+
+  it("retries extraction from the stored document", async () => {
+    await openWith(extractionFailed);
+    api.retryExtraction.mockResolvedValue(extracted);
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "\u05e0\u05e1\u05d4 \u05dc\u05e7\u05e8\u05d5\u05d0 \u05d0\u05ea \u05d4\u05d3\u05d5\u05d7 \u05e9\u05d5\u05d1",
+      }),
+    );
+    expect(api.retryExtraction).toHaveBeenCalledWith("ap1");
+    expect(await screen.findByDisplayValue("12345678")).toBeInTheDocument();
   });
 
   it("marks uncertain fields and sends the corrected values", async () => {

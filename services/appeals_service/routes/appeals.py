@@ -162,6 +162,16 @@ async def put_fields(
     return await _out(session, await svc.update_fields(session, appeal, body))
 
 
+@router.post("/{appeal_id}/extract", response_model=AppealOut)
+async def retry_extraction(
+    appeal_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> AppealOut:
+    appeal = await svc.get_owned(session, user.id, appeal_id)
+    return await _out(session, await svc.retry_extraction(session, appeal))
+
+
 @router.put("/{appeal_id}/answers", response_model=AppealOut)
 async def put_answers(
     appeal_id: uuid.UUID,
