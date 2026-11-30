@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.public_lots_service.routes import lots as lots_routes
@@ -314,3 +314,124 @@ async def test_ingest_with_no_gis_lots_is_502_and_writes_nothing(
     assert r.json()["error"]["code"] == "GIS_UNAVAILABLE"
     assert await db_session.scalar(select(func.count()).select_from(PublicLot)) == 0
     assert await db_session.scalar(select(func.count()).select_from(OccupancySnapshot)) == 0
+
+
+async def test_search_batches_occupancy_and_forecast_queries(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """Adding parking lots must not add one occupancy query per candidate."""
+    for lot_id in ("live", "unknown", "expired", "empty"):
+        await add_lot(db_session, lot_id, *CENTER)
+    await add_snapshot(db_session, "live", minutes_ago=2, status=LotStatus.LIMITED)
+    await add_snapshot(
+        db_session, "unknown", minutes_ago=1, status=LotStatus.UNKNOWN, confidence=0.0
+    )
+    await add_snapshot(db_session, "expired", minutes_ago=120)
+    now = datetime.now(UTC)
+    await _stat_for(db_session, "unknown", 0.95, now)
+    await _stat_for(db_session, "expired", 0.1, now)
+    await db_session.commit()
+
+    queries: list[str] = []
+
+    def count_occupancy_queries(conn, cursor, statement, params, context, many) -> None:
+        sql = statement.lower()
+        if "from occupancy_snapshots" in sql or "from lot_stats" in sql:
+            queries.append(sql)
+
+    assert db_session.bind is not None
+    engine = db_session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", count_occupancy_queries)
+    try:
+        response = await authed_client.get(
+            SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]}
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", count_occupancy_queries)
+
+    assert response.status_code == 200
+    by_id = {lot["id"]: lot for lot in response.json()["lots"]}
+    assert (by_id["live"]["source"], by_id["live"]["status"]) == ("live", "LIMITED")
+    assert (by_id["unknown"]["source"], by_id["unknown"]["status"]) == (
+        "forecast",
+        "FULL",
+    )
+    assert (by_id["expired"]["source"], by_id["expired"]["status"]) == (
+        "forecast",
+        "AVAILABLE",
+    )
+    assert (by_id["empty"]["source"], by_id["empty"]["status"]) == ("none", "UNKNOWN")
+    assert len(queries) == 2
+    assert sum("from occupancy_snapshots" in query for query in queries) == 1
+    assert sum("from lot_stats" in query for query in queries) == 1
+
+
+async def test_search_latest_unknown_supersedes_earlier_live(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_lot(db_session, "superseded", *CENTER)
+    earlier = datetime.now(UTC) - timedelta(minutes=3)
+    later = datetime.now(UTC) - timedelta(minutes=1)
+    db_session.add_all(
+        [
+            OccupancySnapshot(
+                lot_id="superseded",
+                observed_at=earlier,
+                fetched_at=earlier,
+                status=LotStatus.AVAILABLE,
+                confidence=1.0,
+                source="live",
+            ),
+            OccupancySnapshot(
+                lot_id="superseded",
+                observed_at=later,
+                fetched_at=later,
+                status=LotStatus.UNKNOWN,
+                confidence=0.0,
+                source="live",
+            ),
+        ]
+    )
+    await db_session.commit()
+    response = await authed_client.get(
+        SEARCH, params={"lat": CENTER[0], "lon": CENTER[1]}
+    )
+    assert response.status_code == 200
+    [lot] = response.json()["lots"]
+    assert (lot["source"], lot["status"], lot["confidence"]) == (
+        "none",
+        "UNKNOWN",
+        0.0,
+    )
+
+
+async def test_search_future_arrival_skips_snapshots_query(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_lot(db_session, "future-query", *CENTER)
+    await add_snapshot(db_session, "future-query", minutes_ago=1)
+    arrival = datetime.now(UTC) + timedelta(hours=2)
+    await _stat_for(db_session, "future-query", 0.95, arrival)
+    await db_session.commit()
+
+    queries: list[str] = []
+
+    def count_occupancy_queries(conn, cursor, statement, params, context, many) -> None:
+        sql = statement.lower()
+        if "from occupancy_snapshots" in sql or "from lot_stats" in sql:
+            queries.append(sql)
+
+    assert db_session.bind is not None
+    engine = db_session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", count_occupancy_queries)
+    try:
+        response = await authed_client.get(
+            SEARCH, params={"lat": CENTER[0], "lon": CENTER[1], "at": arrival.isoformat()}
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", count_occupancy_queries)
+
+    assert response.status_code == 200
+    assert response.json()["lots"][0]["source"] == "forecast"
+    assert len(queries) == 1
+    assert "from lot_stats" in queries[0]
