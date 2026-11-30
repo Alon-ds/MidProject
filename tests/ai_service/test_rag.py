@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +11,11 @@ from services.shared.config import settings
 from services.shared.models import RagChunk
 
 CORPUS = Path(__file__).resolve().parents[2] / "docs" / "rag"
+
+
+async def test_indexing_missing_corpus_fails_loudly(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="RAG documents directory"):
+        await index_documents(str(tmp_path / "missing"), embedder=HashingEmbedder())
 
 
 async def test_hashing_embedder_is_deterministic_normalized_and_1024d() -> None:

@@ -88,6 +88,9 @@ async def index_documents(
 
     Idempotent: chunk ids derive from (source, chunk index).
     """
+    root = Path(docs_dir)
+    if not root.is_dir():
+        raise FileNotFoundError(f"RAG documents directory does not exist: {root}")
     emb = embedder or get_embedder()
     if session is not None:
         return await _index(session, docs_dir, emb)
