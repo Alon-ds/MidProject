@@ -3,6 +3,7 @@ from langchain_core.messages import AIMessage
 
 from services.ai_service.agent.context import AgentContext
 from services.ai_service.agent.graph import run_agent
+from services.ai_service.rag.retriever import RagChunkOut, RetrievalResult
 from tests.ai_service.conftest import BEARER
 from tests.ai_service.fakes import LISTING_ID, QUOTE_ID, MockServices, ScriptedChatModel, tool_call
 
@@ -33,7 +34,6 @@ GOLDEN_CASES = [
             tool_call(
                 "get_tariff_rules",
                 lot_id="lot-unknown",
-                lot_name="\u05d2\u05d5\u05e8\u05d3\u05d5\u05df",
             ),
             AIMessage(
                 content="\u05ea\u05e2\u05e8\u05d9\u05e3 \u05d4\u05d9\u05d5\u05dd 10 \u05e9\u05f4\u05d7."
@@ -180,7 +180,55 @@ async def test_sources_collected_from_tools(ctx: AgentContext) -> None:
         "\u05ea\u05e2\u05e8\u05d9\u05e3", ctx, llm=ScriptedChatModel(script=script)
     )
     assert "lot:lot-near" in result.sources
-    assert "lots.md" in result.sources
+    assert "lots.md" not in result.sources
+
+
+async def test_building_legal_question_uses_sourced_guidance(ctx: AgentContext) -> None:
+    official_url = "https://www.gov.il/he/service/land_registration_extract/"
+
+    async def legal_retriever(
+        query: str, source_prefix: str | None = None, require_citations: bool = False
+    ) -> RetrievalResult:
+        assert source_prefix == "legal/"
+        return RetrievalResult(
+            chunks=[
+                RagChunkOut(
+                    text="An address alone cannot establish the right to rent a parking space.",
+                    source="legal/shared-parking-israel.md",
+                    score=0.9,
+                    citations=[official_url],
+                )
+            ]
+        )
+
+    ctx.retriever = legal_retriever
+    llm = ScriptedChatModel(
+        script=[
+            tool_call(
+                "search_legal_guidance",
+                question="Can I rent a shared parking space at Ibn Gabirol 100?",
+            ),
+            AIMessage(
+                content=(
+                    "General information only, not a legal determination. An address alone is "
+                    "insufficient. Verify the registry, condominium plan and bylaws, private "
+                    f"agreements, planning and permits. Source: {official_url}"
+                )
+            ),
+        ]
+    )
+    result = await run_agent("building parking rental question", ctx, llm=llm)
+    tool_message = llm.seen[-1][-1]
+    tool_text = str(tool_message.content)
+    assert result.tools_called == ["search_legal_guidance"]
+    assert official_url in result.sources and official_url in tool_text
+    assert "address alone is insufficient" in tool_text.lower()
+    assert "not a legal determination" in tool_text.lower()
+    assert "registry" in tool_text.lower() and "planning" in tool_text.lower()
+    assert official_url in result.response
+    assert "address alone is insufficient" in result.response.lower()
+    assert "not a legal determination" in result.response.lower()
+    assert "registry" in result.response.lower() and "planning" in result.response.lower()
 
 
 async def test_system_prompt_is_hebrew_and_forbids_inventing_availability(

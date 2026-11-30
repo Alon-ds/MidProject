@@ -1,4 +1,5 @@
 import asyncio
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -18,6 +19,7 @@ CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100
 SUFFIXES = {".md", ".txt"}
 _NAMESPACE = uuid.UUID("6f1c2d34-5a6b-4c7d-8e9f-0a1b2c3d4e5f")
+_URL = re.compile(r"https://[^\s)>]+")
 
 
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
@@ -50,18 +52,27 @@ def chunk_id(source: str, index: int) -> uuid.UUID:
 
 async def _index(session: AsyncSession, docs_dir: str, embedder: Embedder) -> int:
     root = Path(docs_dir)
+    paths = sorted(p for p in root.rglob("*") if p.suffix in SUFFIXES and p.is_file())
+    if not paths:
+        raise ValueError(f"RAG documents directory contains no supported documents: {root}")
     total = 0
-    for path in sorted(p for p in root.rglob("*") if p.suffix in SUFFIXES and p.is_file()):
+    for path in paths:
         source = path.relative_to(root).as_posix()
-        chunks = chunk_text(path.read_text(encoding="utf-8"))
+        document = path.read_text(encoding="utf-8")
+        chunks = chunk_text(document)
         vectors = await embedder.embed(chunks) if chunks else []
         for i, (content, vector) in enumerate(zip(chunks, vectors, strict=True)):
+            citations = list(dict.fromkeys(_URL.findall(content)))
             values = {
                 "id": chunk_id(source, i),
                 "content": content,
                 "embedding": vector,
                 "source": source,
-                "meta": {"chunk_index": i, "sample_content": True},
+                "meta": {
+                    "chunk_index": i,
+                    "sample_content": True,
+                    "citations": citations,
+                },
             }
             stmt = insert(RagChunk).values(**values)
             await session.execute(
@@ -77,6 +88,8 @@ async def _index(session: AsyncSession, docs_dir: str, embedder: Embedder) -> in
         )
         await session.execute(stale)
         total += len(chunks)
+    if total == 0:
+        raise ValueError(f"RAG documents directory contains no content: {root}")
     await session.commit()
     return total
 
