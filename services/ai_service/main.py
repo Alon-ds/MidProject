@@ -1,9 +1,10 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from services.ai_service.routes import assistant
 from services.shared.config import check_production_settings
 from services.shared.errors import register_error_handlers
-from services.shared.middleware import check_db, register_middleware
+from services.shared.middleware import register_middleware, service_health
 
 check_production_settings()
 
@@ -14,10 +15,5 @@ app.include_router(assistant.router)
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    db_ok = await check_db()
-    return {
-        "status": "ok" if db_ok else "degraded",
-        "service": "ai-service",
-        "db": "up" if db_ok else "down",
-    }
+async def health() -> JSONResponse:
+    return await service_health("ai-service")
