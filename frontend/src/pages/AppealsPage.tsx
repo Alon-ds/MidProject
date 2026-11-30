@@ -166,7 +166,18 @@ function AppealFlow({ appeal, meta, busy, run, onClose }: FlowProps) {
           {t.newAppeal}
         </button>
       </div>
-      {!appeal.extraction_ok && appeal.status === "uploaded" && <p className="note">{t.extractionFailed}</p>}
+      {!appeal.extraction_ok && appeal.status === "uploaded" && (
+        <div className="note stack">
+          <span>{t.extractionFailed}</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => run(() => appealsApi.retryExtraction(appeal.id))}
+          >
+            {t.retryExtraction}
+          </button>
+        </div>
+      )}
       <FieldsStep appeal={appeal} meta={meta} busy={busy || locked} run={run} />
       {fieldsConfirmed && <QuestionsStep appeal={appeal} meta={meta} busy={busy || locked} run={run} />}
       {appeal.draft && <DraftStep appeal={appeal} busy={busy || locked} run={run} />}

@@ -86,6 +86,30 @@ async def test_extraction_failure_leaves_manual_entry(client: httpx.AsyncClient)
     assert all(f["uncertain"] for f in body["fields"].values())
 
 
+async def test_failed_extraction_can_retry_the_stored_document(
+    client: httpx.AsyncClient,
+) -> None:
+    from services.appeals_service.services import extraction
+    from tests.appeals_service.conftest import FakeExtractor
+
+    failing = FakeExtractor(fail=True)
+    extraction.set_extractor(failing)
+    try:
+        uploaded = (await upload(client)).json()
+        successful = FakeExtractor()
+        extraction.set_extractor(successful)
+        response = await client.post(f"/v1/appeals/{uploaded['id']}/extract")
+    finally:
+        extraction.set_extractor(None)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "extracted"
+    assert body["extraction_ok"] is True
+    assert body["fields"]["ticket_number"]["value"] == "12345678"
+    assert successful.calls == [("image/png", PNG)]
+
+
 async def test_document_is_private_to_owner(
     client: httpx.AsyncClient, other_client: httpx.AsyncClient, fake_extractor: FakeExtractor
 ) -> None:

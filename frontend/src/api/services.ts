@@ -151,6 +151,8 @@ export const appealsApi = {
     form.append("file", file);
     return http.post<Appeal>(appealsBase, form).then((r) => r.data);
   },
+  retryExtraction: (id: string) =>
+    http.post<Appeal>(`${appealsBase}/${id}/extract`).then((r) => r.data),
   updateFields: (id: string, body: AppealFieldsUpdate) =>
     http.put<Appeal>(`${appealsBase}/${id}/fields`, body).then((r) => r.data),
   updateAnswers: (id: string, body: { ground: string; facts: string; evidence: string }) =>

@@ -5,6 +5,7 @@ lower confidence for values that fail validation, and any field that is missing 
 ``UNCERTAIN_BELOW`` is marked uncertain so the UI asks the user to check it."""
 
 import base64
+import logging
 import re
 from datetime import date
 from typing import Any, Protocol
@@ -26,6 +27,7 @@ FIELDS = (
 REQUIRED_FIELDS = ("ticket_number", "authority", "violation_date", "violation_reason")
 
 FieldMap = dict[str, dict[str, Any]]
+logger = logging.getLogger(__name__)
 
 
 class Extractor(Protocol):
@@ -191,6 +193,7 @@ async def extract_fields(content_type: str, data: bytes) -> tuple[FieldMap, bool
     try:
         raw = await get_extractor().extract(content_type, data)
     except Exception:  # noqa: BLE001 - any model/network failure falls back to manual entry
+        logger.exception("Ticket field extraction failed")
         return empty_fields(), False
     if not raw:
         return empty_fields(), False

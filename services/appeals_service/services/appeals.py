@@ -174,6 +174,21 @@ async def update_fields(session: AsyncSession, appeal: Appeal, body: FieldsUpdat
     return appeal
 
 
+async def retry_extraction(session: AsyncSession, appeal: Appeal) -> Appeal:
+    if appeal.status not in (AppealStatus.UPLOADED, AppealStatus.EXTRACTED):
+        raise AppError(
+            INVALID_STATE, "Extraction can only be retried before field confirmation", 409
+        )
+    content_type, data = await read_document(session, appeal)
+    fields, ok = await extraction.extract_fields(content_type, data)
+    appeal.fields = fields
+    appeal.extraction_ok = ok
+    appeal.status = AppealStatus.EXTRACTED if ok else AppealStatus.UPLOADED
+    await session.commit()
+    await session.refresh(appeal)
+    return appeal
+
+
 async def update_answers(session: AsyncSession, appeal: Appeal, body: AnswersUpdate) -> Appeal:
     _require_editable(appeal)
     if body.ground not in GROUNDS:
