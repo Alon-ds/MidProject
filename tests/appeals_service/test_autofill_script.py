@@ -62,7 +62,10 @@ def _browser_check() -> None:
             }
             assert page.input_value("#ticket") == "12345678"
             assert page.input_value("#tz") == "000000018"
-            assert page.input_value("#reason") == "\u05dc\u05db\u05d1\u05d5\u05d3 \u05d4\u05ea\u05d5\u05d1\u05e2 \u05d4\u05e2\u05d9\u05e8\u05d5\u05e0\u05d9, \u05e0\u05d5\u05e1\u05d7 \u05d4\u05d1\u05e7\u05e9\u05d4."
+            assert (
+                page.input_value("#reason")
+                == "\u05dc\u05db\u05d1\u05d5\u05d3 \u05d4\u05ea\u05d5\u05d1\u05e2 \u05d4\u05e2\u05d9\u05e8\u05d5\u05e0\u05d9, \u05e0\u05d5\u05e1\u05d7 \u05d4\u05d1\u05e7\u05e9\u05d4."
+            )
             assert page.is_checked("#decl") is False  # the declaration stays for the user
             assert page.is_visible("#f") and page.is_hidden("#done")  # nothing was submitted
             assert page.locator("#j4p-autofill-panel").count() == 1

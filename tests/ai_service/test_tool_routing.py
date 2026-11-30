@@ -21,21 +21,34 @@ GOLDEN_CASES = [
                 start_at=START,
                 end_at=END,
             ),
-            AIMessage(content="\u05de\u05e6\u05d0\u05ea\u05d9 \u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8, \u05e4\u05e0\u05d5\u05d9."),
+            AIMessage(
+                content="\u05de\u05e6\u05d0\u05ea\u05d9 \u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8, \u05e4\u05e0\u05d5\u05d9."
+            ),
         ],
     },
     {
         "input": "\u05db\u05de\u05d4 \u05e2\u05d5\u05dc\u05d4 \u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df?",
         "expected_tools": ["get_tariff_rules"],
         "script": [
-            tool_call("get_tariff_rules", lot_id="lot-unknown", lot_name="\u05d2\u05d5\u05e8\u05d3\u05d5\u05df"),
-            AIMessage(content="\u05ea\u05e2\u05e8\u05d9\u05e3 \u05d4\u05d9\u05d5\u05dd 10 \u05e9\u05f4\u05d7."),
+            tool_call(
+                "get_tariff_rules",
+                lot_id="lot-unknown",
+                lot_name="\u05d2\u05d5\u05e8\u05d3\u05d5\u05df",
+            ),
+            AIMessage(
+                content="\u05ea\u05e2\u05e8\u05d9\u05e3 \u05d4\u05d9\u05d5\u05dd 10 \u05e9\u05f4\u05d7."
+            ),
         ],
     },
     {
         "input": "\u05de\u05d4 \u05d4\u05e9\u05d2\u05e8\u05d4 \u05e9\u05dc\u05d9?",
         "expected_tools": ["get_routine"],
-        "script": [tool_call("get_routine"), AIMessage(content="\u05d1\u05d9\u05d5\u05dd \u05e8\u05d0\u05e9\u05d5\u05df \u05d1-08:30 \u05dc\u05e2\u05d1\u05d5\u05d3\u05d4.")],
+        "script": [
+            tool_call("get_routine"),
+            AIMessage(
+                content="\u05d1\u05d9\u05d5\u05dd \u05e8\u05d0\u05e9\u05d5\u05df \u05d1-08:30 \u05dc\u05e2\u05d1\u05d5\u05d3\u05d4."
+            ),
+        ],
     },
     {
         "input": "\u05ea\u05d6\u05de\u05d9\u05df \u05dc\u05d9 \u05d0\u05ea \u05d4\u05d7\u05e0\u05d9\u05d4 \u05d4\u05d6\u05d5",
@@ -43,7 +56,9 @@ GOLDEN_CASES = [
         "script": [
             tool_call("get_quote", listing_id=LISTING_ID, start_at=START, end_at=END),
             tool_call("create_hold", quote_id=QUOTE_ID),
-            AIMessage(content="\u05d4\u05db\u05e0\u05ea\u05d9 \u05d4\u05e6\u05e2\u05ea \u05de\u05d7\u05d9\u05e8. \u05dc\u05d0\u05e9\u05e8 \u05d4\u05d6\u05de\u05e0\u05d4?"),
+            AIMessage(
+                content="\u05d4\u05db\u05e0\u05ea\u05d9 \u05d4\u05e6\u05e2\u05ea \u05de\u05d7\u05d9\u05e8. \u05dc\u05d0\u05e9\u05e8 \u05d4\u05d6\u05de\u05e0\u05d4?"
+            ),
         ],
     },
 ]
@@ -89,7 +104,9 @@ async def test_create_hold_returns_pending_action_and_never_books(
         tool_call("create_hold", quote_id=QUOTE_ID),
         AIMessage(content="\u05dc\u05d0\u05e9\u05e8?"),
     ]
-    result = await run_agent("\u05ea\u05d6\u05de\u05d9\u05df", ctx, llm=ScriptedChatModel(script=script))
+    result = await run_agent(
+        "\u05ea\u05d6\u05de\u05d9\u05df", ctx, llm=ScriptedChatModel(script=script)
+    )
     assert result.pending_action == {"type": "confirm_booking", "quote_id": QUOTE_ID}
     assert "/v1/bookings" not in mock_services.paths()
     assert mock_services.paths("POST") == ["/v1/quotes"]
@@ -106,11 +123,21 @@ async def test_downstream_5xx_becomes_tool_error_and_agent_still_answers(
 ) -> None:
     mock_services.failing_prefixes.add("/v1/routines")
     llm = ScriptedChatModel(
-        script=[tool_call("get_routine"), AIMessage(content="\u05dc\u05d0 \u05d4\u05e6\u05dc\u05d7\u05ea\u05d9 \u05dc\u05d8\u05e2\u05d5\u05df \u05d0\u05ea \u05d4\u05e9\u05d2\u05e8\u05d4")]
+        script=[
+            tool_call("get_routine"),
+            AIMessage(
+                content="\u05dc\u05d0 \u05d4\u05e6\u05dc\u05d7\u05ea\u05d9 \u05dc\u05d8\u05e2\u05d5\u05df \u05d0\u05ea \u05d4\u05e9\u05d2\u05e8\u05d4"
+            ),
+        ]
     )
-    result = await run_agent("\u05de\u05d4 \u05d4\u05e9\u05d2\u05e8\u05d4 \u05e9\u05dc\u05d9?", ctx, llm=llm)
+    result = await run_agent(
+        "\u05de\u05d4 \u05d4\u05e9\u05d2\u05e8\u05d4 \u05e9\u05dc\u05d9?", ctx, llm=llm
+    )
     assert result.tools_called == ["get_routine"]
-    assert result.response == "\u05dc\u05d0 \u05d4\u05e6\u05dc\u05d7\u05ea\u05d9 \u05dc\u05d8\u05e2\u05d5\u05df \u05d0\u05ea \u05d4\u05e9\u05d2\u05e8\u05d4"
+    assert (
+        result.response
+        == "\u05dc\u05d0 \u05d4\u05e6\u05dc\u05d7\u05ea\u05d9 \u05dc\u05d8\u05e2\u05d5\u05df \u05d0\u05ea \u05d4\u05e9\u05d2\u05e8\u05d4"
+    )
     tool_message = llm.seen[-1][-1]
     assert tool_message.type == "tool"
     assert str(tool_message.content).startswith("\u05e9\u05d2\u05d9\u05d0\u05d4")
@@ -118,16 +145,26 @@ async def test_downstream_5xx_becomes_tool_error_and_agent_still_answers(
 
 async def test_unknown_tool_name_does_not_kill_the_graph(ctx: AgentContext) -> None:
     llm = ScriptedChatModel(
-        script=[tool_call("drop_database"), AIMessage(content="\u05d0\u05d9\u05df \u05dc\u05d9 \u05db\u05dc\u05d9 \u05db\u05d6\u05d4")]
+        script=[
+            tool_call("drop_database"),
+            AIMessage(
+                content="\u05d0\u05d9\u05df \u05dc\u05d9 \u05db\u05dc\u05d9 \u05db\u05d6\u05d4"
+            ),
+        ]
     )
     result = await run_agent("x", ctx, llm=llm)
-    assert result.response == "\u05d0\u05d9\u05df \u05dc\u05d9 \u05db\u05dc\u05d9 \u05db\u05d6\u05d4"
+    assert (
+        result.response == "\u05d0\u05d9\u05df \u05dc\u05d9 \u05db\u05dc\u05d9 \u05db\u05d6\u05d4"
+    )
     assert str(llm.seen[-1][-1].content).startswith("\u05e9\u05d2\u05d9\u05d0\u05d4")
 
 
 async def test_invalid_tool_arguments_do_not_kill_the_graph(ctx: AgentContext) -> None:
     llm = ScriptedChatModel(
-        script=[tool_call("create_hold", quote_id="not-a-uuid"), AIMessage(content="\u05e1\u05dc\u05d9\u05d7\u05d4")]
+        script=[
+            tool_call("create_hold", quote_id="not-a-uuid"),
+            AIMessage(content="\u05e1\u05dc\u05d9\u05d7\u05d4"),
+        ]
     )
     result = await run_agent("x", ctx, llm=llm)
     assert result.pending_action is None
@@ -135,8 +172,13 @@ async def test_invalid_tool_arguments_do_not_kill_the_graph(ctx: AgentContext) -
 
 
 async def test_sources_collected_from_tools(ctx: AgentContext) -> None:
-    script = [tool_call("get_tariff_rules", lot_id="lot-near"), AIMessage(content="12 \u05e9\u05f4\u05d7")]
-    result = await run_agent("\u05ea\u05e2\u05e8\u05d9\u05e3", ctx, llm=ScriptedChatModel(script=script))
+    script = [
+        tool_call("get_tariff_rules", lot_id="lot-near"),
+        AIMessage(content="12 \u05e9\u05f4\u05d7"),
+    ]
+    result = await run_agent(
+        "\u05ea\u05e2\u05e8\u05d9\u05e3", ctx, llm=ScriptedChatModel(script=script)
+    )
     assert "lot:lot-near" in result.sources
     assert "lots.md" in result.sources
 
@@ -154,26 +196,42 @@ async def test_system_prompt_is_hebrew_and_forbids_inventing_availability(
 
 async def test_conversation_id_continues_history(ctx: AgentContext) -> None:
     llm = ScriptedChatModel(script=[AIMessage(content="\u05d0"), AIMessage(content="\u05d1")])
-    first = await run_agent("\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e8\u05d0\u05e9\u05d5\u05e0\u05d4", ctx, llm=llm)
-    second = await run_agent("\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4", ctx, llm=llm, conversation_id=first.conversation_id)
+    first = await run_agent(
+        "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e8\u05d0\u05e9\u05d5\u05e0\u05d4", ctx, llm=llm
+    )
+    second = await run_agent(
+        "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4",
+        ctx,
+        llm=llm,
+        conversation_id=first.conversation_id,
+    )
     assert second.conversation_id == first.conversation_id
     texts = [str(m.content) for m in llm.seen[1]]
-    assert "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e8\u05d0\u05e9\u05d5\u05e0\u05d4" in texts and "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4" in texts
+    assert (
+        "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e8\u05d0\u05e9\u05d5\u05e0\u05d4" in texts
+        and "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4" in texts
+    )
 
 
 async def test_conversation_is_scoped_to_the_user(ctx: AgentContext) -> None:
     import uuid
 
     llm = ScriptedChatModel(script=[AIMessage(content="\u05d0"), AIMessage(content="\u05d1")])
-    first = await run_agent("\u05e1\u05d5\u05d3 \u05e9\u05dc \u05de\u05e9\u05ea\u05de\u05e9 \u05d0", ctx, llm=llm)
+    first = await run_agent(
+        "\u05e1\u05d5\u05d3 \u05e9\u05dc \u05de\u05e9\u05ea\u05de\u05e9 \u05d0", ctx, llm=llm
+    )
     other = AgentContext(
         authorization=ctx.authorization,
         user_id=uuid.uuid4(),
         transport=ctx.transport,
         retriever=ctx.retriever,
     )
-    await run_agent("\u05e9\u05dc\u05d5\u05dd", other, llm=llm, conversation_id=first.conversation_id)
-    assert "\u05e1\u05d5\u05d3 \u05e9\u05dc \u05de\u05e9\u05ea\u05de\u05e9 \u05d0" not in [str(m.content) for m in llm.seen[1]]
+    await run_agent(
+        "\u05e9\u05dc\u05d5\u05dd", other, llm=llm, conversation_id=first.conversation_id
+    )
+    assert "\u05e1\u05d5\u05d3 \u05e9\u05dc \u05de\u05e9\u05ea\u05de\u05e9 \u05d0" not in [
+        str(m.content) for m in llm.seen[1]
+    ]
 
 
 async def test_per_turn_results_do_not_leak_across_turns(ctx: AgentContext) -> None:
@@ -185,7 +243,12 @@ async def test_per_turn_results_do_not_leak_across_turns(ctx: AgentContext) -> N
         ]
     )
     first = await run_agent("\u05ea\u05d6\u05de\u05d9\u05df", ctx, llm=llm)
-    second = await run_agent("\u05e2\u05d5\u05d3 \u05de\u05e9\u05d4\u05d5", ctx, llm=llm, conversation_id=first.conversation_id)
+    second = await run_agent(
+        "\u05e2\u05d5\u05d3 \u05de\u05e9\u05d4\u05d5",
+        ctx,
+        llm=llm,
+        conversation_id=first.conversation_id,
+    )
     assert first.pending_action is not None and first.tools_called == ["create_hold"]
     assert second.pending_action is None
     assert second.tools_called == [] and second.sources == []

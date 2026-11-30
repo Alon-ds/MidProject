@@ -19,10 +19,16 @@ async def test_search_parking_marks_unknown_and_stale_explicitly(ctx: AgentConte
     unknown_line = next(line for line in out.splitlines() if "lot-unknown" in line)
     stale_line = next(line for line in out.splitlines() if "lot-stale" in line)
     near_line = next(line for line in out.splitlines() if "lot-near" in line)
-    assert "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea" in unknown_line
+    assert (
+        "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea"
+        in unknown_line
+    )
     assert "\u05e4\u05e0\u05d5\u05d9" not in unknown_line
     assert "\u05e0\u05ea\u05d5\u05df \u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9" in stale_line
-    assert "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df" not in near_line and "\u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9" not in near_line
+    assert (
+        "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df" not in near_line
+        and "\u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9" not in near_line
+    )
     assert "\u05e4\u05e0\u05d5\u05d9" in near_line
 
 
@@ -59,7 +65,11 @@ async def test_search_parking_partial_failure_still_reports_the_rest(
     mock_services.failing_prefixes.add("/v1/lots/search")
     out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
     assert LISTING_ID in out
-    assert "\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd" in out and "\u05dc\u05d0 \u05d6\u05de\u05d9\u05df" in out
+    assert (
+        "\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd"
+        in out
+        and "\u05dc\u05d0 \u05d6\u05de\u05d9\u05df" in out
+    )
 
 
 async def test_search_parking_both_down_is_an_error_string(
@@ -80,13 +90,18 @@ async def test_search_parking_naive_datetimes_are_treated_as_israel_time(
 
 
 async def test_search_parking_bad_datetime_is_error_string(ctx: AgentContext) -> None:
-    out = await build_tools(ctx)["search_parking"].ainvoke({**SEARCH, "start_at": "\u05de\u05d7\u05e8"})
+    out = await build_tools(ctx)["search_parking"].ainvoke(
+        {**SEARCH, "start_at": "\u05de\u05d7\u05e8"}
+    )
     assert out.startswith("\u05e9\u05d2\u05d9\u05d0\u05d4")
 
 
 async def test_tariff_rules_for_unknown_lot_is_not_found_message(ctx: AgentContext) -> None:
     out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "nope"})
-    assert out.startswith("\u05e9\u05d2\u05d9\u05d0\u05d4") and "\u05dc\u05d0 \u05e0\u05de\u05e6\u05d0" in out
+    assert (
+        out.startswith("\u05e9\u05d2\u05d9\u05d0\u05d4")
+        and "\u05dc\u05d0 \u05e0\u05de\u05e6\u05d0" in out
+    )
 
 
 async def test_tariff_rules_includes_rag_text(ctx: AgentContext) -> None:
@@ -100,17 +115,25 @@ async def test_tariff_rules_rag_failure_degrades_gracefully(ctx: AgentContext) -
 
     ctx.retriever = broken
     out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_id": "lot-near"})
-    assert "12" in out and "\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd" in out
+    assert (
+        "12" in out and "\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd" in out
+    )
 
 
 async def test_tariff_rules_by_name_only_uses_rag(ctx: AgentContext) -> None:
-    out = await build_tools(ctx)["get_tariff_rules"].ainvoke({"lot_name": "\u05d2\u05d5\u05e8\u05d3\u05d5\u05df"})
+    out = await build_tools(ctx)["get_tariff_rules"].ainvoke(
+        {"lot_name": "\u05d2\u05d5\u05e8\u05d3\u05d5\u05df"}
+    )
     assert "lots.md" in out
 
 
 async def test_get_routine_formats_hebrew_day(ctx: AgentContext) -> None:
     out = await build_tools(ctx)["get_routine"].ainvoke({})
-    assert "\u05d9\u05d5\u05dd \u05e8\u05d0\u05e9\u05d5\u05df" in out and "08:30" in out and "\u05e2\u05d1\u05d5\u05d3\u05d4" in out
+    assert (
+        "\u05d9\u05d5\u05dd \u05e8\u05d0\u05e9\u05d5\u05df" in out
+        and "08:30" in out
+        and "\u05e2\u05d1\u05d5\u05d3\u05d4" in out
+    )
 
 
 async def test_get_routine_empty(ctx: AgentContext, mock_services: MockServices) -> None:
@@ -130,7 +153,9 @@ async def test_get_quote_reports_id_total_and_expiry(ctx: AgentContext) -> None:
 
 async def test_dizengoff_is_a_known_destination() -> None:
     assert "\u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8" in TEL_AVIV_PLACES
-    lat, lon = TEL_AVIV_PLACES["\u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8"]
+    lat, lon = TEL_AVIV_PLACES[
+        "\u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8"
+    ]
     assert 32.0 < lat < 32.2 and 34.7 < lon < 34.85
     assert len(TEL_AVIV_PLACES) >= 8
 
@@ -147,7 +172,10 @@ async def test_tariff_rules_rejects_unsafe_lot_id_without_any_request(
 async def test_stale_lot_status_is_not_plain_available(ctx: AgentContext) -> None:
     out = await build_tools(ctx)["search_parking"].ainvoke(SEARCH)
     stale_line = next(line for line in out.splitlines() if "lot-stale" in line)
-    assert "\u05e1\u05d8\u05d8\u05d5\u05e1: \u05e4\u05e0\u05d5\u05d9 (\u05dc\u05e4\u05e0\u05d9 25 \u05d3\u05e7\u05d5\u05ea, \u05e0\u05ea\u05d5\u05df \u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9)" in stale_line
+    assert (
+        "\u05e1\u05d8\u05d8\u05d5\u05e1: \u05e4\u05e0\u05d5\u05d9 (\u05dc\u05e4\u05e0\u05d9 25 \u05d3\u05e7\u05d5\u05ea, \u05e0\u05ea\u05d5\u05df \u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9)"
+        in stale_line
+    )
     near_line = next(line for line in out.splitlines() if "lot-near" in line)
     assert "\u05e1\u05d8\u05d8\u05d5\u05e1: \u05e4\u05e0\u05d5\u05d9 |" in near_line
 

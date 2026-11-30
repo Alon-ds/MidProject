@@ -37,8 +37,20 @@ STATUS_HE: dict[LotStatus, str] = {
     LotStatus.CLOSED: "\u05e1\u05d2\u05d5\u05e8",
     LotStatus.UNKNOWN: "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea",
 }
-DAYS_HE = ["\u05e8\u05d0\u05e9\u05d5\u05df", "\u05e9\u05e0\u05d9", "\u05e9\u05dc\u05d9\u05e9\u05d9", "\u05e8\u05d1\u05d9\u05e2\u05d9", "\u05d7\u05de\u05d9\u05e9\u05d9", "\u05e9\u05d9\u05e9\u05d9", "\u05e9\u05d1\u05ea"]
-PACKAGE_HE = {"hourly": "\u05e9\u05e2\u05ea\u05d9\u05ea", "daily": "\u05d9\u05d5\u05de\u05d9\u05ea", "nightly": "\u05dc\u05d9\u05dc\u05d9\u05ea"}
+DAYS_HE = [
+    "\u05e8\u05d0\u05e9\u05d5\u05df",
+    "\u05e9\u05e0\u05d9",
+    "\u05e9\u05dc\u05d9\u05e9\u05d9",
+    "\u05e8\u05d1\u05d9\u05e2\u05d9",
+    "\u05d7\u05de\u05d9\u05e9\u05d9",
+    "\u05e9\u05d9\u05e9\u05d9",
+    "\u05e9\u05d1\u05ea",
+]
+PACKAGE_HE = {
+    "hourly": "\u05e9\u05e2\u05ea\u05d9\u05ea",
+    "daily": "\u05d9\u05d5\u05de\u05d9\u05ea",
+    "nightly": "\u05dc\u05d9\u05dc\u05d9\u05ea",
+}
 
 
 class ToolError(Exception):
@@ -53,14 +65,18 @@ def _parse_dt(value: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:
-        raise ToolError(f"\u05e4\u05d5\u05e8\u05de\u05d8 \u05d6\u05de\u05df \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df '{value}', \u05e0\u05d3\u05e8\u05e9 ISO 8601") from exc
+        raise ToolError(
+            f"\u05e4\u05d5\u05e8\u05de\u05d8 \u05d6\u05de\u05df \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df '{value}', \u05e0\u05d3\u05e8\u05e9 ISO 8601"
+        ) from exc
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=ISRAEL_TZ)
 
 
 def _time_range(start_at: str, end_at: str) -> tuple[datetime, datetime]:
     start, end = _parse_dt(start_at), _parse_dt(end_at)
     if end <= start:
-        raise ToolError("\u05d6\u05de\u05df \u05d4\u05e1\u05d9\u05d5\u05dd \u05d7\u05d9\u05d9\u05d1 \u05dc\u05d4\u05d9\u05d5\u05ea \u05d0\u05d7\u05e8\u05d9 \u05d6\u05de\u05df \u05d4\u05d4\u05ea\u05d7\u05dc\u05d4")
+        raise ToolError(
+            "\u05d6\u05de\u05df \u05d4\u05e1\u05d9\u05d5\u05dd \u05d7\u05d9\u05d9\u05d1 \u05dc\u05d4\u05d9\u05d5\u05ea \u05d0\u05d7\u05e8\u05d9 \u05d6\u05de\u05df \u05d4\u05d4\u05ea\u05d7\u05dc\u05d4"
+        )
     return start, end
 
 
@@ -70,7 +86,9 @@ _LOT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 def _safe_lot_id(value: str) -> str:
     """LLM-supplied ids go into a URL path: allowlist first, then percent-encode."""
     if not _LOT_ID.fullmatch(value):
-        raise ToolError("\u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d5\u05df \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df")
+        raise ToolError(
+            "\u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d5\u05df \u05dc\u05d0 \u05ea\u05e7\u05d9\u05df"
+        )
     return quote(value, safe="")
 
 
@@ -99,7 +117,9 @@ class _Downstream:
             try:
                 resp = await client.request(method, path, **kwargs)
             except httpx.HTTPError as exc:
-                raise ToolError(f"\u05d4\u05e9\u05d9\u05e8\u05d5\u05ea {service} \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2") from exc
+                raise ToolError(
+                    f"\u05d4\u05e9\u05d9\u05e8\u05d5\u05ea {service} \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2"
+                ) from exc
         if resp.status_code >= 400:
             raise ToolError(self._describe(service, resp))
         return resp.json()
@@ -116,14 +136,20 @@ class _Downstream:
             detail = resp.json()["error"]["message"]
         except (ValueError, KeyError, TypeError):
             detail = f"HTTP {resp.status_code}"
-        return f"{service}: \u05d4\u05d1\u05e7\u05e9\u05d4 \u05e0\u05d3\u05d7\u05ea\u05d4 ({detail})"
+        return (
+            f"{service}: \u05d4\u05d1\u05e7\u05e9\u05d4 \u05e0\u05d3\u05d7\u05ea\u05d4 ({detail})"
+        )
 
 
 def _freshness_note(lot: dict[str, Any]) -> str:
     if lot["source"] == "none":
         return "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea"
     minutes = lot.get("freshness_minutes")
-    age = f" (\u05dc\u05e4\u05e0\u05d9 {round(minutes)} \u05d3\u05e7\u05d5\u05ea)" if minutes is not None else ""
+    age = (
+        f" (\u05dc\u05e4\u05e0\u05d9 {round(minutes)} \u05d3\u05e7\u05d5\u05ea)"
+        if minutes is not None
+        else ""
+    )
     if lot["is_stale"]:
         return ""  # staleness is stated inline with the status
     if lot["source"] == "forecast":
@@ -140,8 +166,14 @@ def _lot_line(rank: int, lot: dict[str, Any], opt: RankedOption) -> str:
     status_text = STATUS_HE[status]
     if lot["is_stale"] and status is not LotStatus.UNKNOWN:
         minutes = lot.get("freshness_minutes")
-        age = f"\u05dc\u05e4\u05e0\u05d9 {round(minutes)} \u05d3\u05e7\u05d5\u05ea, " if minutes is not None else ""
-        status_text += f" ({age}\u05e0\u05ea\u05d5\u05df \u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9)"
+        age = (
+            f"\u05dc\u05e4\u05e0\u05d9 {round(minutes)} \u05d3\u05e7\u05d5\u05ea, "
+            if minutes is not None
+            else ""
+        )
+        status_text += (
+            f" ({age}\u05e0\u05ea\u05d5\u05df \u05dc\u05d0 \u05e2\u05d3\u05db\u05e0\u05d9)"
+        )
     price = (
         f"₪{lot['tariff_day']:g} \u05dc\u05e9\u05e2\u05d4 (\u05d9\u05d5\u05dd)"
         if lot.get("tariff_day") is not None
@@ -194,11 +226,17 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         listings: list[dict[str, Any]] = []
         try:
             data = await api.request(
-                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd", lots_url, "GET", "/v1/lots/search", params=lot_params
+                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd",
+                lots_url,
+                "GET",
+                "/v1/lots/search",
+                params=lot_params,
             )
             lots = data["lots"]
         except ToolError as exc:
-            failures.append(f"\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05dd)")
+            failures.append(
+                f"\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05dd)"
+            )
         try:
             listings = await api.request(
                 "\u05e9\u05d5\u05e7 \u05d4\u05d7\u05e0\u05d9\u05d5\u05ea \u05d4\u05e4\u05e8\u05d8\u05d9\u05d5\u05ea",
@@ -208,9 +246,14 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
                 params=listing_params,
             )
         except ToolError as exc:
-            failures.append(f"\u05d7\u05e0\u05d9\u05d5\u05ea \u05e4\u05e8\u05d8\u05d9\u05d5\u05ea: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05df)")
+            failures.append(
+                f"\u05d7\u05e0\u05d9\u05d5\u05ea \u05e4\u05e8\u05d8\u05d9\u05d5\u05ea: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05df)"
+            )
         if len(failures) == 2:
-            return _error("\u05e9\u05e0\u05d9 \u05de\u05e7\u05d5\u05e8\u05d5\u05ea \u05d4\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d0\u05d9\u05e0\u05dd \u05d6\u05de\u05d9\u05e0\u05d9\u05dd \u05db\u05e8\u05d2\u05e2. " + " ".join(failures))
+            return _error(
+                "\u05e9\u05e0\u05d9 \u05de\u05e7\u05d5\u05e8\u05d5\u05ea \u05d4\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d0\u05d9\u05e0\u05dd \u05d6\u05de\u05d9\u05e0\u05d9\u05dd \u05db\u05e8\u05d2\u05e2. "
+                + " ".join(failures)
+            )
 
         if max_price is not None:
             # lots search has no price filter; drop only lots whose known tariff exceeds the cap
@@ -273,12 +316,17 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
 
     async def get_tariff_rules(lot_id: str = "", lot_name: str = "") -> ToolOutput:
         if not lot_id and not lot_name:
-            raise ToolError("\u05d9\u05e9 \u05dc\u05e6\u05d9\u05d9\u05df \u05de\u05d6\u05d4\u05d4 \u05d7\u05e0\u05d9\u05d5\u05df \u05d0\u05d5 \u05e9\u05dd \u05d7\u05e0\u05d9\u05d5\u05df")
+            raise ToolError(
+                "\u05d9\u05e9 \u05dc\u05e6\u05d9\u05d9\u05df \u05de\u05d6\u05d4\u05d4 \u05d7\u05e0\u05d9\u05d5\u05df \u05d0\u05d5 \u05e9\u05dd \u05d7\u05e0\u05d9\u05d5\u05df"
+            )
         parts: list[str] = []
         sources: list[str] = []
         if lot_id:
             lot = await api.request(
-                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd", lots_url, "GET", f"/v1/lots/{_safe_lot_id(lot_id)}"
+                "\u05d4\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05d4\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd",
+                lots_url,
+                "GET",
+                f"/v1/lots/{_safe_lot_id(lot_id)}",
             )
             day, night = lot.get("tariff_day"), lot.get("tariff_night")
             parts.append(
@@ -297,11 +345,15 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             else:
                 result = await retrieve(query)
         except Exception:
-            parts.append("\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2, \u05dc\u05db\u05df \u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2 \u05e2\u05dc \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd.")
+            parts.append(
+                "\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd \u05d0\u05d9\u05e0\u05d5 \u05d6\u05de\u05d9\u05df \u05db\u05e8\u05d2\u05e2, \u05dc\u05db\u05df \u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2 \u05e2\u05dc \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd."
+            )
         else:
             if result.chunks:
                 for chunk in result.chunks:
-                    parts.append(f"\u05de\u05ea\u05d5\u05da \u05d4\u05de\u05e1\u05de\u05da {chunk.source}: {chunk.text}")
+                    parts.append(
+                        f"\u05de\u05ea\u05d5\u05da \u05d4\u05de\u05e1\u05de\u05da {chunk.source}: {chunk.text}"
+                    )
                     if chunk.source not in sources:
                         sources.append(chunk.source)
             else:
@@ -312,16 +364,26 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
 
     async def get_routine() -> ToolOutput:
         routines = await api.request(
-            "\u05e9\u05d9\u05e8\u05d5\u05ea \u05d4\u05de\u05e9\u05ea\u05de\u05e9\u05d9\u05dd", settings.USER_SERVICE_URL, "GET", "/v1/routines"
+            "\u05e9\u05d9\u05e8\u05d5\u05ea \u05d4\u05de\u05e9\u05ea\u05de\u05e9\u05d9\u05dd",
+            settings.USER_SERVICE_URL,
+            "GET",
+            "/v1/routines",
         )
         if not routines:
-            return "\u05d0\u05d9\u05df \u05e9\u05d2\u05e8\u05d4 \u05e9\u05de\u05d5\u05e8\u05d4 \u05dc\u05de\u05e9\u05ea\u05de\u05e9.", {"sources": ["user-routines"]}
+            return (
+                "\u05d0\u05d9\u05df \u05e9\u05d2\u05e8\u05d4 \u05e9\u05de\u05d5\u05e8\u05d4 \u05dc\u05de\u05e9\u05ea\u05de\u05e9.",
+                {"sources": ["user-routines"]},
+            )
         lines = [
             f"- {r['label'] or '\u05dc\u05dc\u05d0 \u05e9\u05dd'}: \u05d9\u05d5\u05dd {DAYS_HE[r['day_of_week']]} \u05d1-{r['departure_time']}, "
             f"\u05d9\u05e2\u05d3 {r['destination_lat']}, {r['destination_lon']}"
             for r in routines
         ]
-        return "\u05d4\u05e9\u05d2\u05e8\u05d4 \u05d4\u05e9\u05de\u05d5\u05e8\u05d4 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9:\n" + "\n".join(lines), {"sources": ["user-routines"]}
+        return (
+            "\u05d4\u05e9\u05d2\u05e8\u05d4 \u05d4\u05e9\u05de\u05d5\u05e8\u05d4 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9:\n"
+            + "\n".join(lines),
+            {"sources": ["user-routines"]},
+        )
 
     async def get_quote(listing_id: str, start_at: str, end_at: str) -> ToolOutput:
         listing = _parse_uuid(listing_id, "\u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d4")
@@ -341,7 +403,10 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         return text, {"sources": [f"listing:{listing}"]}
 
     async def create_hold(quote_id: str) -> ToolOutput:
-        quote = _parse_uuid(quote_id, "\u05de\u05d6\u05d4\u05d4 \u05d4\u05e6\u05e2\u05ea \u05d4\u05de\u05d7\u05d9\u05e8")
+        quote = _parse_uuid(
+            quote_id,
+            "\u05de\u05d6\u05d4\u05d4 \u05d4\u05e6\u05e2\u05ea \u05d4\u05de\u05d7\u05d9\u05e8",
+        )
         # Autonomous booking is a non-goal: no POST /v1/bookings here. The UI asks the user
         # to confirm and then calls the marketplace directly.
         return (
@@ -357,7 +422,9 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             except ToolError as exc:
                 return _error(str(exc))
             except Exception:
-                return _error("\u05d0\u05d9\u05e8\u05e2\u05d4 \u05ea\u05e7\u05dc\u05d4 \u05d1\u05dc\u05ea\u05d9 \u05e6\u05e4\u05d5\u05d9\u05d4 \u05d1\u05db\u05dc\u05d9")
+                return _error(
+                    "\u05d0\u05d9\u05e8\u05e2\u05d4 \u05ea\u05e7\u05dc\u05d4 \u05d1\u05dc\u05ea\u05d9 \u05e6\u05e4\u05d5\u05d9\u05d4 \u05d1\u05db\u05dc\u05d9"
+                )
 
         safe.__name__ = fn.__name__
         return safe
@@ -367,7 +434,9 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         (
             search_parking,
             "\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d7\u05e0\u05d9\u05d4 \u05dc\u05d9\u05d3 \u05d9\u05e2\u05d3: \u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd \u05d5\u05d7\u05e0\u05d9\u05d5\u05ea \u05e4\u05e8\u05d8\u05d9\u05d5\u05ea, \u05de\u05d3\u05d5\u05e8\u05d2\u05d9\u05dd. "
-            "destination_lat/lon: \u05e7\u05d5\u05d0\u05d5\u05e8\u05d3\u05d9\u05e0\u05d8\u05d5\u05ea \u05d4\u05d9\u05e2\u05d3 (\u05de\u05e7\u05d5\u05de\u05d5\u05ea \u05de\u05d5\u05db\u05e8\u05d9\u05dd: " + places + "). "
+            "destination_lat/lon: \u05e7\u05d5\u05d0\u05d5\u05e8\u05d3\u05d9\u05e0\u05d8\u05d5\u05ea \u05d4\u05d9\u05e2\u05d3 (\u05de\u05e7\u05d5\u05de\u05d5\u05ea \u05de\u05d5\u05db\u05e8\u05d9\u05dd: "
+            + places
+            + "). "
             "radius_m: \u05e8\u05d3\u05d9\u05d5\u05e1 \u05d1\u05de\u05d8\u05e8\u05d9\u05dd. start_at/end_at: \u05d6\u05de\u05e0\u05d9\u05dd \u05d1-ISO 8601 (\u05e9\u05e2\u05d5\u05df \u05d9\u05e9\u05e8\u05d0\u05dc). "
             "max_price: \u05ea\u05e7\u05e8\u05ea \u05de\u05d7\u05d9\u05e8 \u05d0\u05d5\u05e4\u05e6\u05d9\u05d5\u05e0\u05dc\u05d9\u05ea.",
         ),
@@ -376,7 +445,10 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             "\u05ea\u05e2\u05e8\u05d9\u05e4\u05d9\u05dd, \u05e9\u05e2\u05d5\u05ea \u05e4\u05e2\u05d9\u05dc\u05d5\u05ea \u05d5\u05db\u05dc\u05dc\u05d9\u05dd \u05e9\u05dc \u05d7\u05e0\u05d9\u05d5\u05df. lot_id: \u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d5\u05df (\u05d0\u05dd \u05d9\u05d3\u05d5\u05e2, \u05de\u05ea\u05d5\u05e6\u05d0\u05d5\u05ea "
             "\u05d7\u05d9\u05e4\u05d5\u05e9); lot_name: \u05e9\u05dd \u05d4\u05d7\u05e0\u05d9\u05d5\u05df \u05dc\u05d7\u05d9\u05e4\u05d5\u05e9 \u05d1\u05de\u05d0\u05d2\u05e8 \u05d4\u05de\u05e1\u05de\u05db\u05d9\u05dd.",
         ),
-        (get_routine, "\u05e9\u05d2\u05e8\u05ea \u05d4\u05e0\u05e1\u05d9\u05e2\u05d5\u05ea \u05d4\u05e9\u05de\u05d5\u05e8\u05d4 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9 \u05d4\u05de\u05d7\u05d5\u05d1\u05e8."),
+        (
+            get_routine,
+            "\u05e9\u05d2\u05e8\u05ea \u05d4\u05e0\u05e1\u05d9\u05e2\u05d5\u05ea \u05d4\u05e9\u05de\u05d5\u05e8\u05d4 \u05e9\u05dc \u05d4\u05de\u05e9\u05ea\u05de\u05e9 \u05d4\u05de\u05d7\u05d5\u05d1\u05e8.",
+        ),
         (
             get_quote,
             "\u05d4\u05e6\u05e2\u05ea \u05de\u05d7\u05d9\u05e8 \u05dc\u05d7\u05e0\u05d9\u05d4 \u05e4\u05e8\u05d8\u05d9\u05ea. listing_id: \u05de\u05d6\u05d4\u05d4 \u05d4\u05d7\u05e0\u05d9\u05d4 (listing_id \u05de\u05ea\u05d5\u05e6\u05d0\u05d5\u05ea \u05d4\u05d7\u05d9\u05e4\u05d5\u05e9). "

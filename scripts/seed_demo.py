@@ -91,7 +91,13 @@ BOOKINGS = [
 
 ROUTINES = [
     ("\u05e2\u05d1\u05d5\u05d3\u05d4", 0, "08:30", 32.0853, 34.7818),  # Sunday, Azrieli area
-    ("\u05d7\u05d3\u05e8 \u05db\u05d5\u05e9\u05e8", 3, "18:00", 32.0786, 34.7740),  # Wednesday evening
+    (
+        "\u05d7\u05d3\u05e8 \u05db\u05d5\u05e9\u05e8",
+        3,
+        "18:00",
+        32.0786,
+        34.7740,
+    ),  # Wednesday evening
 ]
 
 

@@ -34,9 +34,17 @@ def test_rules_corpus_loads_every_referenced_rule() -> None:
 
 
 def test_authority_normalization() -> None:
-    assert rules.normalize_authority("\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5") == "tel_aviv"
+    assert (
+        rules.normalize_authority(
+            "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5"
+        )
+        == "tel_aviv"
+    )
     assert rules.normalize_authority("Tel Aviv") == "tel_aviv"
-    assert rules.normalize_authority("\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d0\u05d9\u05dc\u05ea") is None
+    assert (
+        rules.normalize_authority("\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d0\u05d9\u05dc\u05ea")
+        is None
+    )
 
 
 def test_deadline_statuses() -> None:
@@ -62,7 +70,9 @@ def test_review_asks_for_ground_then_facts() -> None:
 
 def test_reason_keywords_surface_matching_rule() -> None:
     rv = drafting.review(confirmed(), None, None, {}, TODAY)
-    assert "gen-signage" in {r.id for r in rv.rules}  # "\u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df" in the reason
+    assert "gen-signage" in {
+        r.id for r in rv.rules
+    }  # "\u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df" in the reason
 
 
 def test_uncertain_or_missing_field_blocks() -> None:
@@ -82,26 +92,45 @@ def test_passed_deadline_blocks_drafting() -> None:
 
 
 def test_unknown_authority_warns_without_route() -> None:
-    rv = drafting.review(confirmed(authority="\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d0\u05d9\u05dc\u05ea"), "paid", FACTS, {}, TODAY)
+    rv = drafting.review(
+        confirmed(authority="\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d0\u05d9\u05dc\u05ea"),
+        "paid",
+        FACTS,
+        {},
+        TODAY,
+    )
     assert rv.route is None
     assert rv.warnings
 
 
 def test_draft_uses_only_given_facts_and_cites_rules() -> None:
     body, citations = drafting.build_draft(
-        confirmed(), "signage_unclear", FACTS, {"evidence": "\u05e6\u05d9\u05dc\u05d5\u05dd \u05d4\u05ea\u05de\u05e8\u05d5\u05e8"}, TODAY
+        confirmed(),
+        "signage_unclear",
+        FACTS,
+        {"evidence": "\u05e6\u05d9\u05dc\u05d5\u05dd \u05d4\u05ea\u05de\u05e8\u05d5\u05e8"},
+        TODAY,
     )
-    assert "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5" in body
+    assert (
+        "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5"
+        in body
+    )
     assert "\u05de\u05e1\u05e4\u05e8 12345678" in body
     assert "20/11/2026" in body
     assert FACTS in body
-    assert "\u05de\u05e6\u05d5\u05e8\u05e4\u05d5\u05ea \u05e8\u05d0\u05d9\u05d5\u05ea: \u05e6\u05d9\u05dc\u05d5\u05dd \u05d4\u05ea\u05de\u05e8\u05d5\u05e8" in body
+    assert (
+        "\u05de\u05e6\u05d5\u05e8\u05e4\u05d5\u05ea \u05e8\u05d0\u05d9\u05d5\u05ea: \u05e6\u05d9\u05dc\u05d5\u05dd \u05d4\u05ea\u05de\u05e8\u05d5\u05e8"
+        in body
+    )
     assert "18/02/2027" in body  # 90 days after 20/11/2026
     assert {c["id"] for c in citations} == {"gen-signage", "gen-cancel-grounds", "gen-deadline"}
     assert all(c["quote"] for c in citations)
     # The ground text comes from the closed list, the facts only from the user.
     assert rules.GROUNDS["signage_unclear"].label in body
-    assert drafting.unfilled_placeholders(body) == ["[\u05e9\u05dd \u05de\u05dc\u05d0]", "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]"]
+    assert drafting.unfilled_placeholders(body) == [
+        "[\u05e9\u05dd \u05de\u05dc\u05d0]",
+        "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]",
+    ]
 
 
 def test_draft_omits_optional_parts_not_given() -> None:

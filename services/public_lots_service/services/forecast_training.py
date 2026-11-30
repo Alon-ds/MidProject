@@ -19,9 +19,7 @@ OCCUPANCY_VALUE = {
 }
 
 
-async def refresh_real_stats(
-    session: AsyncSession, lot_ids: list[str], now: datetime
-) -> int:
+async def refresh_real_stats(session: AsyncSession, lot_ids: list[str], now: datetime) -> int:
     """Replace affected forecast bins using distinct live source observations."""
     if not lot_ids:
         return 0

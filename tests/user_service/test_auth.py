@@ -196,7 +196,10 @@ async def test_google_userinfo_requires_verified_identity(
     client = httpx.AsyncClient(transport=httpx.MockTransport(google))
     monkeypatch.setattr(oauth.httpx, "AsyncClient", lambda **kwargs: client)
     if status == 200:
-        assert await oauth.exchange_code("code") == {"sub": "subject", "email": "driver@example.org"}
+        assert await oauth.exchange_code("code") == {
+            "sub": "subject",
+            "email": "driver@example.org",
+        }
     else:
         with pytest.raises(AppError) as exc:
             await oauth.exchange_code("code")

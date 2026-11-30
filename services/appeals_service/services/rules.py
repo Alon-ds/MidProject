@@ -35,11 +35,33 @@ AUTHORITIES: dict[str, Authority] = {
             "tel_aviv",
             "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05ea\u05dc \u05d0\u05d1\u05d9\u05d1-\u05d9\u05e4\u05d5",
             "tlv-route",
-            ("\u05ea\u05dc \u05d0\u05d1\u05d9\u05d1", "\u05ea\u05dc-\u05d0\u05d1\u05d9\u05d1", '\u05ea"\u05d0', "tel aviv", "tel-aviv", "tlv"),
+            (
+                "\u05ea\u05dc \u05d0\u05d1\u05d9\u05d1",
+                "\u05ea\u05dc-\u05d0\u05d1\u05d9\u05d1",
+                '\u05ea"\u05d0',
+                "tel aviv",
+                "tel-aviv",
+                "tlv",
+            ),
         ),
-        Authority("jerusalem", "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d9\u05e8\u05d5\u05e9\u05dc\u05d9\u05dd", "jlm-route", ("\u05d9\u05e8\u05d5\u05e9\u05dc\u05d9\u05dd", "jerusalem")),
-        Authority("haifa", "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d7\u05d9\u05e4\u05d4", "hfa-route", ("\u05d7\u05d9\u05e4\u05d4", "haifa")),
-        Authority("ramat_gan", "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05e8\u05de\u05ea \u05d2\u05df", "rg-route", ("\u05e8\u05de\u05ea \u05d2\u05df", "\u05e8\u05de\u05ea-\u05d2\u05df", "ramat gan")),
+        Authority(
+            "jerusalem",
+            "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d9\u05e8\u05d5\u05e9\u05dc\u05d9\u05dd",
+            "jlm-route",
+            ("\u05d9\u05e8\u05d5\u05e9\u05dc\u05d9\u05dd", "jerusalem"),
+        ),
+        Authority(
+            "haifa",
+            "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05d7\u05d9\u05e4\u05d4",
+            "hfa-route",
+            ("\u05d7\u05d9\u05e4\u05d4", "haifa"),
+        ),
+        Authority(
+            "ramat_gan",
+            "\u05e2\u05d9\u05e8\u05d9\u05d9\u05ea \u05e8\u05de\u05ea \u05d2\u05df",
+            "rg-route",
+            ("\u05e8\u05de\u05ea \u05d2\u05df", "\u05e8\u05de\u05ea-\u05d2\u05df", "ramat gan"),
+        ),
     )
 }
 
@@ -63,7 +85,13 @@ GROUNDS: dict[str, Ground] = {
             "gen-signage",
             "\u05de\u05d4 \u05d1\u05d3\u05d9\u05d5\u05e7 \u05d4\u05d9\u05d4 \u05dc\u05d0 \u05d1\u05e8\u05d5\u05e8 \u05d1\u05e9\u05d9\u05dc\u05d5\u05d8? (\u05dc\u05de\u05e9\u05dc: \u05d4\u05ea\u05de\u05e8\u05d5\u05e8 \u05d4\u05d9\u05d4 \u05de\u05d5\u05e1\u05ea\u05e8 \u05e2\u05dc \u05d9\u05d3\u05d9 \u05e2\u05e5)",
             "\u05e6\u05d9\u05dc\u05d5\u05dd \u05e9\u05dc \u05d4\u05e9\u05d9\u05dc\u05d5\u05d8 \u05de\u05d4\u05de\u05e7\u05d5\u05dd",
-            ("\u05e9\u05d9\u05dc\u05d5\u05d8", "\u05ea\u05de\u05e8\u05d5\u05e8", "\u05e1\u05d9\u05de\u05d5\u05df", "\u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df", "\u05d0\u05e1\u05d5\u05e8"),
+            (
+                "\u05e9\u05d9\u05dc\u05d5\u05d8",
+                "\u05ea\u05de\u05e8\u05d5\u05e8",
+                "\u05e1\u05d9\u05de\u05d5\u05df",
+                "\u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df",
+                "\u05d0\u05e1\u05d5\u05e8",
+            ),
         ),
         Ground(
             "paid",
@@ -71,7 +99,13 @@ GROUNDS: dict[str, Ground] = {
             "gen-payment",
             "\u05d1\u05d0\u05d9\u05d6\u05d5 \u05d3\u05e8\u05da \u05e9\u05d9\u05dc\u05de\u05ea, \u05d5\u05d1\u05d0\u05d9\u05dc\u05d5 \u05e9\u05e2\u05d5\u05ea? (\u05dc\u05de\u05e9\u05dc: \u05d0\u05e4\u05dc\u05d9\u05e7\u05e6\u05d9\u05d9\u05ea \u05e4\u05e0\u05d2\u05d5, 10:05 \u05e2\u05d3 12:00)",
             "\u05d0\u05d9\u05e9\u05d5\u05e8 \u05ea\u05e9\u05dc\u05d5\u05dd \u05de\u05d4\u05d0\u05e4\u05dc\u05d9\u05e7\u05e6\u05d9\u05d4",
-            ("\u05ea\u05e9\u05dc\u05d5\u05dd", "\u05dc\u05d0 \u05e9\u05d5\u05dc\u05dd", "\u05d4\u05e1\u05d3\u05e8", "\u05db\u05d7\u05d5\u05dc \u05dc\u05d1\u05df", "\u05d7\u05e0\u05d9\u05d4 \u05d1\u05ea\u05e9\u05dc\u05d5\u05dd"),
+            (
+                "\u05ea\u05e9\u05dc\u05d5\u05dd",
+                "\u05dc\u05d0 \u05e9\u05d5\u05dc\u05dd",
+                "\u05d4\u05e1\u05d3\u05e8",
+                "\u05db\u05d7\u05d5\u05dc \u05dc\u05d1\u05df",
+                "\u05d7\u05e0\u05d9\u05d4 \u05d1\u05ea\u05e9\u05dc\u05d5\u05dd",
+            ),
         ),
         Ground(
             "permit",
@@ -79,7 +113,12 @@ GROUNDS: dict[str, Ground] = {
             "gen-permit",
             "\u05d0\u05d9\u05d6\u05d4 \u05ea\u05d5 \u05d4\u05d9\u05d4 \u05dc\u05da, \u05dc\u05d0\u05d9\u05d6\u05d4 \u05d0\u05d6\u05d5\u05e8, \u05d5\u05e2\u05d3 \u05de\u05ea\u05d9 \u05d4\u05d5\u05d0 \u05d1\u05ea\u05d5\u05e7\u05e3?",
             "\u05e6\u05d9\u05dc\u05d5\u05dd \u05d4\u05ea\u05d5 \u05d5\u05ea\u05d5\u05e7\u05e4\u05d5",
-            ("\u05ea\u05d5", "\u05d0\u05d6\u05d5\u05e8\u05d9", "\u05e0\u05db\u05d4", "\u05ea\u05d5\u05e9\u05d1"),
+            (
+                "\u05ea\u05d5",
+                "\u05d0\u05d6\u05d5\u05e8\u05d9",
+                "\u05e0\u05db\u05d4",
+                "\u05ea\u05d5\u05e9\u05d1",
+            ),
         ),
         Ground(
             "not_driver",

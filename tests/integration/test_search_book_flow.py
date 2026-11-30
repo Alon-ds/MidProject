@@ -31,9 +31,33 @@ def at(hour: int) -> datetime:
 
 
 GIS_LOTS = [
-    GISLotRaw("1", "\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8", 32.0757, 34.7750, LotStatus.AVAILABLE, 12.0, 6.0),
-    GISLotRaw("2", "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df", 32.0790, 34.7700, LotStatus.LIMITED, 10.0, None),
-    GISLotRaw("3", "\u05d7\u05e0\u05d9\u05d5\u05df \u05e8\u05d7\u05d5\u05e7", 32.2000, 34.9000, LotStatus.FULL, 9.0, None),
+    GISLotRaw(
+        "1",
+        "\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8",
+        32.0757,
+        34.7750,
+        LotStatus.AVAILABLE,
+        12.0,
+        6.0,
+    ),
+    GISLotRaw(
+        "2",
+        "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df",
+        32.0790,
+        34.7700,
+        LotStatus.LIMITED,
+        10.0,
+        None,
+    ),
+    GISLotRaw(
+        "3",
+        "\u05d7\u05e0\u05d9\u05d5\u05df \u05e8\u05d7\u05d5\u05e7",
+        32.2000,
+        34.9000,
+        LotStatus.FULL,
+        9.0,
+        None,
+    ),
 ]
 
 
@@ -161,7 +185,10 @@ async def test_full_search_to_booking_flow(
     lots = resp.json()["lots"]
 
     # 3. Lots carry status and freshness; the far lot is outside the radius.
-    assert {lot["name"] for lot in lots} == {"\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8", "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df"}
+    assert {lot["name"] for lot in lots} == {
+        "\u05d7\u05e0\u05d9\u05d5\u05df \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 \u05e1\u05e0\u05d8\u05e8",
+        "\u05d7\u05e0\u05d9\u05d5\u05df \u05d2\u05d5\u05e8\u05d3\u05d5\u05df",
+    }
     for lot in lots:
         assert lot["source"] == "live"
         assert lot["freshness_minutes"] is not None and not lot["is_stale"]
@@ -236,7 +263,9 @@ async def test_assistant_finds_private_listing_and_never_books(
             ),
             tool_call("get_quote", listing_id=listing_id, **window),
             tool_call("create_hold", quote_id="placeholder"),
-            AIMessage(content="\u05de\u05e6\u05d0\u05ea\u05d9 \u05d7\u05e0\u05d9\u05d4 \u05e4\u05e8\u05d8\u05d9\u05ea. \u05dc\u05d0\u05e9\u05e8 \u05d0\u05ea \u05d4\u05d4\u05d6\u05de\u05e0\u05d4?"),
+            AIMessage(
+                content="\u05de\u05e6\u05d0\u05ea\u05d9 \u05d7\u05e0\u05d9\u05d4 \u05e4\u05e8\u05d8\u05d9\u05ea. \u05dc\u05d0\u05e9\u05e8 \u05d0\u05ea \u05d4\u05d4\u05d6\u05de\u05e0\u05d4?"
+            ),
         ]
     )
     ai_app.dependency_overrides[assistant.get_chat_model] = lambda: model
@@ -244,7 +273,11 @@ async def test_assistant_finds_private_listing_and_never_books(
     ai_app.dependency_overrides[assistant.get_retriever] = lambda: fake_retriever
 
     resp = await stack.ai.post(
-        "/v1/assistant/query", json={"message": "\u05ea\u05de\u05e6\u05d0 \u05dc\u05d9 \u05d7\u05e0\u05d9\u05d4 \u05dc\u05d9\u05d3 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3"}, headers=driver
+        "/v1/assistant/query",
+        json={
+            "message": "\u05ea\u05de\u05e6\u05d0 \u05dc\u05d9 \u05d7\u05e0\u05d9\u05d4 \u05dc\u05d9\u05d3 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3"
+        },
+        headers=driver,
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()

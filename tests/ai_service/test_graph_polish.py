@@ -33,7 +33,10 @@ async def test_pending_action_survives_later_tool_rounds(ctx: AgentContext) -> N
 
 async def test_pending_action_does_not_leak_into_next_turn(ctx: AgentContext) -> None:
     first = ScriptedChatModel(
-        script=[tool_call("create_hold", quote_id=QUOTE_ID), AIMessage(content="\u05dc\u05d0\u05e9\u05e8?")]
+        script=[
+            tool_call("create_hold", quote_id=QUOTE_ID),
+            AIMessage(content="\u05dc\u05d0\u05e9\u05e8?"),
+        ]
     )
     r1 = await run_agent("\u05ea\u05d6\u05de\u05d9\u05df", ctx, llm=first, conversation_id="c1")
     assert r1.pending_action is not None
@@ -50,12 +53,25 @@ async def test_dangling_tool_calls_repaired_after_recursion_abort(
     with pytest.raises(GraphRecursionError):
         await run_agent("\u05ea\u05ea\u05e2\u05e1\u05e7", ctx, llm=looping, conversation_id="loop")
 
-    llm = ScriptedChatModel(script=[AIMessage(content="\u05e1\u05dc\u05d9\u05d7\u05d4, \u05e0\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1")])
-    result = await run_agent("\u05e9\u05dc\u05d5\u05dd \u05e9\u05d5\u05d1", ctx, llm=llm, conversation_id="loop")
-    assert result.response == "\u05e1\u05dc\u05d9\u05d7\u05d4, \u05e0\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1"
+    llm = ScriptedChatModel(
+        script=[
+            AIMessage(
+                content="\u05e1\u05dc\u05d9\u05d7\u05d4, \u05e0\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1"
+            )
+        ]
+    )
+    result = await run_agent(
+        "\u05e9\u05dc\u05d5\u05dd \u05e9\u05d5\u05d1", ctx, llm=llm, conversation_id="loop"
+    )
+    assert (
+        result.response
+        == "\u05e1\u05dc\u05d9\u05d7\u05d4, \u05e0\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1"
+    )
     shown = llm.seen[0]
     assert not _unanswered_tool_calls(shown)
-    assert any(isinstance(m, ToolMessage) and "\u05d1\u05d5\u05d8\u05dc" in str(m.content) for m in shown)
+    assert any(
+        isinstance(m, ToolMessage) and "\u05d1\u05d5\u05d8\u05dc" in str(m.content) for m in shown
+    )
     assert isinstance(shown[-1], HumanMessage)
 
 

@@ -20,9 +20,13 @@ from services.appeals_service.services.rules import (
     relevant_rules,
 )
 
-PLACEHOLDER = re.compile(r"\[[^\]]*(\u05e9\u05dd|\u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea|\u05d4\u05e9\u05dc\u05dd)[^\]]*\]")
+PLACEHOLDER = re.compile(
+    r"\[[^\]]*(\u05e9\u05dd|\u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea|\u05d4\u05e9\u05dc\u05dd)[^\]]*\]"
+)
 NAME_PLACEHOLDER = "[\u05e9\u05dd \u05de\u05dc\u05d0]"
-ID_PLACEHOLDER = "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]"
+ID_PLACEHOLDER = (
+    "[\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]"
+)
 
 
 @dataclass(frozen=True)
@@ -70,10 +74,20 @@ def review(
     }
     for name, label in labels.items():
         if not _value(fields, name):
-            questions.append(Question(f"field:{name}", f"\u05d7\u05e1\u05e8 {label}. \u05d0\u05e0\u05d0 \u05d4\u05e9\u05dc\u05dd \u05d0\u05d5\u05ea\u05d5 \u05d1\u05d8\u05d5\u05e4\u05e1.", True))
+            questions.append(
+                Question(
+                    f"field:{name}",
+                    f"\u05d7\u05e1\u05e8 {label}. \u05d0\u05e0\u05d0 \u05d4\u05e9\u05dc\u05dd \u05d0\u05d5\u05ea\u05d5 \u05d1\u05d8\u05d5\u05e4\u05e1.",
+                    True,
+                )
+            )
         elif (fields.get(name) or {}).get("uncertain"):
             questions.append(
-                Question(f"field:{name}", f"{label} \u05e1\u05d5\u05de\u05df \u05db\u05dc\u05d0 \u05d5\u05d3\u05d0\u05d9. \u05d0\u05e0\u05d0 \u05d1\u05d3\u05d5\u05e7 \u05d5\u05ea\u05e7\u05df \u05d0\u05dd \u05e6\u05e8\u05d9\u05da.", True)
+                Question(
+                    f"field:{name}",
+                    f"{label} \u05e1\u05d5\u05de\u05df \u05db\u05dc\u05d0 \u05d5\u05d3\u05d0\u05d9. \u05d0\u05e0\u05d0 \u05d1\u05d3\u05d5\u05e7 \u05d5\u05ea\u05e7\u05df \u05d0\u05dd \u05e6\u05e8\u05d9\u05da.",
+                    True,
+                )
             )
 
     authority = _value(fields, "authority")
@@ -102,10 +116,18 @@ def review(
                 )
             )
         elif deadline and deadline.status == "soon":
-            warnings.append(f"\u05e0\u05d5\u05ea\u05e8\u05d5 {deadline.days_left} \u05d9\u05de\u05d9\u05dd \u05d1\u05dc\u05d1\u05d3 \u05e2\u05d3 \u05d4\u05de\u05d5\u05e2\u05d3 \u05d4\u05de\u05d7\u05d5\u05e9\u05d1 \u05dc\u05d4\u05d2\u05e9\u05d4.")
+            warnings.append(
+                f"\u05e0\u05d5\u05ea\u05e8\u05d5 {deadline.days_left} \u05d9\u05de\u05d9\u05dd \u05d1\u05dc\u05d1\u05d3 \u05e2\u05d3 \u05d4\u05de\u05d5\u05e2\u05d3 \u05d4\u05de\u05d7\u05d5\u05e9\u05d1 \u05dc\u05d4\u05d2\u05e9\u05d4."
+            )
 
     if ground not in GROUNDS:
-        questions.append(Question("ground", "\u05e2\u05dc \u05d0\u05d9\u05d6\u05d4 \u05e0\u05d9\u05de\u05d5\u05e7 \u05de\u05d1\u05d5\u05e1\u05e1\u05ea \u05d4\u05d1\u05e7\u05e9\u05d4?", True))
+        questions.append(
+            Question(
+                "ground",
+                "\u05e2\u05dc \u05d0\u05d9\u05d6\u05d4 \u05e0\u05d9\u05de\u05d5\u05e7 \u05de\u05d1\u05d5\u05e1\u05e1\u05ea \u05d4\u05d1\u05e7\u05e9\u05d4?",
+                True,
+            )
+        )
     else:
         g = GROUNDS[ground]
         if not (user_facts or "").strip():
@@ -153,7 +175,11 @@ def build_draft(
         for r in cited
     ]
 
-    vehicle = f"\u05dc\u05e8\u05db\u05d1 \u05e9\u05de\u05e1\u05e4\u05e8\u05d5 {plate}" if plate else "\u05dc\u05e8\u05db\u05d1\u05d9"
+    vehicle = (
+        f"\u05dc\u05e8\u05db\u05d1 \u05e9\u05de\u05e1\u05e4\u05e8\u05d5 {plate}"
+        if plate
+        else "\u05dc\u05e8\u05db\u05d1\u05d9"
+    )
     where = f" \u05d1{location}" if location else ""
     lines = [
         "\u05dc\u05db\u05d1\u05d5\u05d3",
@@ -168,7 +194,9 @@ def build_draft(
     n = 4
     evidence = str(answers.get("evidence") or "").strip()
     if evidence and evidence != "\u05d0\u05d9\u05df":
-        lines.append(f"{n}. \u05de\u05e6\u05d5\u05e8\u05e4\u05d5\u05ea \u05e8\u05d0\u05d9\u05d5\u05ea: {evidence}")
+        lines.append(
+            f"{n}. \u05de\u05e6\u05d5\u05e8\u05e4\u05d5\u05ea \u05e8\u05d0\u05d9\u05d5\u05ea: {evidence}"
+        )
         n += 1
     main = rules[g.rule_id]
     lines.append(f"{n}. {_first_sentence(main.text)} [\u05de\u05e7\u05d5\u05e8: {main.title}]")

@@ -59,4 +59,7 @@ async def test_live_unknown_availability_is_not_invented(mock_services: MockServ
         llm=build_llm(),
     )
     assert "search_parking" in result.tools_called
-    assert "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df" in result.response or "\u05dc\u05d0 \u05d9\u05d3\u05d5\u05e2" in result.response
+    assert (
+        "\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df" in result.response
+        or "\u05dc\u05d0 \u05d9\u05d3\u05d5\u05e2" in result.response
+    )

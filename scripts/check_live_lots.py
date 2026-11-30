@@ -43,10 +43,10 @@ async def check() -> dict:
             snapshot = (
                 await session.scalars(
                     select(OccupancySnapshot)
-                .where(
-                    OccupancySnapshot.source == "live",
-                    OccupancySnapshot.status != LotStatus.UNKNOWN,
-                )
+                    .where(
+                        OccupancySnapshot.source == "live",
+                        OccupancySnapshot.status != LotStatus.UNKNOWN,
+                    )
                     .order_by(OccupancySnapshot.id.desc())
                     .limit(1)
                 )

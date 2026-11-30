@@ -122,11 +122,23 @@ async def test_ingest_upserts_lots_and_snapshots(
     observed_at = int(provider_now.timestamp() * 1000)
     raws = [
         GISLotRaw(
-            "1", "Dizengoff Center", 32.075, 34.775, LotStatus.AVAILABLE, 18.0, 9.0,
+            "1",
+            "Dizengoff Center",
+            32.075,
+            34.775,
+            LotStatus.AVAILABLE,
+            18.0,
+            9.0,
             observed_at=observed_at,
         ),
         GISLotRaw(
-            "2", "Gordon", 32.081, 34.769, LotStatus.UNKNOWN, None, None,
+            "2",
+            "Gordon",
+            32.081,
+            34.769,
+            LotStatus.UNKNOWN,
+            None,
+            None,
             observed_at=observed_at,
         ),
     ]
@@ -140,7 +152,13 @@ async def test_ingest_upserts_lots_and_snapshots(
     assert r1.status_code == 200
     assert r1.json() == {"lots_upserted": 2, "snapshots_created": 2, "forecast_bins": 0}
     raws[0] = GISLotRaw(
-        "1", "Dizengoff Center 2", 32.075, 34.775, LotStatus.FULL, 20.0, 9.0,
+        "1",
+        "Dizengoff Center 2",
+        32.075,
+        34.775,
+        LotStatus.FULL,
+        20.0,
+        9.0,
         observed_at=observed_at,
     )
     await anon_client.post("/v1/lots/ingest", headers=headers)
