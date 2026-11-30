@@ -339,8 +339,7 @@ async def test_search_batches_occupancy_and_forecast_queries(
         if "from occupancy_snapshots" in sql or "from lot_stats" in sql:
             queries.append(sql)
 
-    assert db_session.bind is not None
-    engine = db_session.bind.sync_engine
+    engine = db_session.get_bind()
     event.listen(engine, "before_cursor_execute", count_occupancy_queries)
     try:
         response = await authed_client.get(
@@ -421,8 +420,7 @@ async def test_search_future_arrival_skips_snapshots_query(
         if "from occupancy_snapshots" in sql or "from lot_stats" in sql:
             queries.append(sql)
 
-    assert db_session.bind is not None
-    engine = db_session.bind.sync_engine
+    engine = db_session.get_bind()
     event.listen(engine, "before_cursor_execute", count_occupancy_queries)
     try:
         response = await authed_client.get(
