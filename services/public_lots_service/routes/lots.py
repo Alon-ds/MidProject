@@ -11,6 +11,7 @@ from services.public_lots_service.services.gis_client import fetch_layer_970
 from services.public_lots_service.services.ingestion import ingest_lots
 from services.public_lots_service.services.occupancy_provider import (
     OccupancyReading,
+    get_occupancies,
     get_occupancy,
 )
 from services.shared.auth import UNAUTHENTICATED, get_current_user
@@ -114,10 +115,11 @@ async def search(
     max_tariff = max(
         (lot.tariff_day for lot, _ in candidates if lot.tariff_day is not None), default=0.0
     )
+    readings = await get_occupancies(session, [lot.id for lot, _ in candidates], arrival, now=now)
     outs: dict[str, LotOut] = {}
     options: list[RankedOption] = []
     for lot, distance in candidates:
-        reading = await get_occupancy(session, lot.id, arrival, now=now)
+        reading = readings[lot.id]
         option = RankedOption(
             availability=ranking.availability(reading.status, reading.confidence, reading.is_stale),
             price_norm=ranking.price_norm(lot.tariff_day, max_tariff),
