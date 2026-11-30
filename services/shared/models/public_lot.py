@@ -38,6 +38,10 @@ class PublicLot(Base):
     cv_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     capacity: Mapped[int | None] = mapped_column(Integer, default=None)
     occupied_count: Mapped[int | None] = mapped_column(Integer, default=None)
+    # Gate operations require a specifically assigned user; hosting alone grants no access.
+    gate_operator_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     address: Mapped[str | None] = mapped_column(String, default=None)
     tariff_daily: Mapped[float | None] = mapped_column(Float, default=None)
     tariff_notes: Mapped[str | None] = mapped_column(Text, default=None)
