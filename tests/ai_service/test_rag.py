@@ -68,6 +68,9 @@ def test_chunking_respects_size_and_overlap() -> None:
     chunks = chunk_text(text, size=500, overlap=100)
     assert len(chunks) > 1
     assert all(len(c) <= 500 for c in chunks)
+    for i in range(len(chunks) - 1):
+        tail = chunks[i][-80:]
+        assert tail in chunks[i + 1], "consecutive chunks must share overlapping content"
     assert chunk_text("\u05e7\u05e6\u05e8", size=500, overlap=100) == ["\u05e7\u05e6\u05e8"]
     assert chunk_text("   ", size=500, overlap=100) == []
 
@@ -80,6 +83,16 @@ def test_chunking_preserves_paragraphs() -> None:
     chunks = chunk_text(text, size=250, overlap=50)
     assert len(chunks) >= 2
     assert all(len(c) <= 250 for c in chunks)
+
+
+def test_chunking_long_paragraph_overlap_across_boundary() -> None:
+    """When a single paragraph exceeds size, sliding-window overlap is preserved."""
+    long_para = " ".join(f"\u05de\u05d9\u05dc\u05d4{i}" for i in range(300))
+    chunks = chunk_text(long_para, size=400, overlap=80)
+    assert len(chunks) > 1
+    for i in range(len(chunks) - 1):
+        tail = chunks[i][-60:]
+        assert tail in chunks[i + 1], "long-paragraph sliding window must overlap"
 
 
 async def test_rag_returns_source_for_tariff_question(db_session: AsyncSession) -> None:

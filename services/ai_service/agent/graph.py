@@ -186,15 +186,37 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
             logger.warning(
                 "breaking tool loop after %d consecutive error rounds", MAX_CONSECUTIVE_ERRORS
             )
-            return END
+            return "fallback"
         return "tools"
+
+    async def fallback(state: AgentState) -> dict[str, Any]:
+        """Provide a nonempty reply when the tool loop is broken by consecutive errors."""
+        last = state["messages"][-1]
+        repairs: list[BaseMessage] = []
+        if isinstance(last, AIMessage) and last.tool_calls:
+            repairs = [
+                ToolMessage(
+                    content=f"{ERROR_PREFIX}: \u05d4\u05e7\u05e8\u05d9\u05d0\u05d4 \u05dc\u05db\u05dc\u05d9 \u05d1\u05d5\u05d8\u05dc\u05d4",
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
+                for call in last.tool_calls
+            ]
+        fallback_msg = AIMessage(
+            content="\u05dc\u05d0 \u05d4\u05e6\u05dc\u05d7\u05ea\u05d9 \u05dc\u05d1\u05e6\u05e2 \u05d0\u05ea \u05d4\u05e4\u05e2\u05d5\u05dc\u05d4. \u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1 \u05de\u05d0\u05d5\u05d7\u05e8 \u05d9\u05d5\u05ea\u05e8."
+        )
+        return {"messages": [*repairs, fallback_msg]}
 
     graph = StateGraph(AgentState)
     graph.add_node("agent", agent)
     graph.add_node("tools", run_tools)
+    graph.add_node("fallback", fallback)
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", route, {"tools": "tools", END: END})
+    graph.add_conditional_edges(
+        "agent", route, {"tools": "tools", "fallback": "fallback", END: END}
+    )
     graph.add_edge("tools", "agent")
+    graph.add_edge("fallback", END)
     return graph.compile(checkpointer=_checkpointer)
 
 
