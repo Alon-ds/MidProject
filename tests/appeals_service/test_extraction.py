@@ -114,3 +114,25 @@ def test_production_requires_valid_file_key(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(settings, "APPEALS_FILE_KEY", key)
     storage.check_production_key()
     assert storage.decrypt(storage.encrypt(b"x")) == b"x"
+
+
+@pytest.mark.parametrize(
+    ("conf", "expected_uncertain"),
+    [
+        (0.84, True),
+        (0.85, False),
+        (0.86, False),
+        (None, True),
+    ],
+    ids=["below-threshold", "at-threshold", "above-threshold", "missing-value"],
+)
+def test_confidence_boundary(conf: float | None, expected_uncertain: bool) -> None:
+    value = "12345678" if conf is not None else None
+    raw = {
+        **GOOD_RAW,
+        "ticket_number": {"value": value, "confidence": conf if conf is not None else 0.99},
+    }
+    if conf is None:
+        raw["ticket_number"] = {"value": None, "confidence": 0.99}
+    field = extraction.build_fields(raw)["ticket_number"]
+    assert field["uncertain"] is expected_uncertain

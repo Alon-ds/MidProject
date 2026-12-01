@@ -38,6 +38,7 @@ class FieldsUpdate(BaseModel):
     inspector_note: str | None = Field(default=None, max_length=2000)
     payment_deadline: date | None = None
 
+
 class AnswersUpdate(BaseModel):
     ground: str = Field(min_length=1, max_length=50)
     facts: str = Field(default="", max_length=2000)

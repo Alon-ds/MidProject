@@ -160,7 +160,9 @@ Required fields:
 - ticket_number
 - authority
 - violation_date
+- violation_time
 - violation_reason
+- violation_code
 - vehicle_plate
 - location
 - amount
@@ -203,7 +205,15 @@ Rules:
 
             text = next(item["text"] for item in content if "text" in item)
 
-            return json.loads(text)
+            # Strip markdown code fences the model may wrap around JSON.
+            stripped = text.strip()
+            if stripped.startswith("```"):
+                stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped[3:]
+                if stripped.endswith("```"):
+                    stripped = stripped[:-3]
+                stripped = stripped.strip()
+
+            return json.loads(stripped)
 
         return await asyncio.to_thread(call_bedrock)
 

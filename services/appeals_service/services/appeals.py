@@ -120,22 +120,18 @@ async def update_fields(session: AsyncSession, appeal: Appeal, body: FieldsUpdat
     _require_editable(appeal)
     authority = normalize_authority(body.authority) or body.authority.strip()
     values: dict[str, Any] = {
-    "ticket_number": body.ticket_number,
-    "authority": authority,
-    "violation_date": body.violation_date.isoformat(),
-    "violation_time": (body.violation_time or "").strip() or None,
-    "violation_reason": body.violation_reason.strip(),
-    "violation_code": (body.violation_code or "").strip() or None,
-    "vehicle_plate": (body.vehicle_plate or "").strip() or None,
-    "location": (body.location or "").strip() or None,
-    "amount": (body.amount or "").strip() or None,
-    "inspector_note": (body.inspector_note or "").strip() or None,
-    "payment_deadline": (
-        body.payment_deadline.isoformat()
-        if body.payment_deadline
-        else None
-    ),
-}
+        "ticket_number": body.ticket_number,
+        "authority": authority,
+        "violation_date": body.violation_date.isoformat(),
+        "violation_time": (body.violation_time or "").strip() or None,
+        "violation_reason": body.violation_reason.strip(),
+        "violation_code": (body.violation_code or "").strip() or None,
+        "vehicle_plate": (body.vehicle_plate or "").strip() or None,
+        "location": (body.location or "").strip() or None,
+        "amount": (body.amount or "").strip() or None,
+        "inspector_note": (body.inspector_note or "").strip() or None,
+        "payment_deadline": (body.payment_deadline.isoformat() if body.payment_deadline else None),
+    }
     if body.violation_date > clock.utcnow().date():
         raise AppError(VALIDATION, "violation_date is in the future", 422)
 
