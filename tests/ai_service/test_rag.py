@@ -95,6 +95,28 @@ def test_chunking_long_paragraph_overlap_across_boundary() -> None:
         assert tail in chunks[i + 1], "long-paragraph sliding window must overlap"
 
 
+def test_chunking_overlap_does_not_exceed_size() -> None:
+    """Overlap suffix + next paragraph must not produce a chunk larger than size."""
+    para_a = "A" * 90
+    para_b = "B" * 90
+    chunks = chunk_text(f"{para_a}\n\n{para_b}", size=100, overlap=20)
+    assert all(len(c) <= 100 for c in chunks), (
+        f"chunk exceeded size limit: {[len(c) for c in chunks]}"
+    )
+    assert len(chunks) >= 2
+
+
+def test_chunking_invalid_params() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="size must be positive"):
+        chunk_text("hello", size=0)
+    with pytest.raises(ValueError, match="overlap must be in"):
+        chunk_text("hello", size=100, overlap=100)
+    with pytest.raises(ValueError, match="overlap must be in"):
+        chunk_text("hello", size=100, overlap=-1)
+
+
 async def test_rag_returns_source_for_tariff_question(db_session: AsyncSession) -> None:
     await index_documents(str(CORPUS), session=db_session)
     result = await retrieve("What data is available for a public parking lot?", session=db_session)

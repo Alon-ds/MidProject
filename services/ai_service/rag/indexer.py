@@ -26,6 +26,10 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     """Paragraph-aware sliding window: splits on double newlines first, then merges
     paragraphs up to ``size`` chars. Falls back to whitespace cuts for long paragraphs.
     ``overlap`` chars are shared between consecutive chunks."""
+    if size <= 0:
+        raise ValueError(f"size must be positive, got {size}")
+    if not 0 <= overlap < size:
+        raise ValueError(f"overlap must be in [0, size), got overlap={overlap}, size={size}")
     text = text.strip()
     if not text:
         return []
@@ -35,21 +39,26 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     chunks: list[str] = []
     current = ""
     for para in paragraphs:
-        if current and len(current) + 1 + len(para) > size:
+        sep_len = 2 if current else 0  # "\n\n" separator
+        if current and len(current) + sep_len + len(para) > size:
             chunks.append(current)
-            # overlap: carry trailing text from previous chunk
             if overlap and len(current) > overlap:
                 current = current[-overlap:].lstrip()
             else:
                 current = ""
         if len(para) > size:
-            # paragraph too long: fall back to sliding window within it
             if current:
                 chunks.append(current)
                 current = ""
             chunks.extend(_sliding_window(para, size, overlap))
             continue
-        current = f"{current}\n\n{para}" if current else para
+        # After carrying overlap, verify the combined length still fits.
+        sep_len = 2 if current else 0
+        if current and len(current) + sep_len + len(para) > size:
+            chunks.append(current)
+            current = para
+        else:
+            current = f"{current}\n\n{para}" if current else para
     if current:
         chunks.append(current)
     return chunks
