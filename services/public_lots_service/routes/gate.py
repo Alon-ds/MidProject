@@ -35,6 +35,7 @@ class GateConfigIn(BaseModel):
 class GateEventIn(BaseModel):
     # Chosen by the sender; a retry with the same id is a no-op.
     event_id: uuid.UUID
+    operator_id: uuid.UUID
     type: Literal["entered", "exited"]
     timestamp: AwareDatetime
     confidence: float = Field(ge=0, le=1)
@@ -101,6 +102,7 @@ async def post_event(
         session,
         lot_id,
         event_id=body.event_id,
+        operator_id=body.operator_id,
         type=GateEventType(body.type),
         occurred_at=body.timestamp,
         confidence=body.confidence,

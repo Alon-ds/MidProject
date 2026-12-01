@@ -14,10 +14,13 @@ JWT to `GET /v1/lots/{lot_id}/gate/access` on the lots service. A response of 20
 permits starting the run. A 403 or 404 prevents starting it. The CV service does
 not trust a lot ID supplied by the browser as proof of ownership.
 
-The event ingestion endpoint `POST /v1/lots/{lot_id}/events` remains restricted
-to holders of the internal service key. The key must never be exposed to the browser.
-For longer-running or multi-tenant CV workloads, also bind each event stream to
-an operator-specific grant so that revocation takes effect during an active run.
+The event ingestion endpoint `POST /v1/lots/{lot_id}/events` requires the internal
+service key and an `operator_id` attributed by the trusted CV service from the
+run owner. The public-lots service checks the current lot assignment and host
+role before each count mutation, locking the lot row within the transaction.
+The internal key must never be exposed to the browser. This is a trusted-service
+contract, not an independent user credential. Revocation blocks future crossing
+updates; it does not immediately stop processing frames with no crossings.
 
 ## Provision an authorized operator
 
@@ -56,6 +59,7 @@ WHERE id = 'tlv_authorized_lot';
   fail-closed and may require provisioning before a previous CV demo works.
 - The user-facing host role remains self-service, but lot permissions are not.
 - Protect production internal API keys and restrict who can deploy or access the DB.
-- Existing in-flight CV jobs are not automatically stopped when a grant is revoked;
-  event-level revocation enforcement is separate follow-up work.
+- Deploy both services together: older CV clients do not send the required operator ID.
+- After revocation, the next crossing is denied and the CV run reports failure.
+  Immediate cancellation of a run with no crossings is not implemented.
 - Validate the public-lots and CV integration tests and run a fresh CI workflow.

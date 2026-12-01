@@ -52,17 +52,22 @@ async def gate_lot(db_session: AsyncSession, host_client: httpx.AsyncClient, hos
     return "gate"
 
 
-def event(kind: str, event_id: uuid.UUID | None = None, confidence: float = 0.9) -> dict:
-    return {
-        "event_id": str(event_id or uuid.uuid4()),
-        "type": kind,
-        "timestamp": datetime.now(UTC).isoformat(),
-        "confidence": confidence,
-    }
+@pytest.fixture
+def event(host: User) -> Callable[..., dict]:
+    def make_event(kind: str, event_id: uuid.UUID | None = None, confidence: float = 0.9) -> dict:
+        return {
+            "event_id": str(event_id or uuid.uuid4()),
+            "operator_id": str(host.id),
+            "type": kind,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "confidence": confidence,
+        }
+
+    return make_event
 
 
 async def test_enter_takes_a_spot_and_exit_gives_it_back(
-    anon_client: httpx.AsyncClient, host_client: httpx.AsyncClient, gate_lot: str
+    anon_client: httpx.AsyncClient, host_client: httpx.AsyncClient, gate_lot: str, event
 ):
     r = await anon_client.post(f"/v1/lots/{gate_lot}/events", json=event("entered"), headers=KEY)
     assert r.status_code == 200, r.text
@@ -87,6 +92,7 @@ async def test_status_follows_the_count(
     host_client: httpx.AsyncClient,
     db_session: AsyncSession,
     host: User,
+    event,
 ):
     await add_lot(db_session, "small", 32.0853, 34.7818)
     await assign_gate_operator(db_session, "small", host)
@@ -105,6 +111,7 @@ async def test_count_is_clamped_to_capacity_and_zero(
     host_client: httpx.AsyncClient,
     db_session: AsyncSession,
     host: User,
+    event,
 ):
     await add_lot(db_session, "tiny", 32.0853, 34.7818)
     await assign_gate_operator(db_session, "tiny", host)
@@ -117,7 +124,7 @@ async def test_count_is_clamped_to_capacity_and_zero(
 
 
 async def test_retried_event_counts_once(
-    anon_client: httpx.AsyncClient, gate_lot: str, db_session: AsyncSession
+    anon_client: httpx.AsyncClient, gate_lot: str, db_session: AsyncSession, event
 ):
     same = uuid.uuid4()
     url = f"/v1/lots/{gate_lot}/events"
@@ -131,7 +138,7 @@ async def test_retried_event_counts_once(
 
 
 async def test_each_event_writes_a_cv_snapshot(
-    anon_client: httpx.AsyncClient, gate_lot: str, db_session: AsyncSession
+    anon_client: httpx.AsyncClient, gate_lot: str, db_session: AsyncSession, event
 ):
     url = f"/v1/lots/{gate_lot}/events"
     await anon_client.post(url, json=event("entered", confidence=0.7), headers=KEY)
@@ -152,7 +159,7 @@ async def test_each_event_writes_a_cv_snapshot(
     assert snaps[-1].confidence == pytest.approx(0.7)
 
 
-async def test_events_need_the_internal_key(anon_client: httpx.AsyncClient, gate_lot: str):
+async def test_events_need_the_internal_key(anon_client: httpx.AsyncClient, gate_lot: str, event):
     r = await anon_client.post(f"/v1/lots/{gate_lot}/events", json=event("entered"))
     assert r.status_code == 401
     r = await anon_client.post(
@@ -162,17 +169,17 @@ async def test_events_need_the_internal_key(anon_client: httpx.AsyncClient, gate
 
 
 async def test_events_on_a_lot_without_a_camera_are_rejected(
-    anon_client: httpx.AsyncClient, db_session: AsyncSession
+    anon_client: httpx.AsyncClient, db_session: AsyncSession, host: User, event
 ):
     await add_lot(db_session, "plain", 32.0853, 34.7818)
-    await db_session.commit()
+    await assign_gate_operator(db_session, "plain", host)
     r = await anon_client.post("/v1/lots/plain/events", json=event("entered"), headers=KEY)
     assert r.status_code == 409 and r.json()["error"]["code"] == "CV_NOT_ENABLED"
     r = await anon_client.post("/v1/lots/missing/events", json=event("entered"), headers=KEY)
     assert r.status_code == 404
 
 
-async def test_bad_event_payload_is_rejected(anon_client: httpx.AsyncClient, gate_lot: str):
+async def test_bad_event_payload_is_rejected(anon_client: httpx.AsyncClient, gate_lot: str, event):
     bad = event("parked")
     r = await anon_client.post(f"/v1/lots/{gate_lot}/events", json=bad, headers=KEY)
     assert r.status_code == 422
@@ -279,3 +286,68 @@ async def test_revoking_gate_operator_blocks_future_changes(
     assert (await host_client.get("/v1/lots/revoked/gate/access")).status_code == 403
     denied = await host_client.put("/v1/lots/revoked/gate", json={"capacity": 10})
     assert denied.status_code == 403
+
+
+async def test_revoked_operator_cannot_post_crossings(
+    anon_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    gate_lot: str,
+    event,
+) -> None:
+    url = f"/v1/lots/{gate_lot}/events"
+    first = await anon_client.post(url, json=event("entered"), headers=KEY)
+    assert first.status_code == 200
+    lot = await db_session.get(PublicLot, gate_lot)
+    assert lot is not None
+    lot.gate_operator_id = None
+    await db_session.commit()
+
+    denied = await anon_client.post(url, json=event("entered"), headers=KEY)
+    assert denied.status_code == 403
+    await db_session.refresh(lot)
+    assert lot.occupied_count == 1
+    assert await db_session.scalar(select(func.count()).select_from(GateEvent)) == 1
+
+
+async def test_reassigned_operator_cannot_post_crossings(
+    anon_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    gate_lot: str,
+    make_user: Callable[..., Awaitable[User]],
+    event,
+) -> None:
+    new_host = await make_user(roles=["driver", "host"])
+    await assign_gate_operator(db_session, gate_lot, new_host)
+    url = f"/v1/lots/{gate_lot}/events"
+    denied = await anon_client.post(url, json=event("entered"), headers=KEY)
+    assert denied.status_code == 403
+    allowed = await anon_client.post(
+        url, json=event("entered") | {"operator_id": str(new_host.id)}, headers=KEY
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["occupied"] == 1
+
+
+async def test_operator_without_host_role_cannot_post_crossings(
+    anon_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    gate_lot: str,
+    host: User,
+    event,
+) -> None:
+    host.roles = ["driver"]
+    await db_session.commit()
+    denied = await anon_client.post(
+        f"/v1/lots/{gate_lot}/events", json=event("entered"), headers=KEY
+    )
+    assert denied.status_code == 403
+    assert await db_session.scalar(select(func.count()).select_from(GateEvent)) == 0
+
+
+async def test_event_requires_operator_identity(
+    anon_client: httpx.AsyncClient, gate_lot: str, event
+) -> None:
+    payload = event("entered")
+    del payload["operator_id"]
+    denied = await anon_client.post(f"/v1/lots/{gate_lot}/events", json=payload, headers=KEY)
+    assert denied.status_code == 422

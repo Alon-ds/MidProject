@@ -15,6 +15,7 @@ from services.shared.models import (
     LotStatus,
     OccupancySnapshot,
     PublicLot,
+    User,
 )
 
 CV_SOURCE = "cv"
@@ -100,6 +101,7 @@ async def apply_event(
     lot_id: str,
     *,
     event_id: uuid.UUID,
+    operator_id: uuid.UUID,
     type: GateEventType,
     occurred_at: datetime,
     confidence: float,
@@ -109,9 +111,11 @@ async def apply_event(
     The count is clamped to [0, capacity]: a camera that misses a car must not drive the
     lot to a negative count or more cars than spots.
     """
-    lot = await session.get(PublicLot, lot_id)
-    if lot is None:
-        raise AppError(NOT_FOUND, "Lot not found", 404)
+    # Serialize authorization, revocation, and count updates on the same lot row.
+    lot = await require_gate_operator(session, lot_id, operator_id, lock=True)
+    operator = await session.get(User, operator_id)
+    if operator is None or "host" not in operator.roles:
+        raise AppError(FORBIDDEN, "Not authorized to manage this parking lot", 403)
     if not lot.cv_enabled or lot.capacity is None:
         raise AppError(CV_NOT_ENABLED, "Gate counting is not enabled for this lot", 409)
 

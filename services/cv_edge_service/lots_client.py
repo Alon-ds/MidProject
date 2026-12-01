@@ -56,12 +56,13 @@ class LotsClient:
         raise LotsServiceError("Could not verify gate access", "LOTS_SERVICE_UNAVAILABLE")
 
     async def post_event(
-        self, lot_id: str, event: CrossingEvent, at: datetime | None = None
+        self, lot_id: str, event: CrossingEvent, *, operator_id: str, at: datetime | None = None
     ) -> dict[str, Any]:
         """Send one crossing; network errors and 5xx are retried with the same event id,
         which the lots-service applies once."""
         body = {
             "event_id": str(event.event_id),
+            "operator_id": operator_id,
             "type": event.type,
             "timestamp": (at or datetime.now(UTC)).isoformat(),
             "confidence": event.confidence,
