@@ -1,0 +1,118 @@
+name: Integration verification (real dependencies)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Real Chromium autofill
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install Playwright test dependencies
+        run: python -m pip install -e ".[dev,autofill]"
+      - name: Install Chromium and system libraries
+        run: python -m playwright install --with-deps chromium
+      - name: Run real browser test
+        run: >-
+          pytest -q -rs --tb=short
+          tests/appeals_service/test_autofill_script.py::test_fills_fields_but_never_submits_or_ticks
+          --junitxml=browser-junit.xml
+      - name: Require zero skipped browser tests
+        run: python -m scripts.ci_verify_junit browser-junit.xml --minimum-tests 1
+
+      - name: Retain browser test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-junit
+          path: browser-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  vision:
+    name: Real YOLO vehicle-counting
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install CPU-only PyTorch
+        run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - name: Install CV test dependencies
+        run: python -m pip install -e ".[dev,cv]"
+      - name: Fetch the attributed sample clip
+        run: python -m scripts.fetch_cv_sample
+      - name: Download real YOLO weights
+        run: python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+      - name: Run real model on video
+        run: >-
+          pytest -q -rs --tb=short
+          --capture=tee-sys tests/cv_edge_service/test_yolo_sample.py
+          --junitxml=vision-junit.xml
+      - name: Require zero skipped vision tests
+        run: python -m scripts.ci_verify_junit vision-junit.xml --minimum-tests 1
+
+      - name: Retain vision test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vision-junit
+          path: vision-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  live-ai:
+    name: Real Anthropic agent evaluation
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: live-evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Fail if the API credential has not been configured
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Configure ANTHROPIC_API_KEY in the protected live-evals environment"
+            exit 1
+          fi
+      - name: Install agent dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run five real model evaluations
+        run: >-
+          pytest -q -rs --tb=short
+          tests/ai_service/test_golden_live.py
+          --junitxml=live-ai-junit.xml
+      - name: Require all five model tests to execute without skips
+        run: python -m scripts.ci_verify_junit live-ai-junit.xml --minimum-tests 5
+
+      - name: Retain live-ai test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-ai-junit
+          path: live-ai-junit.xml
+          if-no-files-found: warn
+          retention-days: 14

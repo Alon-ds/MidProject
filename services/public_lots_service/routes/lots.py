@@ -7,17 +7,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.public_lots_service.services import ranking
+from services.public_lots_service.services.geo_query import distance_m
 from services.public_lots_service.services.gis_client import fetch_layer_970
 from services.public_lots_service.services.ingestion import ingest_lots
 from services.public_lots_service.services.occupancy_provider import (
     OccupancyReading,
+    get_occupancies,
     get_occupancy,
 )
 from services.shared.auth import UNAUTHENTICATED, get_current_user
 from services.shared.config import settings
 from services.shared.database import get_session
 from services.shared.errors import NOT_FOUND, AppError
-from services.shared.geo import bounding_box, haversine_m
+from services.shared.geo import bounding_box
 from services.shared.models import PublicLot, User
 from services.shared.models.user import DEFAULT_CITY
 from services.shared.schemas.public_lot import LotOut, LotSearchResult
@@ -92,32 +94,28 @@ async def search(
     now = datetime.now(UTC)
     arrival = at or now
     min_lat, max_lat, min_lon, max_lon = bounding_box(lat, lon, radius_m)
-    lots = (
-        (
-            await session.execute(
-                select(PublicLot).where(
-                    PublicLot.city == city,
-                    PublicLot.lat.between(min_lat, max_lat),
-                    PublicLot.lon.between(min_lon, max_lon),
-                )
+    distance_expr = distance_m(lat, lon)
+    rows = (
+        await session.execute(
+            select(PublicLot, distance_expr.label("distance_m")).where(
+                PublicLot.city == city,
+                PublicLot.lat.between(min_lat, max_lat),
+                PublicLot.lon.between(min_lon, max_lon),
+                distance_expr <= radius_m,
             )
         )
-        .scalars()
-        .all()
-    )
-    candidates: list[tuple[PublicLot, float]] = []
-    for lot in lots:
-        distance = haversine_m(lat, lon, lot.lat, lot.lon)
-        if distance <= radius_m:
-            candidates.append((lot, distance))
+    ).all()
+    # Filter the exact circle in PostgreSQL rather than hydrating all box matches.
+    candidates = [(lot, float(distance)) for lot, distance in rows]
 
     max_tariff = max(
         (lot.tariff_day for lot, _ in candidates if lot.tariff_day is not None), default=0.0
     )
+    readings = await get_occupancies(session, [lot.id for lot, _ in candidates], arrival, now=now)
     outs: dict[str, LotOut] = {}
     options: list[RankedOption] = []
     for lot, distance in candidates:
-        reading = await get_occupancy(session, lot.id, arrival, now=now)
+        reading = readings[lot.id]
         option = RankedOption(
             availability=ranking.availability(reading.status, reading.confidence, reading.is_stale),
             price_norm=ranking.price_norm(lot.tariff_day, max_tariff),

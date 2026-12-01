@@ -70,7 +70,27 @@ jobs:
           alembic check
 
       - name: Run tests
-        run: pytest --tb=short -q
+        run: pytest --tb=short -q -rs --junitxml=baseline-junit.xml
+
+      - name: Reject unexpected skipped or missing tests
+        run: >-
+          python -m scripts.ci_verify_junit baseline-junit.xml --minimum-tests 1
+          --allow-skip 'tests.ai_service.test_golden_live::test_live_tool_routing[search_parking]'
+          --allow-skip 'tests.ai_service.test_golden_live::test_live_tool_routing[get_tariff_rules]'
+          --allow-skip 'tests.ai_service.test_golden_live::test_live_tool_routing[get_routine]'
+          --allow-skip 'tests.ai_service.test_golden_live::test_live_tool_routing[get_quote]'
+          --allow-skip 'tests.ai_service.test_golden_live::test_live_unknown_availability_is_not_invented'
+          --allow-skip 'tests.appeals_service.test_autofill_script::test_fills_fields_but_never_submits_or_ticks'
+          --allow-skip 'tests.cv_edge_service.test_yolo_sample::test_yolo_tracks_vehicles_in_the_sample_video'
+
+      - name: Retain baseline test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-junit
+          path: baseline-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
 
   typecheck:
     name: Typecheck
