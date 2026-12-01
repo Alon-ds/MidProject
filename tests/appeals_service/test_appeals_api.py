@@ -57,6 +57,69 @@ async def test_upload_extracts_fields_with_uncertainty(
     assert doc.purge_after - doc.uploaded_at == timedelta(days=90)
 
 
+async def test_all_11_fields_round_trip_through_db_api_and_draft(
+    client: httpx.AsyncClient,
+    fake_extractor: FakeExtractor,
+    db_session: AsyncSession,
+) -> None:
+    uploaded = await upload(client)
+    assert uploaded.status_code == 201, uploaded.text
+    body = uploaded.json()
+    aid = body["id"]
+
+    expected_names = {
+        "ticket_number",
+        "authority",
+        "violation_date",
+        "violation_time",
+        "violation_reason",
+        "violation_code",
+        "vehicle_plate",
+        "location",
+        "amount",
+        "inspector_note",
+        "payment_deadline",
+    }
+    assert set(body["fields"]) == expected_names
+    assert body["fields"]["violation_time"]["value"] == "17:28"
+    assert body["fields"]["violation_code"]["uncertain"] is True
+    assert body["fields"]["inspector_note"]["uncertain"] is True
+    assert body["fields"]["payment_deadline"]["value"] == "2027-01-31"
+
+    stored = await db_session.get(Appeal, aid)
+    assert stored is not None
+    assert set(stored.fields) == expected_names
+    assert stored.fields["violation_code"]["value"] == "סעיף 122 א. (ב)"
+    assert stored.fields["payment_deadline"]["value"] == "2027-01-31"
+
+    fetched = await client.get(f"/v1/appeals/{aid}")
+    assert fetched.status_code == 200
+    assert fetched.json()["fields"] == body["fields"]
+
+    corrected = {**FIELDS_BODY, "inspector_note": "הערת פקח שאושרה על ידי המשתמש"}
+    confirmed = await client.put(f"/v1/appeals/{aid}/fields", json=corrected)
+    assert confirmed.status_code == 200, confirmed.text
+    confirmed_fields = confirmed.json()["fields"]
+    assert set(confirmed_fields) == expected_names
+    assert confirmed_fields["inspector_note"]["source"] == "user"
+    assert confirmed_fields["inspector_note"]["confidence"] == 1.0
+    assert confirmed_fields["violation_time"]["source"] == "extracted"
+    assert confirmed_fields["payment_deadline"]["source"] == "extracted"
+
+    await db_session.refresh(stored)
+    assert stored.fields["inspector_note"]["value"] == "הערת פקח שאושרה על ידי המשתמש"
+    assert stored.fields["inspector_note"]["source"] == "user"
+
+    answers = await client.put(f"/v1/appeals/{aid}/answers", json=ANSWERS_BODY)
+    assert answers.status_code == 200
+    drafted = await client.post(f"/v1/appeals/{aid}/drafts")
+    assert drafted.status_code == 201, drafted.text
+    draft_body = drafted.json()["draft"]["body"]
+    assert "17:28" in draft_body
+    assert "סעיף 122 א. (ב)" in draft_body
+    assert "הערת פקח שאושרה על ידי המשתמש" in draft_body
+
+
 async def test_pdf_upload_supported(
     client: httpx.AsyncClient, fake_extractor: FakeExtractor
 ) -> None:
