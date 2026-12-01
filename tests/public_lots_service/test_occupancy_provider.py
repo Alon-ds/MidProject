@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.public_lots_service.services.occupancy_provider import get_occupancy
@@ -7,6 +8,7 @@ from services.shared.models import LotStat, LotStatus
 from tests.public_lots_service.conftest import add_lot, add_snapshot
 
 
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SADeprecationWarning")
 async def test_live_reading_used_when_fresh(db_session: AsyncSession):
     await add_lot(db_session, "lot1", 32.08, 34.78)
     await add_snapshot(db_session, "lot1", minutes_ago=5, status=LotStatus.LIMITED)
