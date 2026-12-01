@@ -74,3 +74,50 @@ async def test_fetch_layer_970_handles_http_error_and_bad_json():
         assert await fetch_layer_970(client=client) == []
     async with _client(lambda r: httpx.Response(200, json={"error": {"code": 400}})) as client:
         assert await fetch_layer_970(client=client) == []
+
+
+async def test_fetch_layer_970_normalizes_provider_field_types():
+    capacities = ["200", 0, 12.0, -1, 2.5, True, "unknown", 2_147_483_648]
+    features = [
+        {
+            "attributes": {
+                "code_achoza": index,
+                "mispar_mekomot_bchenyon": capacity,
+                "taarif_yom": 0,
+                "taarif_layla": "12.50",
+                "taarif_yomi": "Flat rate",
+                "hearot_taarif": 42,
+                "chalon_zman_chenyon_patoach": "07:00-23:00",
+                "ktovet": 100,
+            },
+            "geometry": {"x": 34.775, "y": 32.075},
+        }
+        for index, capacity in enumerate(capacities)
+    ]
+    async with _client(lambda r: httpx.Response(200, json={"features": features})) as client:
+        lots = await fetch_layer_970(client=client)
+
+    assert [lot.capacity for lot in lots] == [200, 0, 12, None, None, None, None, None]
+    assert all(lot.tariff_day == 0.0 and lot.tariff_day_text == "0" for lot in lots)
+    assert all(lot.tariff_night == 12.5 and lot.tariff_night_text == "12.50" for lot in lots)
+    assert all(lot.tariff_daily is None and lot.tariff_daily_text == "Flat rate" for lot in lots)
+    assert all(lot.tariff_notes == "42" and lot.address == "100" for lot in lots)
+    assert all(lot.opening_hours == "07:00-23:00" for lot in lots)
+
+
+async def test_fetch_layer_970_rejects_nonfinite_numeric_values():
+    features = [
+        {
+            "attributes": {"code_achoza": 1, "taarif_yom": "NaN", "taarif_layla": "inf"},
+            "geometry": {"x": 34.775, "y": 32.075},
+        },
+        {
+            "attributes": {"code_achoza": 2},
+            "geometry": {"x": "NaN", "y": 32.075},
+        },
+    ]
+    async with _client(lambda r: httpx.Response(200, json={"features": features})) as client:
+        lots = await fetch_layer_970(client=client)
+
+    assert len(lots) == 1
+    assert lots[0].tariff_day is None and lots[0].tariff_night is None
