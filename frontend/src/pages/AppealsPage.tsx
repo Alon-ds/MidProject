@@ -9,10 +9,14 @@ const FIELD_ORDER = [
   "ticket_number",
   "authority",
   "violation_date",
+  "violation_time",
   "violation_reason",
+  "violation_code",
   "vehicle_plate",
   "location",
   "amount",
+  "inspector_note",
+  "payment_deadline",
 ] as const;
 const REQUIRED = new Set(["ticket_number", "authority", "violation_date", "violation_reason"]);
 
@@ -219,10 +223,14 @@ function FieldsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) {
             ticket_number: values.ticket_number.replace(/\D/g, ""),
             authority: values.authority,
             violation_date: values.violation_date,
+            violation_time: values.violation_time || null,
             violation_reason: values.violation_reason,
+            violation_code: values.violation_code || null,
             vehicle_plate: values.vehicle_plate || null,
             location: values.location || null,
             amount: values.amount || null,
+            inspector_note: values.inspector_note || null,
+            payment_deadline: values.payment_deadline || null,
           }),
         );
       }}
@@ -261,7 +269,13 @@ function FieldsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) {
               </select>
             ) : (
               <input
-                type={k === "violation_date" ? "date" : "text"}
+                type={
+                  k === "violation_date" || k === "payment_deadline"
+                    ? "date"
+                    : k === "violation_time"
+                      ? "time"
+                      : "text"
+                }
                 value={values[k]}
                 required={REQUIRED.has(k)}
                 dir={k === "ticket_number" || k === "vehicle_plate" ? "ltr" : undefined}

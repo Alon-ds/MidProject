@@ -257,10 +257,14 @@ export interface AppealFieldsUpdate {
   ticket_number: string;
   authority: string;
   violation_date: string;
+  violation_time?: string | null;
   violation_reason: string;
+  violation_code?: string | null;
   vehicle_plate?: string | null;
   location?: string | null;
   amount?: string | null;
+  inspector_note?: string | null;
+  payment_deadline?: string | null;
 }
 
 export interface AutofillPackage {
