@@ -84,3 +84,16 @@ async def check_db() -> bool:
     except Exception:
         return False
     return False
+
+
+async def service_health(service: str) -> JSONResponse:
+    """Return 503 when the database is unavailable so deployment health checks fail."""
+    db_ok = await check_db()
+    return JSONResponse(
+        status_code=200 if db_ok else 503,
+        content={
+            "status": "ok" if db_ok else "degraded",
+            "service": service,
+            "db": "up" if db_ok else "down",
+        },
+    )

@@ -12,7 +12,13 @@ Internet -> nginx :80/:443 -> /            static files (/var/www/just4park)
                          /api/appeals/     -> 127.0.0.1:8005 (11 MB uploads, 120s read timeout)
 ```
 
-`just4park-appeals-purge.timer` runs daily and wipes uploaded ticket files past 90 days. Set
+`just4park-appeals-purge.timer` runs daily and wipes uploaded ticket files past 90 days.
+`just4park-occupancy-prune.timer` separately runs daily and removes occupancy snapshots
+older than the 90-day forecast history window. It does not remove current lot records or
+forecast aggregate rows. Check it with `systemctl list-timers just4park-occupancy-prune.timer`
+and `journalctl -u just4park-occupancy-prune.service`.
+
+Set
 `APPEALS_FILE_KEY` (a Fernet key) in `/etc/just4park/env` before the first deploy; the appeals
 service refuses to start without a valid one when `ENV != dev`.
 

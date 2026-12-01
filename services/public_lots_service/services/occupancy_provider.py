@@ -39,21 +39,26 @@ def _forecast_status(avg_occupancy: float) -> LotStatus:
     return LotStatus.AVAILABLE
 
 
-async def _forecast(session: AsyncSession, lot_id: str, at: datetime) -> OccupancyReading | None:
-    local = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(LOCAL_TZ)
-    stat = (
-        await session.execute(
-            select(LotStat)
-            .where(
-                LotStat.lot_id == lot_id,
-                LotStat.day_of_week == local.weekday(),
-                LotStat.hour == local.hour,
-            )
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if stat is None:
+def _snapshot_reading(snapshot: OccupancySnapshot, now: datetime) -> OccupancyReading | None:
+    """Only the latest reported snapshot can represent current occupancy."""
+    if snapshot.status == LotStatus.UNKNOWN:
         return None
+    age = now - snapshot.observed_at
+    if not timedelta(0) <= age <= SNAPSHOT_MAX_AGE:
+        return None
+    return OccupancyReading(
+        status=snapshot.status,
+        confidence=snapshot.confidence,
+        source="sample" if snapshot.source == "sample" else "live",
+        is_stale=age > STALE_AFTER,
+        freshness_minutes=age.total_seconds() / 60,
+        free_spots=snapshot.free_spots,
+        observed_at=snapshot.observed_at,
+        fetched_at=snapshot.fetched_at,
+    )
+
+
+def _forecast_reading(stat: LotStat) -> OccupancyReading:
     return OccupancyReading(
         status=_forecast_status(stat.avg_occupancy),
         confidence=FORECAST_CONFIDENCE,
@@ -62,43 +67,67 @@ async def _forecast(session: AsyncSession, lot_id: str, at: datetime) -> Occupan
     )
 
 
-async def get_occupancy(
-    session: AsyncSession, lot_id: str, at: datetime, now: datetime | None = None
-) -> OccupancyReading:
-    """Occupancy of a lot for the arrival time ``at``.
+async def get_occupancies(
+    session: AsyncSession,
+    lot_ids: list[str],
+    at: datetime,
+    now: datetime | None = None,
+) -> dict[str, OccupancyReading]:
+    """Resolve occupancy for multiple lots using at most two database queries.
 
-    * ``at`` more than 30 minutes ahead of ``now``: the LotStat forecast only (a current reading
-      says nothing about then); no forecast -> unknown.
-    * Otherwise the latest snapshot: <= 10 min fresh, 10-60 min live but ``is_stale``.
-    * A snapshot that is UNKNOWN or older than 60 min counts as missing -> forecast -> unknown.
+    PostgreSQL DISTINCT ON chooses the latest fetched snapshot for each lot,
+    preserving the single-lot ordering and UNKNOWN supersession semantics.
+    Forecasts use the local weekday/hour of the requested arrival time.
     """
+    if not lot_ids:
+        return {}
     now = now or datetime.now(UTC)
     at = at if at.tzinfo else at.replace(tzinfo=UTC)
     unknown = OccupancyReading(
         status=LotStatus.UNKNOWN, confidence=0.0, source="none", is_stale=False
     )
-    if at - now > FORECAST_AFTER:
-        return await _forecast(session, lot_id, at) or unknown
+    readings: dict[str, OccupancyReading] = {}
 
-    snapshot = (
-        await session.execute(
-            select(OccupancySnapshot)
-            .where(OccupancySnapshot.lot_id == lot_id)
-            .order_by(OccupancySnapshot.fetched_at.desc(), OccupancySnapshot.id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if snapshot is not None and snapshot.status != LotStatus.UNKNOWN:
-        age = now - snapshot.observed_at
-        if timedelta(0) <= age <= SNAPSHOT_MAX_AGE:
-            return OccupancyReading(
-                status=snapshot.status,
-                confidence=snapshot.confidence,
-                source="sample" if snapshot.source == "sample" else "live",
-                is_stale=age > STALE_AFTER,
-                freshness_minutes=age.total_seconds() / 60,
-                free_spots=snapshot.free_spots,
-                observed_at=snapshot.observed_at,
-                fetched_at=snapshot.fetched_at,
+    if at - now <= FORECAST_AFTER:
+        snapshots = (
+            await session.scalars(
+                select(OccupancySnapshot)
+                .where(OccupancySnapshot.lot_id.in_(lot_ids))
+                .distinct(OccupancySnapshot.lot_id)
+                .order_by(
+                    OccupancySnapshot.lot_id,
+                    OccupancySnapshot.fetched_at.desc(),
+                    OccupancySnapshot.id.desc(),
+                )
             )
-    return await _forecast(session, lot_id, at) or unknown
+        ).all()
+        for snapshot in snapshots:
+            reading = _snapshot_reading(snapshot, now)
+            if reading is not None:
+                readings[snapshot.lot_id] = reading
+
+    missing = [lot_id for lot_id in lot_ids if lot_id not in readings]
+    if missing:
+        local = at.astimezone(LOCAL_TZ)
+        stats = (
+            await session.scalars(
+                select(LotStat)
+                .where(
+                    LotStat.lot_id.in_(missing),
+                    LotStat.day_of_week == local.weekday(),
+                    LotStat.hour == local.hour,
+                )
+                .order_by(LotStat.id)
+            )
+        ).all()
+        for stat in stats:
+            readings.setdefault(stat.lot_id, _forecast_reading(stat))
+
+    return {lot_id: readings.get(lot_id, unknown) for lot_id in lot_ids}
+
+
+async def get_occupancy(
+    session: AsyncSession, lot_id: str, at: datetime, now: datetime | None = None
+) -> OccupancyReading:
+    """Resolve one lot with the same freshness and fallback rules as batch search."""
+    return (await get_occupancies(session, [lot_id], at, now=now))[lot_id]

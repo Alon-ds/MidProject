@@ -38,6 +38,23 @@ class LotsClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    async def authorize_operator(self, lot_id: str, authorization: str) -> None:
+        """Verify lot-level permission using the caller's JWT, not the CV service key."""
+        url = f"/v1/lots/{quote(lot_id, safe='')}/gate/access"
+        try:
+            response = await self._client.get(url, headers={"Authorization": authorization})
+        except httpx.HTTPError as exc:
+            raise LotsServiceError(
+                "Could not verify gate access", "LOTS_SERVICE_UNAVAILABLE"
+            ) from exc
+        if response.status_code == 204:
+            return
+        if response.status_code == 403:
+            raise LotsServiceError("Not authorized for this lot", "FORBIDDEN")
+        if response.status_code == 404:
+            raise LotsServiceError("Parking lot not found", "NOT_FOUND")
+        raise LotsServiceError("Could not verify gate access", "LOTS_SERVICE_UNAVAILABLE")
+
     async def post_event(
         self, lot_id: str, event: CrossingEvent, at: datetime | None = None
     ) -> dict[str, Any]:
