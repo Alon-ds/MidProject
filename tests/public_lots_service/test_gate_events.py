@@ -54,9 +54,7 @@ async def gate_lot(db_session: AsyncSession, host_client: httpx.AsyncClient, hos
 
 @pytest.fixture
 def event(host: User) -> Callable[..., dict]:
-    def make_event(
-        kind: str, event_id: uuid.UUID | None = None, confidence: float = 0.9
-    ) -> dict:
+    def make_event(kind: str, event_id: uuid.UUID | None = None, confidence: float = 0.9) -> dict:
         return {
             "event_id": str(event_id or uuid.uuid4()),
             "operator_id": str(host.id),
@@ -344,3 +342,12 @@ async def test_operator_without_host_role_cannot_post_crossings(
     )
     assert denied.status_code == 403
     assert await db_session.scalar(select(func.count()).select_from(GateEvent)) == 0
+
+
+async def test_event_requires_operator_identity(
+    anon_client: httpx.AsyncClient, gate_lot: str, event
+) -> None:
+    payload = event("entered")
+    del payload["operator_id"]
+    denied = await anon_client.post(f"/v1/lots/{gate_lot}/events", json=payload, headers=KEY)
+    assert denied.status_code == 422
