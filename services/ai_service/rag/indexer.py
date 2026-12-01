@@ -65,23 +65,32 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
 
 
 def _sliding_window(text: str, size: int, overlap: int) -> list[str]:
-    """Character-level sliding window with whitespace-aligned cuts."""
+    """Character-level sliding window with whitespace-aligned cuts.
+
+    Guarantees forward progress and no content loss: a stretch with no whitespace
+    (long URL or token) is sliced at char boundaries rather than skipped.
+    """
     chunks: list[str] = []
     start = 0
-    while start < len(text):
-        end = min(start + size, len(text))
-        if end < len(text):
+    n = len(text)
+    while start < n:
+        end = min(start + size, n)
+        if end < n:
             cut = max(text.rfind("\n", start, end), text.rfind(" ", start, end))
             if cut > start + overlap:
                 end = cut
         piece = text[start:end].strip()
         if piece:
             chunks.append(piece)
-        if end >= len(text):
+        if end >= n:
             break
-        start = max(end - overlap, start + 1)
-        while start < len(text) and not text[start - 1].isspace():
-            start += 1
+        next_start = max(end - overlap, start + 1)
+        # Prefer a whitespace-aligned resume, but only if one exists before `end`
+        # (aligning past `end` would skip past the chunk boundary and drop content).
+        aligned = next_start
+        while aligned < end and not text[aligned - 1].isspace():
+            aligned += 1
+        start = aligned if aligned < end else next_start
     return chunks
 
 

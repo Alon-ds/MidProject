@@ -106,6 +106,33 @@ def test_chunking_overlap_does_not_exceed_size() -> None:
     assert len(chunks) >= 2
 
 
+def test_chunking_preserves_long_unbroken_token() -> None:
+    """A 240-char whitespace-free token must not be truncated: all source chars must appear
+    in some chunk. Regresses the sliding-window bug where the whitespace-align loop advanced
+    past the chunk boundary and dropped the tail."""
+    text = ("A" * 120) + ("B" * 120)
+    chunks = chunk_text(text, size=100, overlap=20)
+    joined = "".join(chunks)
+    # Overlap means chars may appear in more than one chunk; the floor is the source count.
+    assert joined.count("A") >= 120, f"lost A chars: {joined.count('A')}/120"
+    assert joined.count("B") >= 120, f"lost B chars: {joined.count('B')}/120"
+    assert all(len(c) <= 100 for c in chunks), f"size violated: {[len(c) for c in chunks]}"
+    assert len(chunks) >= 2
+    # Final chunk must carry the tail of the input.
+    assert chunks[-1].endswith("B" * min(80, len(chunks[-1])))
+
+
+def test_chunking_forward_progress_on_pathological_input() -> None:
+    """No infinite loop and no silent drop on a long whitespace-free input."""
+    text = "z" * 1000
+    chunks = chunk_text(text, size=100, overlap=25)
+    # Every source char appears in at least one chunk.
+    assert "".join(chunks).count("z") >= 1000
+    assert all(len(c) <= 100 for c in chunks)
+    # Forward progress: chunk count is bounded above by ceil(n / (size - overlap)) + slack.
+    assert len(chunks) <= (1000 // (100 - 25)) + 2
+
+
 def test_chunking_invalid_params() -> None:
     import pytest
 
