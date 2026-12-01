@@ -13,10 +13,10 @@ from services.ai_service.rag.retriever import retrieve
 from tests.ai_service.fakes import MockServices, ScriptedChatModel, tool_call
 
 
-async def test_tool_timeout_returns_error_message(
+async def test_tool_http_error_returns_error_message(
     ctx: AgentContext, mock_services: MockServices
 ) -> None:
-    """A tool that takes too long returns a timeout error, not a crash."""
+    """A tool that gets an HTTP 503 returns an error message, not a crash."""
     mock_services.failing_prefixes.add("/v1/routines")
 
     llm = ScriptedChatModel(
@@ -149,12 +149,16 @@ async def test_followup_turn_after_fallback_has_no_dangling_tool_calls(
     )
     first = await run_agent("x", ctx, llm=llm)
     assert first.response  # fallback kicked in
+    # Capture prompt count before second turn so the slice is exact.
+    before_followup = len(llm.seen)
     # Second turn with the same conversation_id.
     second = await run_agent("thanks", ctx, llm=llm, conversation_id=first.conversation_id)
     assert second.response == "\u05e2\u05e0\u05d9\u05ea\u05d9"
+    followup_prompts = llm.seen[before_followup:]
+    assert followup_prompts, "follow-up turn must invoke the model at least once"
     # Walk every AIMessage with tool_calls the LLM was shown on the follow-up: each call id
     # must be answered by a later ToolMessage in that same prompt.
-    for prompt in llm.seen[len(error_calls) :]:
+    for prompt in followup_prompts:
         tool_ids = {m.tool_call_id for m in prompt if isinstance(m, ToolMessage)}
         for m in prompt:
             if isinstance(m, AIMessage):
