@@ -32,6 +32,15 @@ jobs:
       - name: Require zero skipped browser tests
         run: python -m scripts.ci_verify_junit browser-junit.xml --minimum-tests 1
 
+      - name: Retain browser test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-junit
+          path: browser-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
   vision:
     name: Real YOLO vehicle-counting
     runs-on: ubuntu-latest
@@ -54,10 +63,19 @@ jobs:
       - name: Run real model on video
         run: >-
           pytest -q -rs --tb=short
-          tests/cv_edge_service/test_yolo_sample.py
+          --capture=tee-sys tests/cv_edge_service/test_yolo_sample.py
           --junitxml=vision-junit.xml
       - name: Require zero skipped vision tests
         run: python -m scripts.ci_verify_junit vision-junit.xml --minimum-tests 1
+
+      - name: Retain vision test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vision-junit
+          path: vision-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
 
   live-ai:
     name: Real Anthropic agent evaluation
@@ -89,3 +107,12 @@ jobs:
           --junitxml=live-ai-junit.xml
       - name: Require all five model tests to execute without skips
         run: python -m scripts.ci_verify_junit live-ai-junit.xml --minimum-tests 5
+
+      - name: Retain live-ai test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-ai-junit
+          path: live-ai-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
