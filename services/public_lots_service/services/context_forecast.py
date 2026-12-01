@@ -110,7 +110,11 @@ def _prior(context: Context) -> tuple[float | None, tuple[str, ...]]:
 def _bucket(context: Context) -> tuple[object, ...]:
     local = context.at.astimezone(LOCAL_TZ)
     # Do not pool different named holidays, or rain and dry beach observations.
-    weekday = local.weekday() if context.calendar == CalendarKind.REGULAR else None
+    weekday = (
+        local.weekday()
+        if context.calendar in (CalendarKind.REGULAR, CalendarKind.SCHOOL_BREAK)
+        else None
+    )
     rain: bool | None = None
     if context.area == Area.BEACH and context.rain_mm is not None:
         rain = context.rain_mm >= 1.0
