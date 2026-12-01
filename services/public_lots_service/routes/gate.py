@@ -3,7 +3,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,9 +69,25 @@ async def configure_gate(
 ) -> CountOut:
     """Enable camera counting for a lot and set its capacity and the cars inside right now."""
     state = await gate_counter.configure(
-        session, lot_id, enabled=body.cv_enabled, capacity=body.capacity, occupied=body.occupied
+        session,
+        lot_id,
+        operator_id=_host.id,
+        enabled=body.cv_enabled,
+        capacity=body.capacity,
+        occupied=body.occupied,
     )
     return _out(state)
+
+
+@router.get("/{lot_id}/gate/access", status_code=204)
+async def verify_gate_access(
+    lot_id: str,
+    host: User = Depends(require_host),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """Allow the CV service to verify the signed-in user's lot-specific permission."""
+    await gate_counter.require_gate_operator(session, lot_id, host.id)
+    return Response(status_code=204)
 
 
 @router.post(

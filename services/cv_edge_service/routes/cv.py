@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from services.cv_edge_service.gate import GateLine, Point
+from services.cv_edge_service.lots_client import LotsServiceError
 from services.cv_edge_service.runs import Run, RunManager, RunOptions
 from services.cv_edge_service.storage import StoredVideo, VideoStore
 from services.cv_edge_service.video import VideoError, first_frame_jpeg
 from services.shared.auth import require_role
-from services.shared.errors import NOT_FOUND, VALIDATION, AppError
+from services.shared.errors import FORBIDDEN, NOT_FOUND, VALIDATION, AppError
 from services.shared.models import User
 
 router = APIRouter(prefix="/v1/cv", tags=["cv"])
@@ -127,6 +128,7 @@ async def video_preview(
 @router.post("/runs", response_model=RunOut, status_code=202)
 async def start_run(
     body: RunIn,
+    request: Request,
     host: User = Depends(require_host),
     store: VideoStore = Depends(get_store),
     runs: RunManager = Depends(get_runs),
@@ -140,6 +142,17 @@ async def start_run(
         )
     except ValueError as exc:
         raise AppError(VALIDATION, "Gate line needs two different points", 422) from exc
+    # Host role is not enough: verify the user's permission for this exact lot.
+    # Reject before starting the background video task.
+    try:
+        await runs.lots.authorize_operator(body.lot_id, request.headers["authorization"])
+    except LotsServiceError as exc:
+        if exc.code == "FORBIDDEN":
+            raise AppError(FORBIDDEN, "Not authorized for this parking lot", 403) from exc
+        if exc.code == "NOT_FOUND":
+            raise AppError(NOT_FOUND, "Parking lot not found", 404) from exc
+        raise AppError("LOTS_SERVICE_UNAVAILABLE", "Cannot verify gate access", 503) from exc
+
     run = runs.start(
         owner_id=str(host.id),
         lot_id=body.lot_id,
