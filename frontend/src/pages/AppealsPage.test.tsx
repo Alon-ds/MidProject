@@ -44,10 +44,14 @@ const extracted: Appeal = {
     ticket_number: field("12345678"),
     authority: field("tel_aviv"),
     violation_date: field("2026-11-20"),
+    violation_time: field("17:28"),
     violation_reason: field("\u05d7\u05e0\u05d9\u05d4 \u05d1\u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df"),
+    violation_code: field("\u05e1\u05e2\u05d9\u05e3 122 \u05d0. (\u05d1)", 0.8, true),
     vehicle_plate: field("12-345-67", 0.6, true),
     location: field(null, 0, true),
     amount: field("250"),
+    inspector_note: field("\u05e0\u05e8\u05e9\u05de\u05d4 \u05d4\u05e2\u05e8\u05ea \u05e4\u05e7\u05d7", 0.7, true),
+    payment_deadline: field("2027-01-31"),
   },
   ground: null,
   facts: null,
@@ -162,6 +166,10 @@ describe("AppealsPage", () => {
     expect(within(screen.getByTestId("field-vehicle_plate")).getByText(t.uncertain)).toBeInTheDocument();
     expect(within(screen.getByTestId("field-ticket_number")).queryByText(t.uncertain)).toBeNull();
     expect(screen.getByTestId("field-ticket_number")).toHaveTextContent("95%");
+    expect(screen.getByTestId("field-violation_time")).toBeInTheDocument();
+    expect(screen.getByTestId("field-violation_code")).toHaveTextContent(t.uncertain);
+    expect(screen.getByTestId("field-inspector_note")).toHaveTextContent(t.uncertain);
+    expect(screen.getByTestId("field-payment_deadline")).toBeInTheDocument();
     const plate = within(screen.getByTestId("field-vehicle_plate")).getByRole("textbox");
     await userEvent.clear(plate);
     await userEvent.type(plate, "1234567");
@@ -169,7 +177,15 @@ describe("AppealsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: t.confirmFields }));
     expect(api.updateFields).toHaveBeenCalledWith(
       "ap1",
-      expect.objectContaining({ ticket_number: "12345678", vehicle_plate: "1234567", location: null }),
+      expect.objectContaining({
+        ticket_number: "12345678",
+        violation_time: "17:28",
+        violation_code: "\u05e1\u05e2\u05d9\u05e3 122 \u05d0. (\u05d1)",
+        vehicle_plate: "1234567",
+        location: null,
+        inspector_note: "\u05e0\u05e8\u05e9\u05de\u05d4 \u05d4\u05e2\u05e8\u05ea \u05e4\u05e7\u05d7",
+        payment_deadline: "2027-01-31",
+      }),
     );
   });
 
