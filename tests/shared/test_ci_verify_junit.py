@@ -35,3 +35,33 @@ def test_accepts_multiple_suites_with_all_cases_executed(tmp_path: Path) -> None
         "</testsuites>"
     )
     assert verify_report(_write(tmp_path, xml), 2) == 2
+
+
+def test_only_named_skips_can_be_deferred(tmp_path: Path) -> None:
+    report = _write(
+        tmp_path,
+        '<testsuite><testcase classname="suite" name="live"><skipped/></testcase>'
+        '<testcase classname="suite" name="unit"/></testsuite>',
+    )
+    assert verify_report(report, 2, allowed_skips=frozenset({"suite::live"})) == 1
+    with pytest.raises(ValueError, match="suite::live: skipped"):
+        verify_report(report, 2)
+
+
+def test_allowlist_cannot_hide_missing_or_failed_cases(tmp_path: Path) -> None:
+    report = _write(tmp_path, '<testsuite><testcase name="unit"/></testsuite>')
+    with pytest.raises(ValueError, match="expected integration case missing"):
+        verify_report(report, 1, allowed_skips=frozenset({"suite::live"}))
+    report = _write(
+        tmp_path, '<testsuite><testcase classname="suite" name="live"><failure/></testcase></testsuite>'
+    )
+    with pytest.raises(ValueError, match="suite::live: failure"):
+        verify_report(report, 1, allowed_skips=frozenset({"suite::live"}))
+
+
+def test_rejects_duplicate_case_ids(tmp_path: Path) -> None:
+    report = _write(
+        tmp_path, '<testsuite><testcase name="same"/><testcase name="same"/></testsuite>'
+    )
+    with pytest.raises(ValueError, match="duplicate testcase"):
+        verify_report(report, 2)
