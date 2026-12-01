@@ -1,3 +1,4 @@
+import axios from "axios";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { errorMessage } from "../api/client";
@@ -14,29 +15,41 @@ export function AuthCallbackPage() {
   const started = useRef(false);
 
   useEffect(() => {
-    // The authorization code is single-use; guard against StrictMode double effects.
     if (started.current) return;
     started.current = true;
+
+    const googleError = params.get("error");
+    if (googleError) {
+      setError(he.login.failed);
+      return;
+    }
+
     const code = params.get("code");
     const state = params.get("state");
     if (!code || !state) {
-      setError(he.login.failed);
+      setError(he.login.callbackMissingParams);
       return;
     }
     usersApi
       .googleCallback(code, state)
       .then((t) => login(t.access_token))
       .then(() => navigate("/", { replace: true }))
-      .catch((e) => setError(errorMessage(e)));
+      .catch((e) => {
+        if (axios.isAxiosError(e) && !e.response) {
+          setError(he.login.networkError);
+        } else {
+          setError(errorMessage(e));
+        }
+      });
   }, [params, login, navigate]);
 
   if (error) {
     return (
       <section className="narrow">
         <p className="error" role="alert">
-          {he.login.failed} {error}
+          {error}
         </p>
-        <Link to="/login">{he.nav.login}</Link>
+        <Link to="/login">{he.login.tryAgain}</Link>
       </section>
     );
   }

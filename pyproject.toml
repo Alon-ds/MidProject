@@ -23,6 +23,8 @@ dependencies = [
     "langchain-core>=1,<2",
     "langfuse>=3,<6",
     "anthropic>=0.40,<3",
+    "boto3>=1.42,<2",
+    "botocore[crt]>=1.42,<2",
     "cryptography>=42",
     "python-multipart<1",
 ]

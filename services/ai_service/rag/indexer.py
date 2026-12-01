@@ -23,26 +23,74 @@ _URL = re.compile(r"https://[^\s)>]+")
 
 
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
-    """Sliding window of at most ``size`` chars, cut at whitespace, ``overlap`` chars shared."""
+    """Paragraph-aware sliding window: splits on double newlines first, then merges
+    paragraphs up to ``size`` chars. Falls back to whitespace cuts for long paragraphs.
+    ``overlap`` chars are shared between consecutive chunks."""
+    if size <= 0:
+        raise ValueError(f"size must be positive, got {size}")
+    if not 0 <= overlap < size:
+        raise ValueError(f"overlap must be in [0, size), got overlap={overlap}, size={size}")
     text = text.strip()
     if not text:
         return []
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    if not paragraphs:
+        return []
+    chunks: list[str] = []
+    current = ""
+    for para in paragraphs:
+        sep_len = 2 if current else 0  # "\n\n" separator
+        if current and len(current) + sep_len + len(para) > size:
+            chunks.append(current)
+            if overlap and len(current) > overlap:
+                current = current[-overlap:].lstrip()
+            else:
+                current = ""
+        if len(para) > size:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.extend(_sliding_window(para, size, overlap))
+            continue
+        # After carrying overlap, verify the combined length still fits.
+        sep_len = 2 if current else 0
+        if current and len(current) + sep_len + len(para) > size:
+            chunks.append(current)
+            current = para
+        else:
+            current = f"{current}\n\n{para}" if current else para
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _sliding_window(text: str, size: int, overlap: int) -> list[str]:
+    """Character-level sliding window with whitespace-aligned cuts.
+
+    Guarantees forward progress and no content loss: a stretch with no whitespace
+    (long URL or token) is sliced at char boundaries rather than skipped.
+    """
     chunks: list[str] = []
     start = 0
-    while start < len(text):
-        end = min(start + size, len(text))
-        if end < len(text):
+    n = len(text)
+    while start < n:
+        end = min(start + size, n)
+        if end < n:
             cut = max(text.rfind("\n", start, end), text.rfind(" ", start, end))
             if cut > start + overlap:
                 end = cut
         piece = text[start:end].strip()
         if piece:
             chunks.append(piece)
-        if end >= len(text):
+        if end >= n:
             break
-        start = max(end - overlap, start + 1)
-        while start < len(text) and not text[start - 1].isspace():
-            start += 1  # begin the next chunk on a word boundary
+        next_start = max(end - overlap, start + 1)
+        # Prefer a whitespace-aligned resume, but only if one exists before `end`
+        # (aligning past `end` would skip past the chunk boundary and drop content).
+        aligned = next_start
+        while aligned < end and not text[aligned - 1].isspace():
+            aligned += 1
+        start = aligned if aligned < end else next_start
     return chunks
 
 

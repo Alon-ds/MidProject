@@ -26,10 +26,17 @@ class FieldsUpdate(BaseModel):
     ticket_number: str = Field(min_length=5, max_length=15, pattern=r"^\d+$")
     authority: str = Field(min_length=1, max_length=100)
     violation_date: date
+    violation_time: str | None = Field(
+        default=None,
+        pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$",
+    )
     violation_reason: str = Field(min_length=1, max_length=500)
+    violation_code: str | None = Field(default=None, max_length=300)
     vehicle_plate: str | None = Field(default=None, max_length=20)
     location: str | None = Field(default=None, max_length=200)
     amount: str | None = Field(default=None, max_length=20)
+    inspector_note: str | None = Field(default=None, max_length=2000)
+    payment_deadline: date | None = None
 
 
 class AnswersUpdate(BaseModel):

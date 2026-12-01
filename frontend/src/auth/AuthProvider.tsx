@@ -7,6 +7,8 @@ import type { User } from "../types";
 interface AuthState {
   user: User | null;
   loading: boolean;
+  /** True when the session ended due to a 401, not an explicit logout. */
+  sessionExpired: boolean;
   /** Stores the token and loads the profile. */
   login: (token: string) => Promise<User>;
   logout: () => void;
@@ -20,6 +22,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(() => getToken() !== null);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const profileRequest = useRef(0);
 
@@ -28,6 +31,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     setLoading(false);
+    setSessionExpired(false);
+  }, []);
+
+  const expireSession = useCallback(() => {
+    profileRequest.current++;
+    setToken(null);
+    setUser(null);
+    setLoading(false);
+    setSessionExpired(true);
   }, []);
 
   const loadProfile = useCallback(async (token: string, replacing: boolean) => {
@@ -52,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback((token: string) => {
     setToken(token);
+    setSessionExpired(false);
     if (!token || getToken() !== token) {
       logout();
       return Promise.reject(new Error("Unable to store the session token"));
@@ -77,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         restore();
       }
     }
-    setUnauthorizedHandler(logout);
+    setUnauthorizedHandler(expireSession);
     window.addEventListener("storage", onStorage);
     restore();
     return () => {
@@ -85,11 +98,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onStorage);
       setUnauthorizedHandler(null);
     };
-  }, [loadProfile, logout]);
+  }, [loadProfile, logout, expireSession]);
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, login, logout, refresh, hasRole: (r) => user?.roles.includes(r) ?? false }),
-    [user, loading, login, logout, refresh],
+    () => ({ user, loading, sessionExpired, login, logout, refresh, hasRole: (r) => user?.roles.includes(r) ?? false }),
+    [user, loading, sessionExpired, login, logout, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

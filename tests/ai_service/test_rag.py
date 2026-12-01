@@ -68,9 +68,80 @@ def test_chunking_respects_size_and_overlap() -> None:
     chunks = chunk_text(text, size=500, overlap=100)
     assert len(chunks) > 1
     assert all(len(c) <= 500 for c in chunks)
-    assert chunks[0][-30:].split()[-1] in chunks[1]  # overlap carries text over
+    for i in range(len(chunks) - 1):
+        tail = chunks[i][-80:]
+        assert tail in chunks[i + 1], "consecutive chunks must share overlapping content"
     assert chunk_text("\u05e7\u05e6\u05e8", size=500, overlap=100) == ["\u05e7\u05e6\u05e8"]
     assert chunk_text("   ", size=500, overlap=100) == []
+
+
+def test_chunking_preserves_paragraphs() -> None:
+    para_a = "\u05e4\u05e1\u05e7\u05d4 \u05e8\u05d0\u05e9\u05d5\u05e0\u05d4 " * 10  # ~110 chars
+    para_b = "\u05e4\u05e1\u05e7\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4 " * 10
+    para_c = "\u05e4\u05e1\u05e7\u05d4 \u05e9\u05dc\u05d9\u05e9\u05d9\u05ea " * 10
+    text = f"{para_a}\n\n{para_b}\n\n{para_c}"
+    chunks = chunk_text(text, size=250, overlap=50)
+    assert len(chunks) >= 2
+    assert all(len(c) <= 250 for c in chunks)
+
+
+def test_chunking_long_paragraph_overlap_across_boundary() -> None:
+    """When a single paragraph exceeds size, sliding-window overlap is preserved."""
+    long_para = " ".join(f"\u05de\u05d9\u05dc\u05d4{i}" for i in range(300))
+    chunks = chunk_text(long_para, size=400, overlap=80)
+    assert len(chunks) > 1
+    for i in range(len(chunks) - 1):
+        tail = chunks[i][-60:]
+        assert tail in chunks[i + 1], "long-paragraph sliding window must overlap"
+
+
+def test_chunking_overlap_does_not_exceed_size() -> None:
+    """Overlap suffix + next paragraph must not produce a chunk larger than size."""
+    para_a = "A" * 90
+    para_b = "B" * 90
+    chunks = chunk_text(f"{para_a}\n\n{para_b}", size=100, overlap=20)
+    assert all(
+        len(c) <= 100 for c in chunks
+    ), f"chunk exceeded size limit: {[len(c) for c in chunks]}"
+    assert len(chunks) >= 2
+
+
+def test_chunking_preserves_long_unbroken_token() -> None:
+    """A 240-char whitespace-free token must not be truncated: all source chars must appear
+    in some chunk. Regresses the sliding-window bug where the whitespace-align loop advanced
+    past the chunk boundary and dropped the tail."""
+    text = ("A" * 120) + ("B" * 120)
+    chunks = chunk_text(text, size=100, overlap=20)
+    joined = "".join(chunks)
+    # Overlap means chars may appear in more than one chunk; the floor is the source count.
+    assert joined.count("A") >= 120, f"lost A chars: {joined.count('A')}/120"
+    assert joined.count("B") >= 120, f"lost B chars: {joined.count('B')}/120"
+    assert all(len(c) <= 100 for c in chunks), f"size violated: {[len(c) for c in chunks]}"
+    assert len(chunks) >= 2
+    # Final chunk must carry the tail of the input.
+    assert chunks[-1].endswith("B" * min(80, len(chunks[-1])))
+
+
+def test_chunking_forward_progress_on_pathological_input() -> None:
+    """No infinite loop and no silent drop on a long whitespace-free input."""
+    text = "z" * 1000
+    chunks = chunk_text(text, size=100, overlap=25)
+    # Every source char appears in at least one chunk.
+    assert "".join(chunks).count("z") >= 1000
+    assert all(len(c) <= 100 for c in chunks)
+    # Forward progress: chunk count is bounded above by ceil(n / (size - overlap)) + slack.
+    assert len(chunks) <= (1000 // (100 - 25)) + 2
+
+
+def test_chunking_invalid_params() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="size must be positive"):
+        chunk_text("hello", size=0)
+    with pytest.raises(ValueError, match="overlap must be in"):
+        chunk_text("hello", size=100, overlap=100)
+    with pytest.raises(ValueError, match="overlap must be in"):
+        chunk_text("hello", size=100, overlap=-1)
 
 
 async def test_rag_returns_source_for_tariff_question(db_session: AsyncSession) -> None:

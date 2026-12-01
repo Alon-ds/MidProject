@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import operator
 import uuid
@@ -24,6 +25,8 @@ from services.shared.config import settings
 logger = logging.getLogger(__name__)
 
 MAX_GRAPH_STEPS = 16  # agent<->tools round trips are bounded, a looping model cannot run away
+TOOL_TIMEOUT_S = 30  # per-tool execution timeout
+MAX_CONSECUTIVE_ERRORS = 3  # stop tool loop after N consecutive error rounds
 LLM_TIMEOUT_S = 60
 ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
 
@@ -81,6 +84,7 @@ class AgentState(TypedDict):
     sources: Annotated[list[str], operator.add]
     tool_calls: Annotated[list[str], operator.add]  # names, in call order
     pending_action: dict[str, Any] | None
+    consecutive_errors: int  # counts rounds where every tool returned an error
 
 
 @dataclass
@@ -128,6 +132,7 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
         sources: list[str] = []
         names: list[str] = []
         pending: dict[str, Any] | None = None
+        all_errors = True
         for call in last.tool_calls:
             names.append(call["name"])
             tool = tools.get(call["name"])
@@ -139,10 +144,18 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
                 )
             else:
                 try:
-                    message = await tool.ainvoke(call)
+                    message = await asyncio.wait_for(tool.ainvoke(call), timeout=TOOL_TIMEOUT_S)
                     content = str(message.content)
                     artifact = message.artifact or {}
-                except Exception:  # invalid LLM-supplied arguments must not kill the graph
+                    if not content.startswith(ERROR_PREFIX):
+                        all_errors = False
+                except TimeoutError:
+                    logger.warning("tool %s timed out after %ss", call["name"], TOOL_TIMEOUT_S)
+                    content, artifact = (
+                        f"{ERROR_PREFIX}: \u05d4\u05db\u05dc\u05d9 \u05dc\u05d0 \u05d4\u05e1\u05e4\u05d9\u05e7 \u05dc\u05d4\u05d2\u05d9\u05d1 \u05d1\u05d6\u05de\u05df",
+                        {},
+                    )
+                except Exception:
                     logger.warning("tool %s rejected its arguments", call["name"], exc_info=True)
                     content, artifact = (
                         f"{ERROR_PREFIX}: \u05d4\u05d0\u05e8\u05d2\u05d5\u05de\u05e0\u05d8\u05d9\u05dd \u05e9\u05dc \u05d4\u05db\u05dc\u05d9 \u05d0\u05d9\u05e0\u05dd \u05ea\u05e7\u05d9\u05e0\u05d9\u05dd",
@@ -153,25 +166,57 @@ def build_graph(llm: BaseChatModel, ctx: AgentContext) -> Any:
             out_messages.append(
                 ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
             )
+        prev_errors = state.get("consecutive_errors", 0)
+        error_count = (prev_errors + 1) if all_errors else 0
         update: dict[str, Any] = {
             "messages": out_messages,
             "sources": sources,
             "tool_calls": names,
+            "consecutive_errors": error_count,
         }
-        if pending is not None:  # never overwrite an earlier round's action with None
+        if pending is not None:
             update["pending_action"] = pending
         return update
 
     def route(state: AgentState) -> str:
         last = state["messages"][-1]
-        return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
+        if not (isinstance(last, AIMessage) and last.tool_calls):
+            return END
+        if state.get("consecutive_errors", 0) >= MAX_CONSECUTIVE_ERRORS:
+            logger.warning(
+                "breaking tool loop after %d consecutive error rounds", MAX_CONSECUTIVE_ERRORS
+            )
+            return "fallback"
+        return "tools"
+
+    async def fallback(state: AgentState) -> dict[str, Any]:
+        """Provide a nonempty reply when the tool loop is broken by consecutive errors."""
+        last = state["messages"][-1]
+        repairs: list[BaseMessage] = []
+        if isinstance(last, AIMessage) and last.tool_calls:
+            repairs = [
+                ToolMessage(
+                    content=f"{ERROR_PREFIX}: \u05d4\u05e7\u05e8\u05d9\u05d0\u05d4 \u05dc\u05db\u05dc\u05d9 \u05d1\u05d5\u05d8\u05dc\u05d4",
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
+                for call in last.tool_calls
+            ]
+        fallback_msg = AIMessage(
+            content="\u05dc\u05d0 \u05d4\u05e6\u05dc\u05d7\u05ea\u05d9 \u05dc\u05d1\u05e6\u05e2 \u05d0\u05ea \u05d4\u05e4\u05e2\u05d5\u05dc\u05d4. \u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1 \u05de\u05d0\u05d5\u05d7\u05e8 \u05d9\u05d5\u05ea\u05e8."
+        )
+        return {"messages": [*repairs, fallback_msg]}
 
     graph = StateGraph(AgentState)
     graph.add_node("agent", agent)
     graph.add_node("tools", run_tools)
+    graph.add_node("fallback", fallback)
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", route, {"tools": "tools", END: END})
+    graph.add_conditional_edges(
+        "agent", route, {"tools": "tools", "fallback": "fallback", END: END}
+    )
     graph.add_edge("tools", "agent")
+    graph.add_edge("fallback", END)
     return graph.compile(checkpointer=_checkpointer)
 
 
@@ -237,6 +282,7 @@ async def run_agent(
             "sources": [],
             "tool_calls": [],
             "pending_action": None,
+            "consecutive_errors": 0,
         },
         config,
     )
