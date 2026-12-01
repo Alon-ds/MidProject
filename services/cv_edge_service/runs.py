@@ -161,7 +161,7 @@ class RunManager:
         counter = GateCounter(options.line, min_confidence=options.min_confidence)
 
         async def on_event(event: CrossingEvent) -> None:
-            state = await self.lots.post_event(run.lot_id, event)
+            state = await self.lots.post_event(run.lot_id, event, operator_id=run.owner_id)
             run.occupancy = state
             if event.type == "entered":
                 run.entered += 1
