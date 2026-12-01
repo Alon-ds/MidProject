@@ -76,7 +76,8 @@ def test_independent_days_drive_shrinkage_not_poll_count() -> None:
 def test_latest_unknown_correction_supersedes_previous_valid_observation() -> None:
     observations = [_observation(i) for i in (1, 2, 3)]
     correction = replace(
-        observations[0], fetched_at=observations[0].fetched_at + timedelta(minutes=1),
+        observations[0],
+        fetched_at=observations[0].fetched_at + timedelta(minutes=1),
         status="UNKNOWN",
     )
     result = estimate_demand(BEACH, ISSUED, [*observations, correction])
@@ -85,13 +86,13 @@ def test_latest_unknown_correction_supersedes_previous_valid_observation() -> No
 
 
 def test_excludes_sample_other_lot_future_fetch_and_different_weather() -> None:
-    original = _observation(1)
+    sample, other_lot, late, wet, closed = [_observation(i) for i in range(1, 6)]
     observations = [
-        replace(original, source="sample"),
-        replace(original, context=replace(original.context, lot_id="lot-b")),
-        replace(original, fetched_at=ISSUED + timedelta(minutes=1)),
-        replace(original, context=replace(original.context, rain_mm=2)),
-        replace(original, status="CLOSED"),
+        replace(sample, source="sample"),
+        replace(other_lot, context=replace(other_lot.context, lot_id="lot-b")),
+        replace(late, fetched_at=ISSUED + timedelta(minutes=1)),
+        replace(wet, context=replace(wet.context, rain_mm=2)),
+        replace(closed, status="CLOSED"),
     ]
     result = estimate_demand(BEACH, ISSUED, observations)
     assert result.evidence_days == 0
@@ -119,3 +120,16 @@ def test_invalid_inputs_are_rejected() -> None:
         estimate_demand(replace(BEACH, at=ISSUED), ISSUED)
     with pytest.raises(ValueError, match="next seven days"):
         estimate_demand(replace(BEACH, at=ISSUED + timedelta(days=8)), ISSUED)
+
+
+def test_local_saturday_and_school_break_weekdays() -> None:
+    # Friday 22:30 UTC is Saturday 00:30 in Israel in December.
+    saturday = replace(BEACH, at=datetime(2026, 12, 4, 22, 30, tzinfo=UTC))
+    assert "weekday:5" in estimate_demand(saturday, ISSUED).reasons
+    target = replace(BEACH, calendar=CalendarKind.SCHOOL_BREAK)
+    obs = _observation(1)
+    weekday = replace(
+        obs.context, at=obs.context.at - timedelta(days=1), calendar=CalendarKind.SCHOOL_BREAK
+    )
+    other = replace(obs, context=weekday, fetched_at=weekday.at + timedelta(minutes=1))
+    assert estimate_demand(target, ISSUED, [other]).evidence_days == 0
