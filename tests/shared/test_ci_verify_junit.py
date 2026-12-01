@@ -52,16 +52,14 @@ def test_allowlist_cannot_hide_missing_or_failed_cases(tmp_path: Path) -> None:
     report = _write(tmp_path, '<testsuite><testcase name="unit"/></testsuite>')
     with pytest.raises(ValueError, match="expected integration case missing"):
         verify_report(report, 1, allowed_skips=frozenset({"suite::live"}))
-    report = _write(
-        tmp_path, '<testsuite><testcase classname="suite" name="live"><failure/></testcase></testsuite>'
-    )
+    xml = '<testsuite><testcase classname="suite" name="live"><failure/></testcase></testsuite>'
+    report = _write(tmp_path, xml)
     with pytest.raises(ValueError, match="suite::live: failure"):
         verify_report(report, 1, allowed_skips=frozenset({"suite::live"}))
 
 
 def test_rejects_duplicate_case_ids(tmp_path: Path) -> None:
-    report = _write(
-        tmp_path, '<testsuite><testcase name="same"/><testcase name="same"/></testsuite>'
-    )
+    xml = '<testsuite><testcase name="same"/><testcase name="same"/></testsuite>'
+    report = _write(tmp_path, xml)
     with pytest.raises(ValueError, match="duplicate testcase"):
         verify_report(report, 2)
