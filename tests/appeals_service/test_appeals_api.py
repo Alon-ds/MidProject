@@ -460,3 +460,109 @@ def test_fill_placeholders_helper() -> None:
     assert "[" not in fill_placeholders(
         "[\u05e9\u05dd \u05de\u05dc\u05d0] [\u05de\u05e1\u05e4\u05e8 \u05ea\u05e2\u05d5\u05d3\u05ea \u05d6\u05d4\u05d5\u05ea]"
     )
+
+
+async def test_other_user_cannot_modify_or_delete_appeal(
+    client: httpx.AsyncClient,
+    other_client: httpx.AsyncClient,
+    fake_extractor: FakeExtractor,
+) -> None:
+    """A different authenticated user must not access or mutate another user's appeal."""
+    aid = (await upload(client)).json()["id"]
+
+    # Read appeal
+    assert (await other_client.get(f"/v1/appeals/{aid}")).status_code == 403
+
+    # Modify confirmed ticket fields
+    assert (
+        await other_client.put(
+            f"/v1/appeals/{aid}/fields",
+            json=FIELDS_BODY,
+        )
+    ).status_code == 403
+
+    # Retry AI extraction
+    assert (
+        await other_client.post(f"/v1/appeals/{aid}/extract")
+    ).status_code == 403
+
+    # Generate a draft
+    assert (
+        await other_client.post(f"/v1/appeals/{aid}/drafts")
+    ).status_code == 403
+
+    # Read original uploaded document
+    assert (
+        await other_client.get(f"/v1/appeals/{aid}/document")
+    ).status_code == 403
+
+    # Delete original uploaded document
+    assert (
+        await other_client.delete(f"/v1/appeals/{aid}/document")
+    ).status_code == 403
+
+    # Cancel appeal
+    assert (
+        await other_client.post(f"/v1/appeals/{aid}/cancel")
+    ).status_code == 403
+
+    # Verify owner still has access and the attack changed nothing.
+    own = await client.get(f"/v1/appeals/{aid}")
+    assert own.status_code == 200
+
+    own_document = await client.get(f"/v1/appeals/{aid}/document")
+    assert own_document.status_code == 200
+    assert own_document.content == PNG
+
+
+async def test_other_user_cannot_modify_or_delete_appeal(
+    client: httpx.AsyncClient,
+    other_client: httpx.AsyncClient,
+    fake_extractor: FakeExtractor,
+) -> None:
+    """A different authenticated user must not access or mutate another user's appeal."""
+    aid = (await upload(client)).json()["id"]
+
+    # Read appeal
+    assert (await other_client.get(f"/v1/appeals/{aid}")).status_code == 403
+
+    # Modify confirmed ticket fields
+    assert (
+        await other_client.put(
+            f"/v1/appeals/{aid}/fields",
+            json=FIELDS_BODY,
+        )
+    ).status_code == 403
+
+    # Retry AI extraction
+    assert (
+        await other_client.post(f"/v1/appeals/{aid}/extract")
+    ).status_code == 403
+
+    # Generate a draft
+    assert (
+        await other_client.post(f"/v1/appeals/{aid}/drafts")
+    ).status_code == 403
+
+    # Read original uploaded document
+    assert (
+        await other_client.get(f"/v1/appeals/{aid}/document")
+    ).status_code == 403
+
+    # Delete original uploaded document
+    assert (
+        await other_client.delete(f"/v1/appeals/{aid}/document")
+    ).status_code == 403
+
+    # Cancel appeal
+    assert (
+        await other_client.post(f"/v1/appeals/{aid}/cancel")
+    ).status_code == 403
+
+    # Verify owner still has access and the attack changed nothing.
+    own = await client.get(f"/v1/appeals/{aid}")
+    assert own.status_code == 200
+
+    own_document = await client.get(f"/v1/appeals/{aid}/document")
+    assert own_document.status_code == 200
+    assert own_document.content == PNG

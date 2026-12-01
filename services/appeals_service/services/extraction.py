@@ -14,15 +14,19 @@ from services.appeals_service.services import clock
 from services.appeals_service.services.rules import normalize_authority
 from services.shared.config import settings
 
-UNCERTAIN_BELOW = 0.8
+UNCERTAIN_BELOW = 0.85
 FIELDS = (
     "ticket_number",
     "authority",
     "violation_date",
+    "violation_time",
     "violation_reason",
+    "violation_code",
     "vehicle_plate",
     "location",
     "amount",
+    "inspector_note",
+    "payment_deadline",
 )
 REQUIRED_FIELDS = ("ticket_number", "authority", "violation_date", "violation_reason")
 
@@ -99,13 +103,118 @@ class AnthropicExtractor:
         return {}
 
 
+class BedrockExtractor:
+    """Extract ticket fields directly from the original image using Claude Vision on AWS Bedrock."""
+
+    def __init__(self, model: str | None = None) -> None:
+        import boto3
+
+        self._client = boto3.client(
+            "bedrock-runtime",
+            region_name=settings.AWS_REGION,
+        )
+        self._model = model or settings.BEDROCK_MODEL
+
+    async def extract(self, content_type: str, data: bytes) -> dict[str, Any]:
+        import asyncio
+        import json
+
+        if content_type == "application/pdf":
+            document_block = {
+                "document": {
+                    "format": "pdf",
+                    "name": "parking-ticket",
+                    "source": {"bytes": data},
+                }
+            }
+            media_block = document_block
+        else:
+            image_format = {
+                "image/jpeg": "jpeg",
+                "image/png": "png",
+                "image/gif": "gif",
+                "image/webp": "webp",
+            }.get(content_type)
+
+            if image_format is None:
+                raise ValueError(f"Unsupported ticket content type: {content_type}")
+
+            media_block = {
+                "image": {
+                    "format": image_format,
+                    "source": {"bytes": data},
+                }
+            }
+
+        prompt = """
+Read the ORIGINAL Israeli parking or traffic ticket directly from the provided image or PDF.
+Do not use external OCR and do not guess unreadable information.
+
+Return raw valid JSON only.
+Do not use Markdown or code fences.
+
+Return exactly one JSON object where every field has:
+{"value": string|null, "confidence": number}
+
+Required fields:
+- ticket_number
+- authority
+- violation_date
+- violation_reason
+- vehicle_plate
+- location
+- amount
+- inspector_note
+- payment_deadline
+
+Rules:
+- Preserve Hebrew text in Hebrew.
+- ticket_number must contain only the number printed on the ticket.
+- violation_date must use YYYY-MM-DD format.
+- amount must contain only the fine amount.
+- If a value is missing or cannot be read reliably, use null.
+- confidence must be between 0.0 and 1.0.
+- violation_time must use HH:MM format.
+- violation_code must contain the offense/code/section printed on the ticket; do not infer a legal section.
+- inspector_note must contain only text actually written or printed as an inspector/officer note.
+- payment_deadline must use YYYY-MM-DD format.
+- Never calculate payment_deadline yourself. Return null unless a deadline is explicitly printed on the ticket.
+
+"""
+
+        def call_bedrock() -> dict[str, Any]:
+            response = self._client.converse(
+                modelId=self._model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            media_block,
+                            {"text": prompt},
+                        ],
+                    }
+                ],
+                inferenceConfig={
+                    "maxTokens": 3000,
+                },
+            )
+
+            content = response["output"]["message"]["content"]
+
+            text = next(item["text"] for item in content if "text" in item)
+
+            return json.loads(text)
+
+        return await asyncio.to_thread(call_bedrock)
+
+
 _extractor: Extractor | None = None
 
 
 def get_extractor() -> Extractor:
     global _extractor
     if _extractor is None:
-        _extractor = AnthropicExtractor()
+        _extractor = BedrockExtractor()
     return _extractor
 
 
