@@ -3,7 +3,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.public_lots_service.services.forecast_training import refresh_real_stats
+from services.public_lots_service.services.forecast_training import (
+    prune_old_snapshots,
+    refresh_real_stats,
+)
 from services.shared.models import LotStat, LotStatus, OccupancySnapshot
 from tests.public_lots_service.conftest import CENTER, add_lot
 
@@ -123,3 +126,31 @@ async def test_training_does_not_mix_observations_from_different_lots(
         first.id: (3, 0.25),
         second.id: (3, 1.0),
     }
+
+
+async def test_prune_removes_only_snapshots_older_than_90_days(db_session: AsyncSession) -> None:
+    lot = await add_lot(db_session, "retention", *CENTER)
+    now = datetime(2026, 11, 30, 10, tzinfo=UTC)
+    boundary = now - timedelta(days=90)
+    for observed_at, source in [
+        (boundary - timedelta(seconds=1), "live"),
+        (boundary - timedelta(days=1), "sample"),
+        (boundary, "live"),
+        (now, "live"),
+    ]:
+        db_session.add(
+            OccupancySnapshot(
+                lot_id=lot.id,
+                observed_at=observed_at,
+                fetched_at=now,
+                status=LotStatus.AVAILABLE,
+                confidence=1.0,
+                source=source,
+            )
+        )
+    await db_session.flush()
+
+    assert await prune_old_snapshots(db_session, now) == 2
+    remaining = list(await db_session.scalars(select(OccupancySnapshot)))
+    assert sorted(snapshot.observed_at for snapshot in remaining) == [boundary, now]
+    assert await prune_old_snapshots(db_session, now) == 0
