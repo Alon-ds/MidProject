@@ -22,16 +22,20 @@ GOOD_RAW: dict[str, Any] = {
         "confidence": 0.95,
     },
     "violation_date": {"value": "2026-11-20", "confidence": 0.9},
+    "violation_time": {"value": "17:28", "confidence": 0.93},
     "violation_reason": {
         "value": "\u05d7\u05e0\u05d9\u05d4 \u05d1\u05d0\u05d6\u05d5\u05e8 \u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df",
         "confidence": 0.85,
     },
+    "violation_code": {"value": "סעיף 122 א. (ב)", "confidence": 0.8},
     "vehicle_plate": {"value": "12-345-67", "confidence": 0.6},
     "location": {
         "value": "\u05e8\u05d7\u05d5\u05d1 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 100",
         "confidence": 0.9,
     },
     "amount": {"value": "250 ₪", "confidence": 0.9},
+    "inspector_note": {"value": "הערת פקח לדוגמה", "confidence": 0.7},
+    "payment_deadline": {"value": "2027-01-31", "confidence": 0.9},
 }
 
 
@@ -99,10 +103,14 @@ FIELDS_BODY = {
     "ticket_number": "12345678",
     "authority": "tel_aviv",
     "violation_date": "2026-11-20",
+    "violation_time": "17:28",
     "violation_reason": "\u05d7\u05e0\u05d9\u05d4 \u05d1\u05d0\u05d6\u05d5\u05e8 \u05d0\u05d3\u05d5\u05dd \u05dc\u05d1\u05df",
+    "violation_code": "סעיף 122 א. (ב)",
     "vehicle_plate": "1234567",
     "location": "\u05e8\u05d7\u05d5\u05d1 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3 100",
     "amount": "250",
+    "inspector_note": "הערת פקח לדוגמה",
+    "payment_deadline": "2027-01-31",
 }
 
 ANSWERS_BODY = {
