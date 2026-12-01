@@ -113,9 +113,11 @@ deploy user needs passwordless sudo (the EC2 default).
 `.github/workflows/cd.yml` runs after the **CI** workflow succeeds on a push to `main`
 (and can be started manually via *Run workflow*). It SSHes in, runs
 `git fetch && git reset --hard <sha>`, then `scripts/deploy.sh <sha>`, where `<sha>` is the
-exact commit CI tested (validated as a 40-hex SHA; `scripts/deploy.sh` alone deploys
-`origin/main`). Until the secrets
-exist it skips with a notice instead of failing.
+exact commit CI tested. Both automatic and manual deployments require a successful
+push CI run for that exact main commit. Manual dispatches from other refs are rejected.
+Missing deployment credentials fail the workflow instead of silently skipping the deployment.
+The SSH server key must match the independently verified known-hosts entry; the runner does
+not trust an unverified network scan. `scripts/deploy.sh` alone remains an administrator command.
 
 Add under *Settings > Secrets and variables > Actions*:
 
@@ -124,6 +126,15 @@ Add under *Settings > Secrets and variables > Actions*:
 | `EC2_HOST`    | public DNS name or IP of the instance                        |
 | `EC2_USER`    | `ubuntu`                                                     |
 | `EC2_SSH_KEY` | private key (full PEM) whose public half is in `~/.ssh/authorized_keys` on the instance |
+| `EC2_KNOWN_HOSTS` | verified OpenSSH known_hosts line(s) for the exact `EC2_HOST` hostname |
+
+Before configuring the host-key entry, verify the server fingerprint through a trusted EC2
+console or administrator channel. Do not trust an unauthenticated SSH key scan. A missing or
+changed host key intentionally blocks deployment until an administrator verifies it.
+
+A successful CD job verifies that the remote deployment command and service readiness checks
+completed; it does not by itself verify OAuth, RAG, TLS, or all public user flows. Run the
+application smoke checks separately. Never copy credential values into logs or PRs.
 
 ## HTTPS (required in production)
 
