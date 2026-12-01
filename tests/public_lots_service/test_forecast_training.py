@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,6 +67,7 @@ async def test_training_does_not_publish_thin_history(db_session: AsyncSession) 
     assert list(await db_session.scalars(select(LotStat))) == []
 
 
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SADeprecationWarning")
 async def test_training_uses_latest_fetch_for_repeated_provider_observation(
     db_session: AsyncSession,
 ) -> None:

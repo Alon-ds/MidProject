@@ -4,6 +4,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.models import LotStat, LotStatus, OccupancySnapshot
@@ -93,7 +94,7 @@ async def get_occupancies(
             await session.scalars(
                 select(OccupancySnapshot)
                 .where(OccupancySnapshot.lot_id.in_(lot_ids))
-                .distinct(OccupancySnapshot.lot_id)
+                .ext(distinct_on(OccupancySnapshot.lot_id))
                 .order_by(
                     OccupancySnapshot.lot_id,
                     OccupancySnapshot.fetched_at.desc(),

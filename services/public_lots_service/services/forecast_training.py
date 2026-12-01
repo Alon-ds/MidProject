@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.models import LotStat, LotStatus, OccupancySnapshot
@@ -77,7 +78,7 @@ async def refresh_real_stats(
                 OccupancySnapshot.observed_at >= now - HISTORY_WINDOW,
                 OccupancySnapshot.status.in_(tuple(OCCUPANCY_VALUE)),
             )
-            .distinct(OccupancySnapshot.lot_id, OccupancySnapshot.observed_at)
+            .ext(distinct_on(OccupancySnapshot.lot_id, OccupancySnapshot.observed_at))
             .order_by(
                 OccupancySnapshot.lot_id,
                 OccupancySnapshot.observed_at,
