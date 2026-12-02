@@ -76,11 +76,8 @@ describe("getCurrentPosition", () => {
   it("passes correct options to the browser API", async () => {
     const fake = {
       getCurrentPosition: vi.fn(
-        (
-          ok: PositionCallback,
-          _fail?: PositionErrorCallback,
-          _options?: PositionOptions,
-        ) => ok(makeGeoPosition(0, 0)),
+        (...args: [PositionCallback, PositionErrorCallback?, PositionOptions?]) =>
+          args[0](makeGeoPosition(0, 0)),
       ),
     };
     Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
