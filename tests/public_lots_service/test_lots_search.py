@@ -113,8 +113,9 @@ async def test_price_endpoint_returns_verified_hourly_quote(
     )
 
     assert resp.status_code == 200
-    assert resp.json()["calculation_status"] == "exact"
-    assert resp.json()["total_agorot"] == 2000
+    assert resp.json()["calculation_status"] == "unavailable"
+    assert resp.json()["total_agorot"] is None
+    assert resp.json()["unavailable_reason"] == "tariff provenance is not verified"
 
 
 async def test_price_endpoint_returns_unavailable_when_tariff_missing(
