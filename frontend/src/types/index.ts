@@ -51,6 +51,59 @@ export interface LotSearchResult {
   partial_error: string | null;
 }
 
+/** Mirrors services/shared/schemas/search_v2.py — RecommendedLotSchema */
+export interface JourneyLeg {
+  duration_seconds: number | null;
+  status: "exact" | "unavailable";
+  provider: string | null;
+}
+
+export interface PriceEstimate {
+  total_agorot: number | null;
+  status: "exact" | "unavailable";
+  currency: string;
+  breakdown_note: string | null;
+}
+
+export interface AvailabilityEvidence {
+  tier: LotStatus;
+  source: string;
+  freshness_minutes: number | null;
+  is_stale: boolean;
+  observed_at: string | null;
+}
+
+export interface RankingExplanation {
+  score: number;
+  reason: string | null;
+}
+
+export interface RecommendedLot {
+  lot_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  address: string | null;
+  parking_arrival_at: string | null;
+  destination_arrival_at: string | null;
+  driving: JourneyLeg;
+  walking: JourneyLeg;
+  price: PriceEstimate;
+  availability: AvailabilityEvidence;
+  distance_m: number;
+  ranking: RankingExplanation;
+}
+
+export interface SearchResponseV2 {
+  recommendations: RecommendedLot[];
+  total_candidates: number;
+  shortlisted: number;
+  routing_active: boolean;
+  generated_at: string;
+  constraint_messages: string[];
+  degradation_messages: string[];
+}
+
 export interface ListingSearchItem {
   id: string;
   lat: number;

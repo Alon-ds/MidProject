@@ -282,30 +282,47 @@ export function SearchPage() {
             </label>
           ))}
         </fieldset>
-        <div className="row">
-          <label>
-            {he.search.radius}
-            <input
-              type="number"
-              min="100"
-              max="5000"
-              step="100"
-              required
-              value={form.radiusM}
-              onChange={(e) => setForm((f) => ({ ...f, radiusM: Number(e.target.value) }))}
-            />
-          </label>
-          <label>
-            {he.search.maxPrice}
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={form.maxPrice}
-              onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
-            />
-          </label>
+        {/* Field 7: Radius — slider + numeric */}
+        <div className="radius-field">
+          <div className="radius-header">
+            <span className="label">{he.search.radius}</span>
+            <span className="radius-value" dir="ltr">{form.radiusM} {he.common.meters}</span>
+          </div>
+          <input
+            type="range"
+            min="100"
+            max="5000"
+            step="100"
+            value={form.radiusM}
+            aria-label={he.search.radius}
+            onChange={(e) => setForm((f) => ({ ...f, radiusM: Number(e.target.value) }))}
+          />
+          <input
+            type="number"
+            min="100"
+            max="5000"
+            step="100"
+            required
+            value={form.radiusM}
+            aria-label={he.search.radius}
+            onChange={(e) => {
+              const v = Math.max(100, Math.min(5000, Number(e.target.value) || 800));
+              setForm((f) => ({ ...f, radiusM: v }));
+            }}
+          />
         </div>
+        {/* Field 8: Maximum budget */}
+        <label>
+          {he.search.maxPrice}
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={form.maxPrice}
+            placeholder="ללא הגבלה"
+            onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
+          />
+        </label>
         <button type="submit" disabled={busy}>
           {busy ? he.search.searching : he.search.submit}
         </button>
