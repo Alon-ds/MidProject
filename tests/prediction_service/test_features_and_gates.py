@@ -171,9 +171,9 @@ def test_validate_observation_accepts_past_timestamp() -> None:
 def test_validate_all_uses_supplied_reference_time() -> None:
     reference = datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
     observation = RawObservation("tlv_123", reference + timedelta(minutes=1), "AVAILABLE")
-    valid, errors = validate_all([observation], now=reference)
+    valid, rejected_future, _rejected_invalid = validate_all([observation], now=reference)
     assert valid == []
-    assert any("future" in error for error in errors)
+    assert rejected_future == 1
 
 
 def test_deduplicate_collapses_conflicting_provider_rows() -> None:
@@ -182,7 +182,9 @@ def test_deduplicate_collapses_conflicting_provider_rows() -> None:
         RawObservation("tlv_123", observed_at, "AVAILABLE", gis_timestamp="provider-1"),
         RawObservation("tlv_123", observed_at, "FULL", gis_timestamp="provider-1"),
     ]
-    assert deduplicate(rows) == [rows[0]]
+    kept, quarantined = deduplicate(rows)
+    assert len(kept) == 0
+    assert len(quarantined) == 2
 
 
 def test_audit_reports_conflicting_provider_rows() -> None:
@@ -192,7 +194,7 @@ def test_audit_reports_conflicting_provider_rows() -> None:
         RawObservation("tlv_123", observed_at, "FULL", gis_timestamp="provider-1"),
     ]
     report = audit(rows, now=datetime(2026, 12, 2, 18, 0, tzinfo=UTC))
-    assert report.duplicate_observations == 1
+    assert report.quarantined_observations == 2
     assert report.conflicting_observations == 1
 
 
@@ -339,8 +341,9 @@ def _obs(lot: str, t: datetime, status: str = "AVAILABLE") -> RawObservation:
 
 def test_deduplicate_removes_exact_duplicates() -> None:
     obs = [_obs("a", _T0), _obs("a", _T0), _obs("a", _T1)]
-    result = deduplicate(obs)
-    assert len(result) == 2
+    kept, quarantined = deduplicate(obs)
+    assert len(kept) == 2
+    assert len(quarantined) == 0
 
 
 def test_deduplicate_preserves_original_list() -> None:
@@ -369,9 +372,9 @@ def test_eligible_lot_ids_dynamic_not_hardcoded() -> None:
 def test_validate_all_rejects_future_observations() -> None:
     past = _obs("a", _T0, "AVAILABLE")
     future = _obs("b", datetime.now(UTC) + timedelta(hours=1), "AVAILABLE")
-    valid, errors = validate_all([past, future])
+    valid, rejected_future, _rejected_invalid = validate_all([past, future])
     assert len(valid) == 1 and valid[0].lot_id == "a"
-    assert any("future" in e for e in errors)
+    assert rejected_future == 1
 
 
 def test_audit_computes_all_fields() -> None:
@@ -383,7 +386,7 @@ def test_audit_computes_all_fields() -> None:
     report = audit(obs)
     assert report.total_snapshots == 3
     assert report.unique_observations == 2
-    assert report.duplicate_observations == 1
+    assert report.exact_duplicate_observations == 1
     assert report.eligible_lots == 1
     assert report.permanently_unknown_lots == 1
     assert report.valid_availability_observations == 1
