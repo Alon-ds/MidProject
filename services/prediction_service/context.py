@@ -38,7 +38,9 @@ def event_pressure(
     return sum(
         exp(-distance_m(lat, lon, e.lat, e.lon) / 650)
         for e in latest.values()
-        if not e.cancelled and e.starts_at <= arrival_at <= e.ends_at
+        if not e.cancelled
+        and e.starts_at <= arrival_at
+        and (e.ends_at is None or arrival_at <= e.ends_at)
     )
 
 

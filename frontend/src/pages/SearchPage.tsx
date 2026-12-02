@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
+import { AddressInput } from "../components/AddressInput";
+import { ArrivalTimeField } from "../components/ArrivalTimeField";
 import { ListingCard } from "../components/ListingCard";
 import { LotCard } from "../components/LotCard";
 import { RoutinesPanel } from "../components/RoutinesPanel";
@@ -11,30 +13,46 @@ import { he } from "../i18n/he";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { ListingSearchItem, Lot, Routine } from "../types";
-
-const CUSTOM = "custom";
+import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState } from "../types";
 
 interface Results {
   lots: Lot[] | null; // null = that request failed
   listings: ListingSearchItem[] | null;
   startAt: string;
   endAt: string;
+  parkingKind: ParkingKind;
+  lotsFailed: boolean;
+  listingsFailed: boolean;
+}
+
+function initialFormState(): SearchFormState {
+  const departureAt = toLocalInput(new Date(Date.now() + 30 * 60_000));
+  const exitAt = toLocalInput(new Date(Date.now() + 30 * 60_000 + 2 * 3600_000));
+  return {
+    destinationLabel: "",
+    destinationLat: null,
+    destinationLon: null,
+    departureAt,
+    arrivalAt: departureAt,
+    arrivalIsManual: false,
+    exitAt,
+    radiusM: 800,
+    maxPrice: "",
+    parkingKind: "both",
+  };
 }
 
 export function SearchPage() {
-  const [placeId, setPlaceId] = useState(PLACES[0].id);
+  const [form, setForm] = useState<SearchFormState>(initialFormState);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
-  const [when, setWhen] = useState(() => toLocalInput(new Date(Date.now() + 30 * 60_000)));
-  const [hours, setHours] = useState("2");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [radius, setRadius] = useState("800");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [routinesError, setRoutinesError] = useState<string | null>(null);
+  const [routeBusy, setRouteBusy] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
@@ -50,49 +68,136 @@ export function SearchPage() {
   const suggestion = useMemo(() => todaySuggestion(routines), [routines]);
 
   const dest = useMemo(() => {
-    if (placeId === CUSTOM && picked) return picked;
-    const p = PLACES.find((x) => x.id === placeId) ?? PLACES[0];
-    return { lat: p.lat, lon: p.lon };
-  }, [placeId, picked]);
+    if (form.destinationLat !== null && form.destinationLon !== null) {
+      return { lat: form.destinationLat, lon: form.destinationLon };
+    }
+    if (picked) return picked;
+    // Default to first known place (Tel Aviv center) so the form is always usable
+    return { lat: PLACES[0].lat, lon: PLACES[0].lon };
+  }, [form.destinationLat, form.destinationLon, picked]);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    void runSearch(dest, when);
+    if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {
+      setError(he.search.chooseSuggestedDestination);
+      return;
+    }
+    void runSearch(dest, form.arrivalAt, form.exitAt, form.parkingKind);
+  }
+
+  async function calculateArrival() {
+    if (routeBusy) return;
+    if (form.destinationLabel.trim() && form.destinationLat === null) {
+      setRouteError(he.search.chooseSuggestedDestination);
+      return;
+    }
+    if (!navigator.geolocation) {
+      setRouteError(he.search.locationUnavailable);
+      return;
+    }
+    setRouteBusy(true);
+    setRouteError(null);
+    let locationResolved = false;
+    try {
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 0 }),
+      );
+      locationResolved = true;
+      const origin = { lat: position.coords.latitude, lon: position.coords.longitude };
+      const route = await lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt));
+      setForm((current) => current.arrivalIsManual ? current : {
+        ...current,
+        arrivalAt: toLocalInput(new Date(route.arrival_at)),
+      });
+    } catch {
+      setRouteError(locationResolved ? he.search.routeUnavailable : he.search.locationUnavailable);
+    } finally {
+      setRouteBusy(false);
+    }
   }
 
   function applySuggestion() {
-    if (!suggestion) return;
+    if (!suggestion || busy) return;
     const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
     setPicked(target);
-    setPlaceId(CUSTOM);
-    setWhen(suggestion.when);
-    void runSearch(target, suggestion.when);
+    // Preserve the existing parking duration; bump exitAt if the suggestion arrival falls
+    // at or after the current exit time (stale-closure guard: compute new exitAt here rather
+    // than relying on the form state read inside runSearch's closure).
+    const oldDurationMs = Math.max(
+      new Date(localInputToUtcIso(form.exitAt)).getTime() -
+        new Date(localInputToUtcIso(form.departureAt)).getTime(),
+      2 * 3600_000,
+    );
+    const newExitAt = toLocalInput(
+      new Date(new Date(localInputToUtcIso(suggestion.when)).getTime() + oldDurationMs),
+    );
+    setForm((f) => ({
+      ...f,
+      destinationLabel: suggestion.destinationName,
+      destinationLat: target.lat,
+      destinationLon: target.lon,
+      departureAt: suggestion.when,
+      arrivalAt: suggestion.when,
+      arrivalIsManual: false,
+      exitAt: newExitAt,
+    }));
+    void runSearch(target, suggestion.when, newExitAt, form.parkingKind);
   }
 
-  async function runSearch(target: { lat: number; lon: number }, whenLocal: string) {
-    const durationH = Number(hours);
-    if (!(durationH > 0)) {
+  async function runSearch(
+    target: { lat: number; lon: number },
+    arrivalLocal: string,
+    exitLocal: string,
+    parkingKind: ParkingKind,
+  ) {
+    // Validate exit time is after arrival time
+    if (!arrivalLocal || !exitLocal) {
       setError(he.search.invalidRange);
       return;
     }
+    const arrivalMs = new Date(localInputToUtcIso(arrivalLocal)).getTime();
+    const exitMs = new Date(localInputToUtcIso(exitLocal)).getTime();
+    if (exitMs <= arrivalMs) {
+      setError(he.search.exitTimeBeforeArrival);
+      return;
+    }
+
     setBusy(true);
     setError(null);
     setSelected(null);
-    const startAt = localInputToUtcIso(whenLocal);
-    const endAt = new Date(new Date(startAt).getTime() + durationH * 3600_000).toISOString();
-    const base = { lat: target.lat, lon: target.lon, radius_m: Number(radius) };
+    const startAt = localInputToUtcIso(arrivalLocal);
+    const endAt = localInputToUtcIso(exitLocal);
+    const base = {
+      lat: target.lat,
+      lon: target.lon,
+      radius_m: form.radiusM,
+      // Search currently supports private cars only; keep this fixed until
+      // other vehicle compatibility rules are implemented end to end.
+      vehicle_type: "car" as const,
+    };
+
+    const shouldSearchLots = parkingKind === "public" || parkingKind === "both";
+    const shouldSearchListings = parkingKind === "private" || parkingKind === "both";
+
     const [lotsRes, listingsRes] = await Promise.allSettled([
-      lotsApi.search({ ...base, at: startAt }),
-      marketplaceApi.searchListings({
-        ...base,
-        start_at: startAt,
-        end_at: endAt,
-        ...(maxPrice !== "" ? { max_price: Number(maxPrice) } : {}),
-      }),
+      shouldSearchLots
+        ? lotsApi.search({ ...base, at: startAt })
+        : Promise.resolve({ lots: [], partial_error: null }),
+      shouldSearchListings
+        ? marketplaceApi.searchListings({
+            ...base,
+            start_at: startAt,
+            end_at: endAt,
+            ...(form.maxPrice !== "" ? { max_price: Number(form.maxPrice) } : {}),
+          })
+        : Promise.resolve(null as ListingSearchItem[] | null),
     ]);
     setBusy(false);
-    if (lotsRes.status === "rejected" && listingsRes.status === "rejected") {
-      setError(`${he.search.bothFailed} ${errorMessage(lotsRes.reason)}`);
+    const lotsFailed = shouldSearchLots && lotsRes.status === "rejected";
+    const listingsFailed = shouldSearchListings && listingsRes.status === "rejected";
+    if ((!shouldSearchLots || lotsFailed) && (!shouldSearchListings || listingsFailed)) {
+      const reason = lotsRes.status === "rejected" ? lotsRes.reason : listingsRes.status === "rejected" ? listingsRes.reason : undefined;
+      setError(`${he.search.bothFailed} ${errorMessage(reason)}`);
       setResults(null);
       return;
     }
@@ -102,11 +207,16 @@ export function SearchPage() {
       listings: listingsRes.status === "fulfilled" ? listingsRes.value : null,
       startAt,
       endAt,
+      parkingKind,
+      lotsFailed,
+      listingsFailed,
     });
   }
 
+  const topLots = useMemo(() => results?.lots?.slice(0, 3) ?? null, [results?.lots]);
+
   const markers: MapMarker[] = [
-    ...(results?.lots ?? []).map((l) => ({
+    ...(topLots ?? []).map((l) => ({
       id: `lot:${l.id}`,
       lat: l.lat,
       lon: l.lon,
@@ -135,33 +245,86 @@ export function SearchPage() {
       )}
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
+        <div className="row">
+          <button type="button" className="secondary" onClick={() => void calculateArrival()} disabled={routeBusy}>
+            {routeBusy ? he.common.loading : he.search.calculateArrival}
+          </button>
+        </div>
+        {routeError && <p className="error" role="status">{routeError}</p>}
         <label>
           {he.search.destination}
-          <select value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-            {PLACES.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            {picked && <option value={CUSTOM}>{he.search.pickOnMap}</option>}
-          </select>
+          <AddressInput
+            value={form.destinationLabel}
+            onChange={(label, coords) => {
+              setForm((f) => ({
+                ...f,
+                destinationLabel: label,
+                destinationLat: coords?.lat ?? null,
+                destinationLon: coords?.lon ?? null,
+              }));
+              setPicked(coords);
+            }}
+            placeholder={he.search.addressPlaceholder}
+          />
         </label>
-        <label>
-          {he.search.date}
-          <input type="datetime-local" required value={when} onChange={(e) => setWhen(e.target.value)} />
-        </label>
+        <ArrivalTimeField
+          departureAt={form.departureAt}
+          arrivalAt={form.arrivalAt}
+          arrivalIsManual={form.arrivalIsManual}
+          exitAt={form.exitAt}
+          onDepartureChange={(v) =>
+            setForm((f) => ({
+              ...f,
+              departureAt: v,
+              arrivalAt: f.arrivalIsManual ? f.arrivalAt : v,
+            }))
+          }
+          onArrivalChange={(v, isManual) =>
+            setForm((f) => ({
+              ...f,
+              arrivalAt: isManual ? v : f.departureAt,
+              arrivalIsManual: isManual,
+            }))
+          }
+          onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
+        />
+        <fieldset>
+          <legend>{he.search.parkingKind}</legend>
+          {(["public", "private", "both"] as ParkingKind[]).map((kind) => (
+            <label key={kind}>
+              <input
+                type="radio"
+                name="parkingKind"
+                value={kind}
+                checked={form.parkingKind === kind}
+                onChange={() => setForm((f) => ({ ...f, parkingKind: kind }))}
+              />
+              {he.parkingKind[kind]}
+            </label>
+          ))}
+        </fieldset>
         <div className="row">
           <label>
-            {he.search.duration}
-            <input type="number" min="0.5" step="0.5" required value={hours} onChange={(e) => setHours(e.target.value)} />
-          </label>
-          <label>
             {he.search.radius}
-            <input type="number" min="100" max="5000" step="100" required value={radius} onChange={(e) => setRadius(e.target.value)} />
+            <input
+              type="number"
+              min="100"
+              max="5000"
+              step="100"
+              required
+              value={form.radiusM}
+              onChange={(e) => setForm((f) => ({ ...f, radiusM: Number(e.target.value) }))}
+            />
           </label>
           <label>
             {he.search.maxPrice}
-            <input type="number" min="0" step="1" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.maxPrice}
+              onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
+            />
           </label>
         </div>
         <button type="submit" disabled={busy}>
@@ -186,7 +349,7 @@ export function SearchPage() {
           onMarkerClick={setSelected}
           onMapClick={(lat, lon) => {
             setPicked({ lat, lon });
-            setPlaceId(CUSTOM);
+            setForm((f) => ({ ...f, destinationLabel: "", destinationLat: lat, destinationLon: lon }));
           }}
         />
         <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
@@ -208,23 +371,23 @@ export function SearchPage() {
 
       {results && (
         <div className="results">
-          {(results.lots === null || results.listings === null) && (
+          {(results.lotsFailed || results.listingsFailed) && (
             <p className="warning" role="alert">
-              {results.lots === null ? he.search.partialLots : he.search.partialListings}
+              {results.lotsFailed ? he.search.partialLots : he.search.partialListings}
             </p>
           )}
-          {results.lots !== null && (
+          {results.parkingKind !== "private" && results.lots !== null && (
             <section>
-              <h2>{he.search.lotsHeading}</h2>
-              {results.lots.length === 0 && <p className="muted">{he.search.noLots}</p>}
+              <h2>{he.search.topLotsHeading}</h2>
+              {topLots !== null && topLots.length === 0 && <p className="muted">{he.search.noLots}</p>}
               <div className="cards">
-                {results.lots.map((l) => (
+                {(topLots ?? []).map((l) => (
                   <LotCard key={l.id} lot={l} selected={selected === `lot:${l.id}`} />
                 ))}
               </div>
             </section>
           )}
-          {results.listings !== null && (
+          {results.parkingKind !== "public" && results.listings !== null && (
             <section>
               <h2>{he.search.listingsHeading}</h2>
               {results.listings.length === 0 && <p className="muted">{he.search.noListings}</p>}

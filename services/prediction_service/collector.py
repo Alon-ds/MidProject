@@ -3,35 +3,34 @@
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Any
 
 import httpx
 
 from services.prediction_service.sources import SOURCES, Source
 
 
-def fetch_sample(client: httpx.Client, source: Source, year: int) -> dict[str, Any]:
-    params: dict[str, str | int]
+def fetch_sample(client: httpx.Client, source: Source, year: int) -> dict:
+    arcgis_params: dict[str, str | int] = {
+        "where": "1=1",
+        "outFields": "*",
+        "returnGeometry": "false",
+        "resultRecordCount": 2,
+        "f": "json",
+    }
+    hebcal_params: dict[str, str | int] = {
+        "v": 1,
+        "cfg": "json",
+        "year": year,
+        "maj": "on",
+        "min": "on",
+        "mod": "on",
+        "i": "on",
+    }
     if source.key.startswith("tlv_"):
-        params = {
-            "where": "1=1",
-            "outFields": "*",
-            "returnGeometry": "false",
-            "resultRecordCount": 2,
-            "f": "json",
-        }
+        params: dict[str, str | int] = arcgis_params
         key = "features"
     elif source.key == "hebcal":
-        params = {
-            "v": 1,
-            "cfg": "json",
-            "year": year,
-            "month": "x",
-            "maj": "on",
-            "min": "on",
-            "mod": "on",
-            "i": "on",
-        }
+        params = hebcal_params
         key = "items"
     else:
         raise ValueError("Discovery source is not a verified JSON endpoint")

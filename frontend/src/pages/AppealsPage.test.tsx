@@ -147,6 +147,14 @@ describe("AppealsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: t.upload }));
     expect(api.upload).toHaveBeenCalledWith(file);
     expect(await screen.findByText(t.stepFields)).toBeInTheDocument();
+    // Verify every displayed value immediately after upload, without manual entry.
+    for (const [key, field] of Object.entries(extracted.fields)) {
+      const wrapper = screen.getByTestId(`field-${key}`);
+      const control = wrapper.querySelector("input, select");
+      expect(control).not.toBeNull();
+      expect(control).toHaveValue(field.value ?? "");
+    }
+    expect(api.updateFields).not.toHaveBeenCalled();
   });
 
   it("retries extraction from the stored document", async () => {

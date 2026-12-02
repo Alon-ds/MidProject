@@ -22,6 +22,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 PANEL_JS = r"""
 (pkg) => {
@@ -84,28 +85,47 @@ PANEL_JS = r"""
 """
 
 
+def allowed_url(url: str, *, demo: bool) -> bool:
+    """Restrict sensitive data to known origins."""
+    try:
+        parsed = urlsplit(url)
+        if parsed.username or parsed.password:
+            return False
+        if demo:
+            return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
+        return (
+            parsed.scheme == "https"
+            and parsed.hostname == "www.tel-aviv.gov.il"
+            and parsed.port in (None, 443)
+        )
+    except ValueError:
+        return False
+
+
 def load_package(path: Path) -> dict[str, Any]:
     pkg = json.loads(path.read_text(encoding="utf-8"))
     if pkg.get("version") != 1 or not pkg.get("never_submit"):
         raise SystemExit("This file is not a Just4Park autofill package.")
     url = str(pkg.get("start_url", ""))
-    if not url.startswith(("https://", "http://localhost", "http://127.0.0.1")):
-        raise SystemExit(f"Refusing to open a non-HTTPS address: {url}")
+    if not allowed_url(url, demo=pkg.get("is_demo") is True):
+        raise SystemExit("Refusing to open an unverified appeal origin.")
     return pkg
 
 
-def fill_page(page: Any, fields: list[dict[str, Any]]) -> list[str]:
+def fill_page(page: Any, fields: list[dict[str, Any]], *, demo: bool = True) -> list[str]:
     """Fill empty text inputs/textareas whose label matches. Returns the keys it filled.
     Only ``fill`` is ever called: no clicks, no checkboxes, no form submission."""
     filled: list[str] = []
     for frame in page.frames:
+        if not (demo and frame.url == "about:blank") and not allowed_url(frame.url, demo=demo):
+            continue
         for f in fields:
             if f["key"] in filled:
                 continue
             for label in f["labels"]:
                 loc = frame.get_by_label(re.compile(re.escape(label)))
                 try:
-                    if loc.count() == 0:
+                    if loc.count() != 1:
                         continue
                     target = loc.first
                     kind = (target.get_attribute("type") or "text").lower()
@@ -114,10 +134,12 @@ def fill_page(page: Any, fields: list[dict[str, Any]]) -> list[str]:
                     if not (target.is_visible() and target.is_editable()):
                         continue
                     if target.input_value():
-                        filled.append(f["key"])  # already has a value: leave it alone
+                        if target.input_value() == str(f["value"]):
+                            filled.append(f["key"])
                         break
                     target.fill(str(f["value"]))
-                    filled.append(f["key"])
+                    if target.input_value() == str(f["value"]):
+                        filled.append(f["key"])
                     break
                 except Exception:  # noqa: BLE001 - a field we cannot fill stays in the side panel
                     continue
@@ -127,14 +149,30 @@ def fill_page(page: Any, fields: list[dict[str, Any]]) -> list[str]:
 def run(pkg: dict[str, Any], headless: bool = False) -> None:
     from playwright.sync_api import sync_playwright
 
+    demo = pkg.get("is_demo") is True
+    if not allowed_url(pkg["start_url"], demo=demo):
+        raise ValueError("Unverified appeal origin")
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)
         context = browser.new_context(locale="he-IL")
-        context.add_init_script(f"({PANEL_JS})({json.dumps(pkg, ensure_ascii=False)})")
 
         def on_load(page: Any) -> None:
-            done = fill_page(page, pkg["fields"])
-            print(f"[{page.url}] filled: {', '.join(done) or 'nothing (use the side panel)'}")
+            if not allowed_url(page.url, demo=demo):
+                return
+            done = fill_page(page, pkg["fields"], demo=demo)
+            page.evaluate(
+                """(pkg) => {
+                    if (location.hostname === "www.tel-aviv.gov.il" ||
+                        (pkg.is_demo && ["localhost", "127.0.0.1"].includes(location.hostname))) {
+                        return ("""
+                + PANEL_JS
+                + """)(pkg);
+                    }
+                }""",
+                pkg,
+            )
+            print(f"Verified fields: {', '.join(done) or 'nothing (use the side panel)'}")
 
         def watch(page: Any) -> None:
             page.on("load", lambda: on_load(page))

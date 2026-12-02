@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Fernet key (urlsafe base64, 32 bytes) for ticket files at rest. Required when ENV != 'dev'.
     # Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    APPEALS_EXTRACTION_PROVIDER: str = ""
     APPEALS_FILE_KEY: str = ""
     APPEALS_SERVICE_URL: str = "http://localhost:8005"
     # Public URL of the demo appeal form (served by appeals-service), opened by the local autofill

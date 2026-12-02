@@ -116,6 +116,81 @@ def test_production_requires_valid_file_key(monkeypatch: pytest.MonkeyPatch) -> 
     assert storage.decrypt(storage.encrypt(b"x")) == b"x"
 
 
+def test_explicit_anthropic_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "anthropic")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test-key")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.AnthropicExtractor)
+    finally:
+        extraction.set_extractor(None)
+
+
+def test_explicit_bedrock_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "bedrock")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
+    finally:
+        extraction.set_extractor(None)
+
+
+def test_default_provider_is_bedrock(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
+    finally:
+        extraction.set_extractor(None)
+
+
+def test_invalid_provider_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "openai")
+    try:
+        with pytest.raises(RuntimeError, match="Unknown APPEALS_EXTRACTION_PROVIDER"):
+            extraction.get_extractor()
+    finally:
+        extraction.set_extractor(None)
+
+
+def test_anthropic_provider_without_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "anthropic")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    try:
+        with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY is empty"):
+            extraction.get_extractor()
+    finally:
+        extraction.set_extractor(None)
+
+
+async def test_misconfigured_provider_returns_manual_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "bogus")
+    try:
+        fields, ok = await extraction.extract_fields("image/png", PNG)
+    finally:
+        extraction.set_extractor(None)
+    assert ok is False
+    assert all(f["problem"] == "provider_misconfigured" for f in fields.values())
+
+
 @pytest.mark.parametrize(
     ("conf", "expected_uncertain"),
     [
@@ -136,3 +211,45 @@ def test_confidence_boundary(conf: float | None, expected_uncertain: bool) -> No
         raw["ticket_number"] = {"value": None, "confidence": 0.99}
     field = extraction.build_fields(raw)["ticket_number"]
     assert field["uncertain"] is expected_uncertain
+
+
+async def test_empty_field_values_mark_extraction_failed() -> None:
+    class EmptyValueExtractor:
+        async def extract(self, content_type: str, data: bytes) -> dict[str, Any]:
+            return {"ticket_number": {"value": None, "confidence": 0.99}}
+
+    extraction.set_extractor(EmptyValueExtractor())
+    try:
+        fields, ok = await extraction.extract_fields("image/png", PNG)
+    finally:
+        extraction.set_extractor(None)
+    assert ok is False
+    assert all(field["value"] is None for field in fields.values())
+
+
+def test_auto_provider_prefers_anthropic_when_key_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test-key")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.AnthropicExtractor)
+    finally:
+        extraction.set_extractor(None)
+
+
+def test_default_bedrock_with_no_anthropic_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
+    finally:
+        extraction.set_extractor(None)

@@ -72,9 +72,12 @@ CREATE TABLE prediction.events (
 
 
 def downgrade() -> None:
+    # Drop in strict reverse-creation order to satisfy FK constraints. Do not
+    # cascade: an unexpected dependent object must fail loudly rather than be
+    # deleted during a rollback.
     op.execute("DROP TABLE prediction.events")
     op.execute("DROP TABLE prediction.calendar_days")
-    op.execute("DROP TABLE prediction.raw_records")
     op.execute("DROP TABLE prediction.ingestion_runs")
+    op.execute("DROP TABLE prediction.raw_records")
     op.execute("DROP TABLE prediction.data_sources")
     op.execute("DROP SCHEMA prediction")

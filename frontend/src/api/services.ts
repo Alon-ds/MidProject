@@ -21,6 +21,7 @@ import type {
   RoutineCreate,
   TokenResponse,
   User,
+  VehicleType,
 } from "../types";
 import { API, http } from "./client";
 
@@ -30,6 +31,7 @@ export interface SearchParams {
   radius_m: number;
   /** Arrival time (UTC ISO); more than 30 min ahead switches lots to the forecast. */
   at?: string;
+  vehicle_type?: VehicleType;
 }
 
 export const usersApi = {
@@ -54,6 +56,12 @@ export const routinesApi = {
 };
 
 export const lotsApi = {
+  drivingEta: (origin: { lat: number; lon: number }, destination: { lat: number; lon: number }, departure_at: string) =>
+    http.post<{ arrival_at: string; duration_seconds: number }>(`${API.lots}/v1/navigation/driving-eta`, {
+      origin,
+      destination,
+      departure_at,
+    }).then((r) => r.data),
   search: (p: SearchParams) =>
     http.get<LotSearchResult>(`${API.lots}/v1/lots/search`, { params: p }).then((r) => r.data),
   get: (id: string) =>
@@ -100,7 +108,7 @@ export const cvApi = {
 };
 
 export const marketplaceApi = {
-  searchListings: (p: SearchParams & { start_at: string; end_at: string; max_price?: number }) =>
+  searchListings: (p: SearchParams & { start_at: string; end_at: string; max_price?: number; vehicle_type?: VehicleType }) =>
     http
       .get<ListingSearchItem[]>(`${API.marketplace}/v1/listings/search`, { params: p })
       .then((r) => r.data),
