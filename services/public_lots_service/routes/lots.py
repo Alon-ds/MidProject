@@ -1,6 +1,11 @@
+import asyncio
 import hmac
+import math as _math
 from datetime import UTC, datetime
+from datetime import timedelta as _td
 
+import boto3
+from botocore.config import Config as _BotoConfig
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import AwareDatetime
 from sqlalchemy import select
@@ -35,6 +40,7 @@ from services.shared.schemas.search_v2 import (
     AvailabilitySource,
     AvailabilityTier,
     JourneyLegSchema,
+    ParkingKind,
     PriceEstimateSchema,
     PriceStatus,
     RankingExplanationSchema,
@@ -194,7 +200,26 @@ async def search_v2(
     session: AsyncSession = Depends(get_session),
 ) -> SearchResponseV2:
     now = datetime.now(UTC)
-    arrival_time = body.arrival_at or now
+    departure = body.departure_at or now
+    arrival_time = body.arrival_at or departure
+
+    constraint_messages: list[str] = []
+    degradation_messages: list[str] = []
+
+    # INT-008: V2 covers public lots only; private marketplace is a separate service.
+    if body.parking_kind == ParkingKind.private:
+        degradation_messages.append(
+            "V2 search covers public lots only; use the marketplace for private parking"
+        )
+        return SearchResponseV2(
+            recommendations=[],
+            total_candidates=0,
+            shortlisted=0,
+            routing_active=False,
+            generated_at=now,
+            constraint_messages=[],
+            degradation_messages=degradation_messages,
+        )
 
     # 1. Spatial candidates from PostgreSQL.
     min_lat, max_lat, min_lon, max_lon = bounding_box(
@@ -219,9 +244,7 @@ async def search_v2(
         session, [lot.id for lot, _ in db_candidates], arrival_time, now=now
     )
 
-    # 3. Build candidates, skipping already-closed lots before shortlisting.
-    constraint_messages: list[str] = []
-    degradation_messages: list[str] = []
+    # 3. Build candidates.
     candidates: list[_CandidateV2] = []
     for lot, dist in db_candidates:
         reading = readings[lot.id]
@@ -237,29 +260,97 @@ async def search_v2(
             )
         )
 
-    # 4. Hard constraints (closed, budget).
-    constrained = ranking_v2.apply_hard_constraints(
-        candidates,
-        max_total_agorot=None,  # re-applied after pricing below
-        exclude_closed=True,
-    )
+    # 4. Hard constraints: remove closed lots before routing (saves AWS calls).
+    constrained = ranking_v2.apply_hard_constraints(candidates, exclude_closed=True)
     for _, reason in constrained.removed:
         constraint_messages.append(reason)
 
-    # 5. Shortlist by distance before expensive calls.
+    # 5. Shortlist by straight-line distance before AWS routing.
     shortlist = sorted(constrained.passed, key=lambda c: c.distance_m)[:SHORTLIST_CAP]
-
-    # 6. Pricing (synchronous, cheap).
-    duration_minutes = body.duration_minutes
-    if duration_minutes is None and body.arrival_at and body.exit_at:
-        import math as _math
-
-        duration_minutes = _math.ceil((body.exit_at - body.arrival_at).total_seconds() / 60)
-
     lot_lookup: dict[str, PublicLot] = {lot.id: lot for lot, _ in db_candidates}
+
+    # 6. Routing — per-lot driving and walking ETAs from Amazon Location Routes V2.
+    #    Routing happens BEFORE pricing so each lot's parking_arrival_at informs
+    #    the candidate-specific price window (INT-013).
+    #    Bounded concurrency: at most 4 simultaneous AWS calls (INT-015).
+    routing_active = False
+    routed: list[_CandidateV2] = list(shortlist)
+
+    if body.routing_enabled and body.origin:
+        routing_active = True
+        origin = body.origin  # narrowed: CoordV2 | None -> CoordV2
+
+        aws_client = None
+        try:
+            aws_client = boto3.client(
+                "geo-routes",
+                region_name=settings.AWS_REGION,
+                config=_BotoConfig(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
+            )
+        except Exception as exc:
+            # INT-016: provider init failure — degrade gracefully, don't crash.
+            degradation_messages.append(f"routing provider unavailable: {str(exc)[:80]}")
+
+        if aws_client is not None:
+            _sem = asyncio.Semaphore(4)
+
+            async def _route_lot(c: _CandidateV2) -> _CandidateV2:
+                lot = lot_lookup[c.lot_id]
+                drive_s: int | None = None
+                walk_s: int | None = None
+                async with _sem:
+                    try:
+                        drive_s, _ = await driving_eta(
+                            aws_client,
+                            (origin.lat, origin.lon),
+                            (lot.lat, lot.lon),
+                            departure,
+                        )
+                    except Exception:
+                        degradation_messages.append(f"driving ETA unavailable for lot {c.lot_id}")
+                    try:
+                        walk_res = await walking_eta(
+                            aws_client,
+                            (lot.lat, lot.lon),
+                            (body.destination.lat, body.destination.lon),
+                        )
+                        walk_s = walk_res.duration_seconds
+                    except Exception:
+                        degradation_messages.append(f"walking ETA unavailable for lot {c.lot_id}")
+                return _CandidateV2(
+                    lot_id=c.lot_id,
+                    status=c.status,
+                    confidence=c.confidence,
+                    is_stale=c.is_stale,
+                    source=c.source,
+                    freshness_minutes=c.freshness_minutes,
+                    distance_m=c.distance_m,
+                    drive_seconds=drive_s,
+                    walk_seconds=walk_s,
+                )
+
+            routed = list(await asyncio.gather(*[_route_lot(c) for c in shortlist]))
+
+    # 7. Pricing — uses candidate-specific parking_arrival_at when routing succeeded (INT-013).
+    #    GIS tariffs are unverified; pricing always returns "unavailable" until a verified
+    #    tariff registry is integrated.
     priced: list[_CandidateV2] = []
-    for c in shortlist:
+    for c in routed:
         lot = lot_lookup[c.lot_id]
+
+        # Candidate-specific parking arrival: departure + driving duration if known.
+        if c.drive_seconds is not None:
+            lot_arrival = departure + _td(seconds=c.drive_seconds)
+        else:
+            lot_arrival = arrival_time
+
+        lot_exit = body.exit_at
+        dur_minutes: int | None = body.duration_minutes
+        if dur_minutes is None and lot_exit is not None:
+            dur_minutes = _math.ceil((lot_exit - lot_arrival).total_seconds() / 60)
+            if dur_minutes <= 0:
+                dur_minutes = None
+
         hourly_agorot: int | None = None
         if lot.tariff_day is not None:
             try:
@@ -268,10 +359,11 @@ async def search_v2(
                     hourly_agorot = round(val * 100)
             except (TypeError, ValueError):
                 pass
-        # GIS tariffs are unverified — always unavailable until a registry provides evidence.
-        if duration_minutes and hourly_agorot is not None:
+
+        if dur_minutes and hourly_agorot is not None:
+            # Tariff is unverified (GIS source) — calculate_price returns unavailable.
             calc = calculate_price(
-                duration_minutes=duration_minutes,
+                duration_minutes=dur_minutes,
                 tariff=Tariff(hourly_agorot=hourly_agorot),
             )
         else:
@@ -296,12 +388,12 @@ async def search_v2(
                 distance_m=c.distance_m,
                 total_cost_agorot=calc.total_agorot,
                 cost_status=calc.status,
-                drive_seconds=None,
-                walk_seconds=None,
+                drive_seconds=c.drive_seconds,
+                walk_seconds=c.walk_seconds,
             )
         )
 
-    # 7. Re-apply max_price constraint now that we have costs.
+    # 8. Re-apply budget constraint now that we have per-candidate prices.
     if body.max_total_agorot is not None:
         budget_result = ranking_v2.apply_hard_constraints(
             priced, max_total_agorot=body.max_total_agorot
@@ -309,62 +401,6 @@ async def search_v2(
         for _, reason in budget_result.removed:
             constraint_messages.append(reason)
         priced = budget_result.passed
-
-    # 8. Routing — optional, requires origin.
-    routing_active = False
-    if body.routing_enabled and body.origin:
-        routing_active = True
-        import boto3
-        from botocore.config import Config as _Config
-
-        origin = body.origin  # narrowed from CoordV2 | None → CoordV2
-        aws_client = boto3.client(
-            "geo-routes",
-            region_name=settings.AWS_REGION,
-            config=_Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
-        )
-        import asyncio
-
-        async def _route_lot(c: _CandidateV2) -> _CandidateV2:
-            lot = lot_lookup[c.lot_id]
-            drive_s: int | None = None
-            walk_s: int | None = None
-            departure = body.departure_at or now
-            try:
-                drive_s, _ = await driving_eta(
-                    aws_client,
-                    (origin.lat, origin.lon),
-                    (lot.lat, lot.lon),
-                    departure,
-                )
-            except Exception:
-                degradation_messages.append(f"driving ETA unavailable for lot {c.lot_id}")
-
-            try:
-                walk_res = await walking_eta(
-                    aws_client,
-                    (lot.lat, lot.lon),
-                    (body.destination.lat, body.destination.lon),
-                )
-                walk_s = walk_res.duration_seconds
-            except Exception:
-                degradation_messages.append(f"walking ETA unavailable for lot {c.lot_id}")
-
-            return _CandidateV2(
-                lot_id=c.lot_id,
-                status=c.status,
-                confidence=c.confidence,
-                is_stale=c.is_stale,
-                source=c.source,
-                freshness_minutes=c.freshness_minutes,
-                distance_m=c.distance_m,
-                total_cost_agorot=c.total_cost_agorot,
-                cost_status=c.cost_status,
-                drive_seconds=drive_s,
-                walk_seconds=walk_s,
-            )
-
-        priced = list(await asyncio.gather(*[_route_lot(c) for c in priced]))
 
     # 9. Rank and take top 3.
     ranked = ranking_v2.rank(priced, radius_m=body.radius_m)
@@ -374,19 +410,13 @@ async def search_v2(
     for sc in top3:
         c = sc.candidate
         lot = lot_lookup[c.lot_id]
-        reading = readings[c.lot_id]
 
         drive_arrival: datetime | None = None
         dest_arrival: datetime | None = None
-        departure = body.departure_at or now
         if c.drive_seconds is not None:
-            from datetime import timedelta as _td
-
             drive_arrival = departure + _td(seconds=c.drive_seconds)
-        if drive_arrival and c.walk_seconds is not None:
-            from datetime import timedelta as _td2
-
-            dest_arrival = drive_arrival + _td2(seconds=c.walk_seconds)
+        if drive_arrival is not None and c.walk_seconds is not None:
+            dest_arrival = drive_arrival + _td(seconds=c.walk_seconds)
 
         recommendations.append(
             RecommendedLotSchema(

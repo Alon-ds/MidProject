@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
+import type { RecommendedLot } from "../api/services";
 import { AddressInput } from "../components/AddressInput";
 import { ArrivalTimeField } from "../components/ArrivalTimeField";
 import { ListingCard } from "../components/ListingCard";
-import { LotCard } from "../components/LotCard";
+import { RecommendedLotCard } from "../components/RecommendedLotCard";
 import { RoutinesPanel } from "../components/RoutinesPanel";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
@@ -13,10 +14,11 @@ import { he } from "../i18n/he";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState } from "../types";
+import type { ListingSearchItem, ParkingKind, Routine, SearchFormState } from "../types";
 
 interface Results {
-  lots: Lot[] | null; // null = that request failed
+  recommendations: RecommendedLot[] | null; // null = V2 request failed
+  v2Degradations: string[];
   listings: ListingSearchItem[] | null;
   startAt: string;
   endAt: string;
@@ -53,8 +55,11 @@ export function SearchPage() {
   const [routinesError, setRoutinesError] = useState<string | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  // GPS origin stored after calculateArrival() — reused by searchV2 for server-side routing.
+  const [originCoords, setOriginCoords] = useState<{ lat: number; lon: number } | null>(null);
+  // Stale-request guard: only the most recent search can update state (INT-022).
+  const searchSerialRef = useRef(0);
 
-  // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
     let cancelled = false;
     routinesApi
@@ -72,7 +77,6 @@ export function SearchPage() {
       return { lat: form.destinationLat, lon: form.destinationLon };
     }
     if (picked) return picked;
-    // Default to first known place (Tel Aviv center) so the form is always usable
     return { lat: PLACES[0].lat, lon: PLACES[0].lon };
   }, [form.destinationLat, form.destinationLon, picked]);
 
@@ -82,7 +86,7 @@ export function SearchPage() {
       setError(he.search.chooseSuggestedDestination);
       return;
     }
-    void runSearch(dest, form.arrivalAt, form.exitAt, form.parkingKind);
+    void runSearch(dest, form.departureAt, form.arrivalAt, form.exitAt, form.parkingKind);
   }
 
   async function calculateArrival() {
@@ -104,6 +108,8 @@ export function SearchPage() {
       );
       locationResolved = true;
       const origin = { lat: position.coords.latitude, lon: position.coords.longitude };
+      // Store for reuse by searchV2 server-side routing.
+      setOriginCoords(origin);
       const route = await lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt));
       setForm((current) => current.arrivalIsManual ? current : {
         ...current,
@@ -120,9 +126,6 @@ export function SearchPage() {
     if (!suggestion || busy) return;
     const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
     setPicked(target);
-    // Preserve the existing parking duration; bump exitAt if the suggestion arrival falls
-    // at or after the current exit time (stale-closure guard: compute new exitAt here rather
-    // than relying on the form state read inside runSearch's closure).
     const oldDurationMs = Math.max(
       new Date(localInputToUtcIso(form.exitAt)).getTime() -
         new Date(localInputToUtcIso(form.departureAt)).getTime(),
@@ -141,16 +144,16 @@ export function SearchPage() {
       arrivalIsManual: false,
       exitAt: newExitAt,
     }));
-    void runSearch(target, suggestion.when, newExitAt, form.parkingKind);
+    void runSearch(target, suggestion.when, suggestion.when, newExitAt, form.parkingKind);
   }
 
   async function runSearch(
     target: { lat: number; lon: number },
+    departureLocal: string,
     arrivalLocal: string,
     exitLocal: string,
     parkingKind: ParkingKind,
   ) {
-    // Validate exit time is after arrival time
     if (!arrivalLocal || !exitLocal) {
       setError(he.search.invalidRange);
       return;
@@ -162,36 +165,56 @@ export function SearchPage() {
       return;
     }
 
+    // Bump serial; capture it to detect stale responses later.
+    const serial = ++searchSerialRef.current;
+
     setBusy(true);
     setError(null);
     setSelected(null);
+
     const startAt = localInputToUtcIso(arrivalLocal);
     const endAt = localInputToUtcIso(exitLocal);
-    const base = {
-      lat: target.lat,
-      lon: target.lon,
-      radius_m: form.radiusM,
-      // Search currently supports private cars only; keep this fixed until
-      // other vehicle compatibility rules are implemented end to end.
-      vehicle_type: "car" as const,
-    };
+    const departureAt = localInputToUtcIso(departureLocal);
 
     const shouldSearchLots = parkingKind === "public" || parkingKind === "both";
     const shouldSearchListings = parkingKind === "private" || parkingKind === "both";
 
+    // Compute duration_minutes from the time window.
+    const durationMinutes = Math.ceil((exitMs - arrivalMs) / 60_000);
+    // Convert maxPrice (ILS) → agorot for the backend.
+    const maxTotalAgorot = form.maxPrice !== "" ? Math.round(Number(form.maxPrice) * 100) : null;
+
     const [lotsRes, listingsRes] = await Promise.allSettled([
       shouldSearchLots
-        ? lotsApi.search({ ...base, at: startAt })
-        : Promise.resolve({ lots: [], partial_error: null }),
+        ? lotsApi.searchV2({
+            destination: { lat: target.lat, lon: target.lon },
+            origin: originCoords ?? undefined,
+            departure_at: departureAt,
+            arrival_at: form.arrivalIsManual ? startAt : undefined,
+            exit_at: endAt,
+            duration_minutes: durationMinutes,
+            radius_m: form.radiusM,
+            max_total_agorot: maxTotalAgorot,
+            parking_kind: parkingKind === "both" ? "public" : parkingKind,
+            routing_enabled: originCoords !== null,
+          })
+        : Promise.resolve({ recommendations: [], v2Degradations: [], total_candidates: 0, shortlisted: 0, routing_active: false, generated_at: "", constraint_messages: [], degradation_messages: [] }),
       shouldSearchListings
         ? marketplaceApi.searchListings({
-            ...base,
+            lat: target.lat,
+            lon: target.lon,
+            radius_m: form.radiusM,
+            vehicle_type: "car" as const,
             start_at: startAt,
             end_at: endAt,
             ...(form.maxPrice !== "" ? { max_price: Number(form.maxPrice) } : {}),
           })
         : Promise.resolve(null as ListingSearchItem[] | null),
     ]);
+
+    // Discard stale responses (INT-022).
+    if (searchSerialRef.current !== serial) return;
+
     setBusy(false);
     const lotsFailed = shouldSearchLots && lotsRes.status === "rejected";
     const listingsFailed = shouldSearchListings && listingsRes.status === "rejected";
@@ -201,9 +224,11 @@ export function SearchPage() {
       setResults(null);
       return;
     }
-    const lots = lotsRes.status === "fulfilled" ? lotsRes.value.lots : null;
+
+    const v2Response = lotsRes.status === "fulfilled" ? lotsRes.value : null;
     setResults({
-      lots,
+      recommendations: v2Response ? v2Response.recommendations : null,
+      v2Degradations: v2Response ? [...v2Response.degradation_messages, ...v2Response.constraint_messages] : [],
       listings: listingsRes.status === "fulfilled" ? listingsRes.value : null,
       startAt,
       endAt,
@@ -213,15 +238,13 @@ export function SearchPage() {
     });
   }
 
-  const topLots = useMemo(() => results?.lots?.slice(0, 3) ?? null, [results?.lots]);
-
   const markers: MapMarker[] = [
-    ...(topLots ?? []).map((l) => ({
-      id: `lot:${l.id}`,
-      lat: l.lat,
-      lon: l.lon,
-      kind: l.status,
-      label: l.name,
+    ...(results?.recommendations ?? []).map((r) => ({
+      id: `lot:${r.lot_id}`,
+      lat: r.lat,
+      lon: r.lon,
+      kind: r.availability.tier,
+      label: r.name,
     })),
     ...(results?.listings ?? []).map((l) => ({
       id: `listing:${l.id}`,
@@ -352,7 +375,7 @@ export function SearchPage() {
             setForm((f) => ({ ...f, destinationLabel: "", destinationLat: lat, destinationLon: lon }));
           }}
         />
-        <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
+        <ul className="legend" aria-label="מקרא">
           {(
             [
               ["AVAILABLE", he.search.legend.available],
@@ -373,16 +396,29 @@ export function SearchPage() {
         <div className="results">
           {(results.lotsFailed || results.listingsFailed) && (
             <p className="warning" role="alert">
-              {results.lotsFailed ? he.search.partialLots : he.search.partialListings}
+              {results.lotsFailed ? he.search.v2Failed : he.search.partialListings}
             </p>
           )}
-          {results.parkingKind !== "private" && results.lots !== null && (
+          {results.v2Degradations.length > 0 && (
+            <ul className="degradations muted small" aria-label="הערות חיפוש">
+              {results.v2Degradations.map((msg, i) => (
+                <li key={i}>{msg}</li>
+              ))}
+            </ul>
+          )}
+          {results.parkingKind !== "private" && results.recommendations !== null && (
             <section>
               <h2>{he.search.topLotsHeading}</h2>
-              {topLots !== null && topLots.length === 0 && <p className="muted">{he.search.noLots}</p>}
+              {results.recommendations.length === 0 && (
+                <p className="muted">{he.search.noRecommendations}</p>
+              )}
               <div className="cards">
-                {(topLots ?? []).map((l) => (
-                  <LotCard key={l.id} lot={l} selected={selected === `lot:${l.id}`} />
+                {results.recommendations.map((r, i) => (
+                  <RecommendedLotCard
+                    key={r.lot_id}
+                    lot={r}
+                    rank={i + 1}
+                  />
                 ))}
               </div>
             </section>
