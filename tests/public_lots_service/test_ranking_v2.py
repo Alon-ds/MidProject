@@ -1,11 +1,7 @@
 """Unit tests for the V2 smart ranking engine — RANK-017 through RANK-020."""
 
-import pytest
-
 from services.public_lots_service.services.ranking_v2 import (
     CandidateV2,
-    HardConstraintResult,
-    ScoredCandidate,
     apply_hard_constraints,
     rank,
     score_candidate,
@@ -34,9 +30,9 @@ def make(lot_id: str = "l1", distance_m: float = 500.0, **kwargs: object) -> Can
 
 
 def test_weights_sum_to_one() -> None:
-    from services.public_lots_service.services.ranking_v2 import _WEIGHTS
-
     import math
+
+    from services.public_lots_service.services.ranking_v2 import _WEIGHTS
 
     assert math.isclose(sum(_WEIGHTS), 1.0, abs_tol=1e-9)
 
