@@ -202,15 +202,18 @@ def test_build_full_lot_produces_occupancy_1() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_release_gate_requires_all_five_conditions() -> None:
-    good_report = {
-        "synthetic_only": False,
-        "chronological_holdout": True,
-        "independent_review": True,
-        "baseline_improvement": 0.20,
-        "calibration_verified": True,
-    }
-    assert release_gate(good_report)
+GOOD_REPORT = {
+    "synthetic_only": False,
+    "chronological_holdout": True,
+    "independent_review": True,
+    "baseline_improvement": 0.20,
+    "calibration_verified": True,
+    "training_weekdays_covered": 7,
+}
+
+
+def test_release_gate_requires_all_six_conditions() -> None:
+    assert release_gate(GOOD_REPORT)
 
     # Drop each required field one at a time
     for key, bad_value in [
@@ -220,8 +223,10 @@ def test_release_gate_requires_all_five_conditions() -> None:
         ("independent_review", False),
         ("baseline_improvement", 0.14),  # just below 15%
         ("calibration_verified", False),
+        ("training_weekdays_covered", 6),  # only 6 of 7 weekday types
+        ("training_weekdays_covered", 3),  # current real data: Mon/Tue/Wed only
     ]:
-        bad = {**good_report, key: bad_value}
+        bad = {**GOOD_REPORT, key: bad_value}
         assert not release_gate(bad), f"gate should block when {key}={bad_value!r}"
 
 
@@ -231,13 +236,7 @@ def test_release_gate_blocks_empty_report() -> None:
 
 def test_release_gate_blocks_15_pct_exactly() -> None:
     # 0.15 is the minimum; a value of exactly 0.15 must pass
-    report = {
-        "synthetic_only": False,
-        "chronological_holdout": True,
-        "independent_review": True,
-        "baseline_improvement": 0.15,
-        "calibration_verified": True,
-    }
+    report = {**GOOD_REPORT, "baseline_improvement": 0.15}
     assert release_gate(report)
 
 
@@ -266,14 +265,7 @@ def test_local_response_null_probabilities_when_gate_blocked() -> None:
 
 
 def test_local_response_eligible_status_when_gate_open() -> None:
-    good_report = {
-        "synthetic_only": False,
-        "chronological_holdout": True,
-        "independent_review": True,
-        "baseline_improvement": 0.20,
-        "calibration_verified": True,
-    }
-    resp = local_response(good_report)
+    resp = local_response(GOOD_REPORT)
     assert resp["status"] == "eligible_for_review"
 
 

@@ -53,6 +53,7 @@ def generate(seed: int = 42, days: int = 120) -> pd.DataFrame:
                     [
                         day,
                         lot,
+                        hour,
                         np.sin(hour * np.pi / 12),
                         np.cos(hour * np.pi / 12),
                         weekday,
@@ -67,7 +68,7 @@ def generate(seed: int = 42, days: int = 120) -> pd.DataFrame:
                         int(occupancy < 1),
                     ]
                 )
-    return pd.DataFrame(rows, columns=["day", "lot", *FEATURES, "occupancy", "available"])
+    return pd.DataFrame(rows, columns=["day", "lot", "hour", *FEATURES, "occupancy", "available"])
 
 
 def tournament(frame: pd.DataFrame) -> dict:
@@ -96,8 +97,9 @@ def tournament(frame: pd.DataFrame) -> dict:
             "brier_raw": float(brier_score_loss(test.available, prob)),
             "brier_calibrated": float(brier_score_loss(test.available, calibrated)),
         }
-    baseline = train.groupby(["lot", "weekday", "hour_sin", "hour_cos"]).occupancy.mean()
-    keys = pd.MultiIndex.from_frame(test[["lot", "weekday", "hour_sin", "hour_cos"]])
+    # Group by integer hour to avoid float-equality hazards on real GIS data (B3 fix)
+    baseline = train.groupby(["lot", "weekday", "hour"]).occupancy.mean()
+    keys = pd.MultiIndex.from_frame(test[["lot", "weekday", "hour"]])
     results["seasonal_mean"] = {
         "mae_pp": float(
             100

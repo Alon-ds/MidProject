@@ -24,7 +24,6 @@ def fetch_sample(client: httpx.Client, source: Source, year: int) -> dict:
             "v": 1,
             "cfg": "json",
             "year": year,
-            "month": "x",
             "maj": "on",
             "min": "on",
             "mod": "on",
