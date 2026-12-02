@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { he } from "../i18n/he";
-import type { Routine } from "../types";
+import type { Lot, Routine } from "../types";
 import { SearchPage } from "./SearchPage";
 
 const listRoutines = vi.fn();
@@ -85,5 +85,53 @@ describe("SearchPage proactive suggestion", () => {
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
     expect(lotsSearch.mock.calls[0][0].at).toBe("2026-11-29T06:30:00.000Z"); // now + 30 min
+  });
+});
+
+describe("SearchPage redesigned form", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T14:00:00Z"));
+    listRoutines.mockReset().mockResolvedValue([]);
+    lotsSearch.mockReset().mockResolvedValue({ lots: [], partial_error: null });
+    searchListings.mockReset().mockResolvedValue([]);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("forwards vehicle_type to both API calls", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    // Click truck button (\u{1F69A})
+    await user.click(screen.getByRole("button", { name: /\u{1F69A}/u }));
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
+    expect(lotsSearch.mock.calls[0][0].vehicle_type).toBe("truck");
+    expect(searchListings.mock.calls[0][0].vehicle_type).toBe("truck");
+  });
+
+  it("shows error without calling API when exit time is before arrival time", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    // Set exit time earlier than the default arrival
+    const exitInput = screen.getByLabelText(/שעת עזיבה/);
+    await user.clear(exitInput);
+    await user.type(exitInput, "2026-12-02T14:00");
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/חייבת להיות אחרי/);
+    expect(lotsSearch).not.toHaveBeenCalled();
+  });
+
+  it("limits public lots display to top 3", async () => {
+    const lots: Lot[] = Array.from({ length: 5 }, (_, i) => ({
+      id: `lot${i}`, name: `Lot ${i}`, lat: 32.07, lon: 34.77, city: "tel_aviv",
+      status: "AVAILABLE" as const, source: "live", freshness_minutes: 1,
+      is_stale: false, confidence: 1, distance_m: i * 100, score: 10 - i,
+      tariff_day: null, tariff_night: null,
+    }));
+    lotsSearch.mockResolvedValue({ lots, partial_error: null });
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    await waitFor(() => expect(screen.getAllByTestId("lot-card")).toHaveLength(3));
   });
 });

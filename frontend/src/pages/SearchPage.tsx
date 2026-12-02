@@ -2,18 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
+import { AddressInput } from "../components/AddressInput";
+import { ArrivalTimeField } from "../components/ArrivalTimeField";
 import { ListingCard } from "../components/ListingCard";
 import { LotCard } from "../components/LotCard";
 import { RoutinesPanel } from "../components/RoutinesPanel";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
+import { VehicleTypeSelect } from "../components/VehicleTypeSelect";
 import { he } from "../i18n/he";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { ListingSearchItem, Lot, Routine } from "../types";
-
-const CUSTOM = "custom";
+import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState, VehicleType } from "../types";
 
 interface Results {
   lots: Lot[] | null; // null = that request failed
@@ -22,13 +23,27 @@ interface Results {
   endAt: string;
 }
 
+function initialFormState(): SearchFormState {
+  const departureAt = toLocalInput(new Date(Date.now() + 30 * 60_000));
+  const exitAt = toLocalInput(new Date(Date.now() + 30 * 60_000 + 2 * 3600_000));
+  return {
+    destinationLabel: "",
+    destinationLat: null,
+    destinationLon: null,
+    departureAt,
+    arrivalAt: departureAt,
+    arrivalIsManual: false,
+    exitAt,
+    radiusM: 800,
+    maxPrice: "",
+    vehicleType: "car",
+    parkingKind: "both",
+  };
+}
+
 export function SearchPage() {
-  const [placeId, setPlaceId] = useState(PLACES[0].id);
+  const [form, setForm] = useState<SearchFormState>(initialFormState);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
-  const [when, setWhen] = useState(() => toLocalInput(new Date(Date.now() + 30 * 60_000)));
-  const [hours, setHours] = useState("2");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [radius, setRadius] = useState("800");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
@@ -50,45 +65,69 @@ export function SearchPage() {
   const suggestion = useMemo(() => todaySuggestion(routines), [routines]);
 
   const dest = useMemo(() => {
-    if (placeId === CUSTOM && picked) return picked;
-    const p = PLACES.find((x) => x.id === placeId) ?? PLACES[0];
-    return { lat: p.lat, lon: p.lon };
-  }, [placeId, picked]);
+    if (form.destinationLat !== null && form.destinationLon !== null) {
+      return { lat: form.destinationLat, lon: form.destinationLon };
+    }
+    if (picked) return picked;
+    // Default to first known place (Tel Aviv center) so the form is always usable
+    return { lat: PLACES[0].lat, lon: PLACES[0].lon };
+  }, [form.destinationLat, form.destinationLon, picked]);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    void runSearch(dest, when);
+    void runSearch(dest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
   }
 
   function applySuggestion() {
     if (!suggestion) return;
     const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
     setPicked(target);
-    setPlaceId(CUSTOM);
-    setWhen(suggestion.when);
-    void runSearch(target, suggestion.when);
+    setForm((f) => ({ ...f, departureAt: suggestion.when, arrivalAt: suggestion.when }));
+    void runSearch(target, suggestion.when, form.exitAt, form.vehicleType, form.parkingKind);
   }
 
-  async function runSearch(target: { lat: number; lon: number }, whenLocal: string) {
-    const durationH = Number(hours);
-    if (!(durationH > 0)) {
-      setError(he.search.invalidRange);
+  async function runSearch(
+    target: { lat: number; lon: number },
+    arrivalLocal: string,
+    exitLocal: string,
+    vehicleType: VehicleType,
+    parkingKind: ParkingKind,
+  ) {
+    // Validate exit time is after arrival time
+    const arrivalMs = new Date(localInputToUtcIso(arrivalLocal)).getTime();
+    const exitMs = new Date(localInputToUtcIso(exitLocal)).getTime();
+    if (exitMs <= arrivalMs) {
+      setError(he.search.exitTimeBeforeArrival);
       return;
     }
+
     setBusy(true);
     setError(null);
     setSelected(null);
-    const startAt = localInputToUtcIso(whenLocal);
-    const endAt = new Date(new Date(startAt).getTime() + durationH * 3600_000).toISOString();
-    const base = { lat: target.lat, lon: target.lon, radius_m: Number(radius) };
+    const startAt = localInputToUtcIso(arrivalLocal);
+    const endAt = localInputToUtcIso(exitLocal);
+    const base = {
+      lat: target.lat,
+      lon: target.lon,
+      radius_m: form.radiusM,
+      vehicle_type: vehicleType,
+    };
+
+    const shouldSearchLots = parkingKind === "public" || parkingKind === "both";
+    const shouldSearchListings = parkingKind === "private" || parkingKind === "both";
+
     const [lotsRes, listingsRes] = await Promise.allSettled([
-      lotsApi.search({ ...base, at: startAt }),
-      marketplaceApi.searchListings({
-        ...base,
-        start_at: startAt,
-        end_at: endAt,
-        ...(maxPrice !== "" ? { max_price: Number(maxPrice) } : {}),
-      }),
+      shouldSearchLots
+        ? lotsApi.search({ ...base, at: startAt })
+        : Promise.resolve({ lots: [], partial_error: null }),
+      shouldSearchListings
+        ? marketplaceApi.searchListings({
+            ...base,
+            start_at: startAt,
+            end_at: endAt,
+            ...(form.maxPrice !== "" ? { max_price: Number(form.maxPrice) } : {}),
+          })
+        : Promise.resolve([]),
     ]);
     setBusy(false);
     if (lotsRes.status === "rejected" && listingsRes.status === "rejected") {
@@ -105,8 +144,10 @@ export function SearchPage() {
     });
   }
 
+  const topLots = useMemo(() => results?.lots?.slice(0, 3) ?? null, [results?.lots]);
+
   const markers: MapMarker[] = [
-    ...(results?.lots ?? []).map((l) => ({
+    ...(topLots ?? []).map((l) => ({
       id: `lot:${l.id}`,
       lat: l.lat,
       lon: l.lon,
@@ -137,31 +178,78 @@ export function SearchPage() {
         <h1>{he.search.title}</h1>
         <label>
           {he.search.destination}
-          <select value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-            {PLACES.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            {picked && <option value={CUSTOM}>{he.search.pickOnMap}</option>}
-          </select>
+          <AddressInput
+            value={form.destinationLabel}
+            onChange={(label, coords) => {
+              setForm((f) => ({
+                ...f,
+                destinationLabel: label,
+                destinationLat: coords?.lat ?? null,
+                destinationLon: coords?.lon ?? null,
+              }));
+              if (coords) setPicked(coords);
+            }}
+            placeholder={he.search.addressPlaceholder}
+          />
         </label>
-        <label>
-          {he.search.date}
-          <input type="datetime-local" required value={when} onChange={(e) => setWhen(e.target.value)} />
-        </label>
+        <ArrivalTimeField
+          departureAt={form.departureAt}
+          arrivalAt={form.arrivalAt}
+          arrivalIsManual={form.arrivalIsManual}
+          exitAt={form.exitAt}
+          onDepartureChange={(v) =>
+            setForm((f) => ({
+              ...f,
+              departureAt: v,
+              arrivalAt: f.arrivalIsManual ? f.arrivalAt : v,
+            }))
+          }
+          onArrivalChange={(v, isManual) =>
+            setForm((f) => ({ ...f, arrivalAt: v, arrivalIsManual: isManual }))
+          }
+          onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
+        />
+        <VehicleTypeSelect
+          value={form.vehicleType}
+          onChange={(v) => setForm((f) => ({ ...f, vehicleType: v }))}
+        />
+        <fieldset>
+          <legend>{he.search.parkingKind}</legend>
+          {(["public", "private", "both"] as ParkingKind[]).map((kind) => (
+            <label key={kind}>
+              <input
+                type="radio"
+                name="parkingKind"
+                value={kind}
+                checked={form.parkingKind === kind}
+                onChange={() => setForm((f) => ({ ...f, parkingKind: kind }))}
+              />
+              {he.parkingKind[kind]}
+            </label>
+          ))}
+        </fieldset>
         <div className="row">
           <label>
-            {he.search.duration}
-            <input type="number" min="0.5" step="0.5" required value={hours} onChange={(e) => setHours(e.target.value)} />
-          </label>
-          <label>
             {he.search.radius}
-            <input type="number" min="100" max="5000" step="100" required value={radius} onChange={(e) => setRadius(e.target.value)} />
+            <input
+              type="number"
+              min="100"
+              max="5000"
+              step="100"
+              required
+              value={form.radiusM}
+              onChange={(e) => setForm((f) => ({ ...f, radiusM: Number(e.target.value) }))}
+            />
           </label>
           <label>
             {he.search.maxPrice}
-            <input type="number" min="0" step="1" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.maxPrice}
+              onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
+            />
           </label>
         </div>
         <button type="submit" disabled={busy}>
@@ -186,7 +274,7 @@ export function SearchPage() {
           onMarkerClick={setSelected}
           onMapClick={(lat, lon) => {
             setPicked({ lat, lon });
-            setPlaceId(CUSTOM);
+            setForm((f) => ({ ...f, destinationLat: lat, destinationLon: lon }));
           }}
         />
         <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
@@ -215,10 +303,10 @@ export function SearchPage() {
           )}
           {results.lots !== null && (
             <section>
-              <h2>{he.search.lotsHeading}</h2>
-              {results.lots.length === 0 && <p className="muted">{he.search.noLots}</p>}
+              <h2>{he.search.topLotsHeading}</h2>
+              {topLots !== null && topLots.length === 0 && <p className="muted">{he.search.noLots}</p>}
               <div className="cards">
-                {results.lots.map((l) => (
+                {(topLots ?? []).map((l) => (
                   <LotCard key={l.id} lot={l} selected={selected === `lot:${l.id}`} />
                 ))}
               </div>
