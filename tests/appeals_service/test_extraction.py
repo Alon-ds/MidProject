@@ -189,6 +189,8 @@ async def test_misconfigured_provider_returns_manual_entry(
         extraction.set_extractor(None)
     assert ok is False
     assert all(f["problem"] == "provider_misconfigured" for f in fields.values())
+
+
 def _require_aws_and_fixture(filename: str) -> bytes:
     """Skip when AWS credentials or the fixture file are unavailable."""
     import pathlib
@@ -220,9 +222,9 @@ async def test_live_bedrock_png_extraction() -> None:
         assert fd["source"] == "extracted"
         if fd["value"] is not None:
             expected_unc = fd["confidence"] < extraction.UNCERTAIN_BELOW
-            assert (
-                fd["uncertain"] == expected_unc
-            ), f"{name}: conf={fd['confidence']}, uncertain={fd['uncertain']}"
+            assert fd["uncertain"] == expected_unc, (
+                f"{name}: conf={fd['confidence']}, uncertain={fd['uncertain']}"
+            )
 
 
 async def test_live_bedrock_pdf_extraction() -> None:
