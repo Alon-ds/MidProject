@@ -168,10 +168,63 @@ def test_validate_observation_accepts_past_timestamp() -> None:
     assert errors == []
 
 
+def test_validate_all_uses_supplied_reference_time() -> None:
+    reference = datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
+    observation = RawObservation("tlv_123", reference + timedelta(minutes=1), "AVAILABLE")
+    valid, errors = validate_all([observation], now=reference)
+    assert valid == []
+    assert any("future" in error for error in errors)
+
+
+def test_deduplicate_collapses_conflicting_provider_rows() -> None:
+    observed_at = datetime(2026, 12, 2, 17, 0, tzinfo=UTC)
+    rows = [
+        RawObservation("tlv_123", observed_at, "AVAILABLE", gis_timestamp="provider-1"),
+        RawObservation("tlv_123", observed_at, "FULL", gis_timestamp="provider-1"),
+    ]
+    assert deduplicate(rows) == [rows[0]]
+
+
+def test_audit_reports_conflicting_provider_rows() -> None:
+    observed_at = datetime(2026, 12, 2, 17, 0, tzinfo=UTC)
+    rows = [
+        RawObservation("tlv_123", observed_at, "AVAILABLE", gis_timestamp="provider-1"),
+        RawObservation("tlv_123", observed_at, "FULL", gis_timestamp="provider-1"),
+    ]
+    report = audit(rows, now=datetime(2026, 12, 2, 18, 0, tzinfo=UTC))
+    assert report.duplicate_observations == 1
+    assert report.conflicting_observations == 1
+
+
 def test_validate_observation_rejects_empty_lot_id() -> None:
     past = datetime.now(UTC) - timedelta(minutes=1)
     errors = validate_observation("", past, "AVAILABLE")
     assert any("lot_id" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["AVAILABLE", "LIMITED", "FULL", "CLOSED", "UNKNOWN", "פנוי", "מעט", "מלא", "סגור", "פעיל"],
+)
+def test_validate_observation_accepts_all_known_statuses(status: str) -> None:
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    errors = validate_observation("tlv_1", past, status)
+    assert errors == [], f"expected no errors for valid status {status!r}, got: {errors}"
+
+
+def test_validate_observation_rejects_unknown_status() -> None:
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    errors = validate_observation("tlv_1", past, "BOGUS_STATUS")
+    assert any("invalid" in e for e in errors)
+
+
+def test_validate_observation_accepts_explicit_now_parameter() -> None:
+    reference = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    past = reference - timedelta(minutes=10)
+    future = reference + timedelta(minutes=10)
+    assert validate_observation("tlv_1", past, "AVAILABLE", now=reference) == []
+    errors = validate_observation("tlv_1", future, "AVAILABLE", now=reference)
+    assert any("future" in e for e in errors)
 
 
 # ---------------------------------------------------------------------------
