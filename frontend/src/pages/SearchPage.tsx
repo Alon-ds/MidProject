@@ -78,6 +78,10 @@ export function SearchPage() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {
+      setError(he.search.chooseSuggestedDestination);
+      return;
+    }
     void runSearch(dest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
   }
 
@@ -85,7 +89,15 @@ export function SearchPage() {
     if (!suggestion) return;
     const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
     setPicked(target);
-    setForm((f) => ({ ...f, departureAt: suggestion.when, arrivalAt: suggestion.when }));
+    setForm((f) => ({
+      ...f,
+      destinationLabel: suggestion.destinationName,
+      destinationLat: target.lat,
+      destinationLon: target.lon,
+      departureAt: suggestion.when,
+      arrivalAt: suggestion.when,
+      arrivalIsManual: false,
+    }));
     void runSearch(target, suggestion.when, form.exitAt, form.vehicleType, form.parkingKind);
   }
 
@@ -193,7 +205,7 @@ export function SearchPage() {
                 destinationLat: coords?.lat ?? null,
                 destinationLon: coords?.lon ?? null,
               }));
-              if (coords) setPicked(coords);
+              setPicked(coords);
             }}
             placeholder={he.search.addressPlaceholder}
           />
@@ -284,7 +296,7 @@ export function SearchPage() {
           onMarkerClick={setSelected}
           onMapClick={(lat, lon) => {
             setPicked({ lat, lon });
-            setForm((f) => ({ ...f, destinationLat: lat, destinationLon: lon }));
+            setForm((f) => ({ ...f, destinationLabel: "", destinationLat: lat, destinationLon: lon }));
           }}
         />
         <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
