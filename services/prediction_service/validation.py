@@ -1,11 +1,24 @@
 """Fail closed until real chronological validation is available."""
 
+from datetime import UTC, datetime
+
 # Minimum distinct weekday types (0=Mon … 6=Sun) required in training data.
-# 3 days (Mon/Tue/Wed) is insufficient; require all 7 before production activation.
 MIN_WEEKDAY_TYPES = 7
+
+# Minimum calendar days of real observations before production activation.
+MIN_TRAINING_DAYS = 28  # 4 weeks
+
+# Minimum fraction of (lot, weekday, hour) slots that must have at least one
+# valid non-UNKNOWN observation.  Guards against sparse coverage (M6).
+MIN_HOURLY_COVERAGE_FRACTION = 0.70
 
 
 def release_gate(report: dict) -> bool:
+    """Return True only when ALL conditions for production activation are met.
+
+    Fails closed: any missing or False condition blocks production use.
+    Synthetic-only results are permanently blocked.
+    """
     return (
         report.get("synthetic_only") is False
         and report.get("chronological_holdout") is True
@@ -13,6 +26,8 @@ def release_gate(report: dict) -> bool:
         and report.get("baseline_improvement", 0) >= 0.15
         and report.get("calibration_verified") is True
         and report.get("training_weekdays_covered", 0) >= MIN_WEEKDAY_TYPES
+        and report.get("training_days_covered", 0) >= MIN_TRAINING_DAYS
+        and report.get("hourly_coverage_fraction", 0.0) >= MIN_HOURLY_COVERAGE_FRACTION
     )
 
 
@@ -28,3 +43,21 @@ def local_response(report: dict) -> dict:
         "availability_probability": None,
         "occupancy_percent": None,
     }
+
+
+def validate_observation(lot_id: str, observed_at: datetime, status: str) -> list[str]:
+    """Return a list of validation error strings; empty list = valid.
+
+    Callers must reject observations with any errors before ingestion (M3).
+    """
+    errors: list[str] = []
+    if not lot_id or not lot_id.strip():
+        errors.append("lot_id is empty")
+    now = datetime.now(UTC)
+    if observed_at.tzinfo is None:
+        observed_at = observed_at.replace(tzinfo=UTC)
+    if observed_at > now:
+        errors.append(f"observed_at {observed_at.isoformat()} is in the future")
+    if not status:
+        errors.append("status is empty")
+    return errors
