@@ -11,7 +11,8 @@ activation, paid providers, deployment, and merges remain disabled.
 | T004-T008 | in progress | Existing PR #46 implementation audited; release gate remains fail-closed. |
 | T009 | complete | Isolated prediction migration reviewed; downgrade is reverse-FK ordered and non-cascading. |
 | T010 | pending | Requires fresh local checks and independent review. |
-| T011-T018 | partial | Read-only local audit artifacts from PR #46 imported; export pipeline remains pending. |
+| T011-T017 | partial | Read-only local audit artifacts from PR #46 imported; provider/event verification remains pending. |
+| T018 | complete | `scripts/export_occupancy.py` writes deterministic gzip CSV plus provenance manifest without database mutation. |
 | T019-T030 | blocked | Synthetic archive/model runs require dependency and dataset validation. |
 | T031-T037 | in progress | Versioned forecast contract imported and being aligned with the sprint response contract. |
 | T038-T080 | pending | Downstream work stays separate from prediction stabilization. |
