@@ -178,4 +178,24 @@ describe("SearchPage redesigned form", () => {
     expect(searchListings).not.toHaveBeenCalled();
   });
 
+  it.each(["public", "private"] as const)("reports total failure when the only requested source fails: %s", async (kind) => {
+    const user = userEvent.setup();
+    lotsSearch.mockRejectedValue(new Error("offline"));
+    searchListings.mockRejectedValue(new Error("offline"));
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("radio", { name: he.parkingKind[kind] }));
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(he.search.bothFailed);
+  });
+
+  it("rejects an empty arrival time before calling either API", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "" } });
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(he.search.invalidRange);
+    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchListings).not.toHaveBeenCalled();
+  });
+
 });
