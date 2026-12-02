@@ -9,7 +9,7 @@ STATUS_TO_OCCUPANCY: dict[str, float] = {
     "פנוי": 0.3,  # פנוי = vacant/available
     "מעט": 0.6,  # מעט = limited (few spots left)
     "מלא": 1.0,  # מלא = full
-    "סגור": 1.0,  # סגור = closed (treat as unavailable)
+    "סגור": float("nan"),  # סגור = closed; exclude from training like unknown
     "פעיל": float("nan"),  # פעיל = active but status unknown
     "": float("nan"),
 }

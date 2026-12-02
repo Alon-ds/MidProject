@@ -25,7 +25,6 @@ HEBREW_KNOWN = [
     ("פנוי", 0.3),  # פנוי = available
     ("מעט", 0.6),  # מעט = limited
     ("מלא", 1.0),  # מלא = full
-    ("סגור", 1.0),  # סגור = closed
 ]
 
 
@@ -34,7 +33,8 @@ def test_known_status_values_map_to_occupancy(status: str, expected: float) -> N
     assert occupancy_from_attributes({"status_chenyon": status}) == expected
 
 
-@pytest.mark.parametrize("status", ["פעיל", "", "UNKNOWN_VALUE"])
+# סגור (closed) must be NaN — excluded from training like פעיל (active/unknown)
+@pytest.mark.parametrize("status", ["פעיל", "סגור", "", "UNKNOWN_VALUE"])
 def test_unknown_or_active_status_returns_nan(status: str) -> None:
     result = occupancy_from_attributes({"status_chenyon": status})
     assert math.isnan(result), f"expected NaN for status {status!r}"
