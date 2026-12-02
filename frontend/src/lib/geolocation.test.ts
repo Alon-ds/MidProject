@@ -75,17 +75,14 @@ describe("getCurrentPosition", () => {
 
   it("passes correct options to the browser API", async () => {
     const fake = {
-      // Named params so Vitest preserves the full arity in mock.calls tuples.
       getCurrentPosition: vi.fn(
-        (ok: PositionCallback, _fail?: PositionErrorCallback, _opts?: PositionOptions) =>
-          ok(makeGeoPosition(0, 0)),
+        (...args: [PositionCallback, PositionErrorCallback?, PositionOptions?]) =>
+          args[0](makeGeoPosition(0, 0)),
       ),
     };
     Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
     await getCurrentPosition();
-    // mock.calls[0] is typed as the function's parameter tuple.
-    const calls = fake.getCurrentPosition.mock.calls as [PositionCallback, PositionErrorCallback?, PositionOptions?][];
-    const opts = calls[0][2];
+    const opts = fake.getCurrentPosition.mock.calls[0][2];
     expect(opts).toMatchObject({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
   });
 });
