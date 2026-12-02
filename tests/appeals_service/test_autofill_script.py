@@ -71,7 +71,8 @@ def _browser_check() -> None:
             assert page.locator("#j4p-autofill-panel").count() == 1
             # A second pass leaves values the user may have edited alone.
             page.fill("#name", "\u05e9\u05dd \u05d0\u05d7\u05e8")
-            appeal_autofill.fill_page(page, PKG["fields"])
+            verified = appeal_autofill.fill_page(page, PKG["fields"])
+            assert "full_name" not in verified
             assert page.input_value("#name") == "\u05e9\u05dd \u05d0\u05d7\u05e8"
         finally:
             browser.close()
@@ -89,3 +90,19 @@ def test_fills_fields_but_never_submits_or_ticks() -> None:
             pool.submit(_browser_check).result(timeout=60)
         except _NoBrowser as exc:
             pytest.skip(f"no browser: {exc}")
+
+
+@pytest.mark.parametrize(
+    "url,demo,expected",
+    [
+        ("https://www.tel-aviv.gov.il/form", False, True),
+        ("https://www.tel-aviv.gov.il.evil.example/form", False, False),
+        ("https://evil.example/form", False, False),
+        ("https://www.tel-aviv.gov.il:444/form", False, False),
+        ("http://localhost:8005/form", True, True),
+        ("http://127.0.0.1:8005/form", True, True),
+        ("http://localhost:8005/form", False, False),
+    ],
+)
+def test_allowed_autofill_origin(url: str, demo: bool, expected: bool) -> None:
+    assert appeal_autofill.allowed_url(url, demo=demo) is expected
