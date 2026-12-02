@@ -109,6 +109,10 @@ export function SearchPage() {
     parkingKind: ParkingKind,
   ) {
     // Validate exit time is after arrival time
+    if (!arrivalLocal || !exitLocal) {
+      setError(he.search.invalidRange);
+      return;
+    }
     const arrivalMs = new Date(localInputToUtcIso(arrivalLocal)).getTime();
     const exitMs = new Date(localInputToUtcIso(exitLocal)).getTime();
     if (exitMs <= arrivalMs) {
@@ -145,8 +149,11 @@ export function SearchPage() {
         : Promise.resolve(null as ListingSearchItem[] | null),
     ]);
     setBusy(false);
-    if (lotsRes.status === "rejected" && listingsRes.status === "rejected") {
-      setError(`${he.search.bothFailed} ${errorMessage(lotsRes.reason)}`);
+    const lotsFailed = shouldSearchLots && lotsRes.status === "rejected";
+    const listingsFailed = shouldSearchListings && listingsRes.status === "rejected";
+    if ((!shouldSearchLots || lotsFailed) && (!shouldSearchListings || listingsFailed)) {
+      const reason = lotsRes.status === "rejected" ? lotsRes.reason : listingsRes.status === "rejected" ? listingsRes.reason : undefined;
+      setError(`${he.search.bothFailed} ${errorMessage(reason)}`);
       setResults(null);
       return;
     }
@@ -157,8 +164,8 @@ export function SearchPage() {
       startAt,
       endAt,
       parkingKind,
-      lotsFailed: shouldSearchLots && lotsRes.status === "rejected",
-      listingsFailed: shouldSearchListings && listingsRes.status === "rejected",
+      lotsFailed,
+      listingsFailed,
     });
   }
 
