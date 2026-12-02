@@ -137,15 +137,13 @@ describe("SearchPage redesigned form", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("forwards vehicle_type to both API calls", async () => {
+  it("uses the private-car compatibility default for both API calls", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
-    // Click truck button (\u{1F69A})
-    await user.click(screen.getByRole("button", { name: /\u{1F69A}/u }));
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
-    expect(lotsSearch.mock.calls[0][0].vehicle_type).toBe("truck");
-    expect(searchListings.mock.calls[0][0].vehicle_type).toBe("truck");
+    expect(lotsSearch.mock.calls[0][0].vehicle_type).toBe("car");
+    expect(searchListings.mock.calls[0][0].vehicle_type).toBe("car");
   });
 
   it("shows error without calling API when exit time is before arrival time", async () => {
