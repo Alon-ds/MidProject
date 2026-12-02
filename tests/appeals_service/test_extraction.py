@@ -139,24 +139,11 @@ def test_explicit_bedrock_provider(monkeypatch: pytest.MonkeyPatch) -> None:
         extraction.set_extractor(None)
 
 
-def test_auto_prefers_anthropic_when_key_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_provider_is_bedrock(monkeypatch: pytest.MonkeyPatch) -> None:
     from services.shared.config import settings
 
     extraction.set_extractor(None)
     monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
-    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test-key")
-    try:
-        assert isinstance(extraction.get_extractor(), extraction.AnthropicExtractor)
-    finally:
-        extraction.set_extractor(None)
-
-
-def test_auto_falls_back_to_bedrock(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.shared.config import settings
-
-    extraction.set_extractor(None)
-    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
-    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
     try:
         assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
     finally:
