@@ -32,7 +32,16 @@ dependencies = [
 [project.optional-dependencies]
 # Local only: scripts/appeal_autofill.py (then run `playwright install chromium`)
 autofill = ["playwright"]
-dev = ["pytest", "pytest-asyncio", "ruff==0.8.6", "mypy==1.13.0", "opencv-python-headless>=4.9,<5"]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff==0.8.6",
+    "mypy==1.13.0",
+    "opencv-python-headless>=4.9,<5",
+    "numpy>=1.26,<3",
+    "pandas>=2.2,<3",
+    "scikit-learn>=1.4,<2",
+]
 # cv-edge-service runtime: YOLO (pulls in torch) + OpenCV + ByteTrack's assignment solver.
 cv = ["ultralytics>=8.3,<9", "opencv-python-headless>=4.9,<5", "lap>=0.5"]
 # prediction-service offline research benchmark (not installed in production containers)
