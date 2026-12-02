@@ -21,6 +21,9 @@ interface Results {
   listings: ListingSearchItem[] | null;
   startAt: string;
   endAt: string;
+  parkingKind: ParkingKind;
+  lotsFailed: boolean;
+  listingsFailed: boolean;
 }
 
 function initialFormState(): SearchFormState {
@@ -141,6 +144,9 @@ export function SearchPage() {
       listings: listingsRes.status === "fulfilled" ? listingsRes.value : null,
       startAt,
       endAt,
+      parkingKind,
+      lotsFailed: shouldSearchLots && lotsRes.status === "rejected",
+      listingsFailed: shouldSearchListings && listingsRes.status === "rejected",
     });
   }
 
@@ -205,7 +211,11 @@ export function SearchPage() {
             }))
           }
           onArrivalChange={(v, isManual) =>
-            setForm((f) => ({ ...f, arrivalAt: v, arrivalIsManual: isManual }))
+            setForm((f) => ({
+              ...f,
+              arrivalAt: isManual ? v : f.departureAt,
+              arrivalIsManual: isManual,
+            }))
           }
           onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
         />
@@ -296,12 +306,12 @@ export function SearchPage() {
 
       {results && (
         <div className="results">
-          {(results.lots === null || results.listings === null) && (
+          {(results.lotsFailed || results.listingsFailed) && (
             <p className="warning" role="alert">
-              {results.lots === null ? he.search.partialLots : he.search.partialListings}
+              {results.lotsFailed ? he.search.partialLots : he.search.partialListings}
             </p>
           )}
-          {results.lots !== null && (
+          {results.parkingKind !== "private" && results.lots !== null && (
             <section>
               <h2>{he.search.topLotsHeading}</h2>
               {topLots !== null && topLots.length === 0 && <p className="muted">{he.search.noLots}</p>}
@@ -312,7 +322,7 @@ export function SearchPage() {
               </div>
             </section>
           )}
-          {results.listings !== null && (
+          {results.parkingKind !== "public" && results.listings !== null && (
             <section>
               <h2>{he.search.listingsHeading}</h2>
               {results.listings.length === 0 && <p className="muted">{he.search.noListings}</p>}
