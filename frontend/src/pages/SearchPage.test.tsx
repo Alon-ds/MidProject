@@ -113,11 +113,11 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     // Set exit time earlier than the default arrival
-    const exitInput = screen.getByLabelText(/שעת עזיבה/);
+    const exitInput = screen.getByLabelText(new RegExp(he.arrivalTime.exit));
     await user.clear(exitInput);
     await user.type(exitInput, "2026-12-02T14:00");
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/חייבת להיות אחרי/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(he.search.exitTimeBeforeArrival.slice(0, 10)));
     expect(lotsSearch).not.toHaveBeenCalled();
   });
 
