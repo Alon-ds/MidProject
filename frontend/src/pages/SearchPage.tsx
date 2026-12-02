@@ -9,12 +9,11 @@ import { LotCard } from "../components/LotCard";
 import { RoutinesPanel } from "../components/RoutinesPanel";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
-import { VehicleTypeSelect } from "../components/VehicleTypeSelect";
 import { he } from "../i18n/he";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState, VehicleType } from "../types";
+import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState } from "../types";
 
 interface Results {
   lots: Lot[] | null; // null = that request failed
@@ -39,7 +38,6 @@ function initialFormState(): SearchFormState {
     exitAt,
     radiusM: 800,
     maxPrice: "",
-    vehicleType: "car",
     parkingKind: "both",
   };
 }
@@ -84,7 +82,7 @@ export function SearchPage() {
       setError(he.search.chooseSuggestedDestination);
       return;
     }
-    void runSearch(dest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
+    void runSearch(dest, form.arrivalAt, form.exitAt, form.parkingKind);
   }
 
   async function calculateArrival() {
@@ -143,14 +141,13 @@ export function SearchPage() {
       arrivalIsManual: false,
       exitAt: newExitAt,
     }));
-    void runSearch(target, suggestion.when, newExitAt, form.vehicleType, form.parkingKind);
+    void runSearch(target, suggestion.when, newExitAt, form.parkingKind);
   }
 
   async function runSearch(
     target: { lat: number; lon: number },
     arrivalLocal: string,
     exitLocal: string,
-    vehicleType: VehicleType,
     parkingKind: ParkingKind,
   ) {
     // Validate exit time is after arrival time
@@ -174,7 +171,9 @@ export function SearchPage() {
       lat: target.lat,
       lon: target.lon,
       radius_m: form.radiusM,
-      vehicle_type: vehicleType,
+      // Search currently supports private cars only; keep this fixed until
+      // other vehicle compatibility rules are implemented end to end.
+      vehicle_type: "car" as const,
     };
 
     const shouldSearchLots = parkingKind === "public" || parkingKind === "both";
@@ -288,10 +287,6 @@ export function SearchPage() {
             }))
           }
           onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
-        />
-        <VehicleTypeSelect
-          value={form.vehicleType}
-          onChange={(v) => setForm((f) => ({ ...f, vehicleType: v }))}
         />
         <fieldset>
           <legend>{he.search.parkingKind}</legend>
