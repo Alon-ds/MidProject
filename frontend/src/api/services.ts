@@ -56,6 +56,11 @@ export const routinesApi = {
 };
 
 export const lotsApi = {
+  drivingEta: (origin: { lat: number; lon: number }, destination: { lat: number; lon: number }) =>
+    http.post<{ arrival_at: string; duration_seconds: number }>(`${API.lots}/v1/navigation/driving-eta`, {
+      origin,
+      destination,
+    }).then((r) => r.data),
   search: (p: SearchParams) =>
     http.get<LotSearchResult>(`${API.lots}/v1/lots/search`, { params: p }).then((r) => r.data),
   get: (id: string) =>

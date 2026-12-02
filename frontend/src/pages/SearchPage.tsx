@@ -53,6 +53,9 @@ export function SearchPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [routinesError, setRoutinesError] = useState<string | null>(null);
+  const [origin, setOrigin] = useState<{ lat: number; lon: number } | null>(null);
+  const [routeBusy, setRouteBusy] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
@@ -83,6 +86,38 @@ export function SearchPage() {
       return;
     }
     void runSearch(dest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
+  }
+
+  function locateOrigin() {
+    if (!navigator.geolocation) {
+      setRouteError(he.search.locationUnavailable);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setOrigin({ lat: position.coords.latitude, lon: position.coords.longitude });
+        setRouteError(null);
+      },
+      () => setRouteError(he.search.locationUnavailable),
+      { timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
+  async function calculateArrival() {
+    if (!origin) return;
+    setRouteBusy(true);
+    setRouteError(null);
+    try {
+      const route = await lotsApi.drivingEta(origin, dest);
+      setForm((current) => current.arrivalIsManual ? current : {
+        ...current,
+        arrivalAt: toLocalInput(new Date(route.arrival_at)),
+      });
+    } catch {
+      setRouteError(he.search.routeUnavailable);
+    } finally {
+      setRouteBusy(false);
+    }
   }
 
   function applySuggestion() {
@@ -213,6 +248,13 @@ export function SearchPage() {
       )}
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
+        <div className="row">
+          <button type="button" className="secondary" onClick={locateOrigin}>{he.search.useLocation}</button>
+          <button type="button" className="secondary" onClick={() => void calculateArrival()} disabled={!origin || routeBusy}>
+            {routeBusy ? he.common.loading : he.search.calculateArrival}
+          </button>
+        </div>
+        {routeError && <p className="error" role="status">{routeError}</p>}
         <label>
           {he.search.destination}
           <AddressInput
