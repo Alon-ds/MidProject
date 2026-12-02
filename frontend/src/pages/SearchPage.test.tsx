@@ -168,4 +168,14 @@ describe("SearchPage redesigned form", () => {
     expect(arrival.value).toBe(automaticValue);
   });
 
+  it("rejects an unresolved typed destination instead of searching an unrelated location", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "unknown destination" } });
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    expect(screen.getByRole("alert")).toHaveTextContent(he.search.chooseSuggestedDestination);
+    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchListings).not.toHaveBeenCalled();
+  });
+
 });
