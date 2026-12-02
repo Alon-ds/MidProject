@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +85,45 @@ describe("SearchPage proactive suggestion", () => {
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
     expect(lotsSearch.mock.calls[0][0].at).toBe("2026-11-29T06:30:00.000Z"); // now + 30 min
+  });
+
+  it("adjusts exitAt when suggestion arrival would fall after the current exit time", async () => {
+    // departure = 08:30 Jerusalem (now+30min), default exit = 10:30 Jerusalem (now+2.5h)
+    // Routine at 11:00 Jerusalem is later than current exit 10:30 → stale-closure bug would
+    // reject with "exit before arrival"; the fix must bump exit to arrival + 2h.
+    listRoutines.mockResolvedValue([{ ...routine, departure_time: "11:00" }]);
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await screen.findByTestId("suggestion");
+    await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
+    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
+    // Arrival is the suggestion time; exit should be arrival + at-least-2h (not the old exitAt).
+    const { at: arrival, end_at: exit } = {
+      at: lotsSearch.mock.calls[0][0].at,
+      end_at: searchListings.mock.calls[0][0].end_at,
+    };
+    expect(arrival).toBe("2026-11-29T09:00:00.000Z"); // 11:00 Jerusalem UTC
+    const durationMs = new Date(exit).getTime() - new Date(arrival).getTime();
+    expect(durationMs).toBeGreaterThanOrEqual(2 * 3600_000);
+    // No error must be shown.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not fire a concurrent search when busy", async () => {
+    let resolveLots!: (v: unknown) => void;
+    lotsSearch.mockReturnValue(new Promise((r) => { resolveLots = r; }));
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    // Wait for the suggestion card to appear (routines loaded).
+    const card = await screen.findByTestId("suggestion");
+    const actionBtn = within(card).getByRole("button", { name: he.search.suggestion.action });
+    // Start a hanging search via the submit button.
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
+    // Clicking the suggestion action while busy must be a no-op (busy guard).
+    await user.click(actionBtn);
+    expect(lotsSearch).toHaveBeenCalledOnce();
+    resolveLots({ lots: [], partial_error: null });
   });
 });
 

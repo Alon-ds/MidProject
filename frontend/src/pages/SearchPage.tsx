@@ -86,9 +86,20 @@ export function SearchPage() {
   }
 
   function applySuggestion() {
-    if (!suggestion) return;
+    if (!suggestion || busy) return;
     const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
     setPicked(target);
+    // Preserve the existing parking duration; bump exitAt if the suggestion arrival falls
+    // at or after the current exit time (stale-closure guard: compute new exitAt here rather
+    // than relying on the form state read inside runSearch's closure).
+    const oldDurationMs = Math.max(
+      new Date(localInputToUtcIso(form.exitAt)).getTime() -
+        new Date(localInputToUtcIso(form.departureAt)).getTime(),
+      2 * 3600_000,
+    );
+    const newExitAt = toLocalInput(
+      new Date(new Date(localInputToUtcIso(suggestion.when)).getTime() + oldDurationMs),
+    );
     setForm((f) => ({
       ...f,
       destinationLabel: suggestion.destinationName,
@@ -97,8 +108,9 @@ export function SearchPage() {
       departureAt: suggestion.when,
       arrivalAt: suggestion.when,
       arrivalIsManual: false,
+      exitAt: newExitAt,
     }));
-    void runSearch(target, suggestion.when, form.exitAt, form.vehicleType, form.parkingKind);
+    void runSearch(target, suggestion.when, newExitAt, form.vehicleType, form.parkingKind);
   }
 
   async function runSearch(
