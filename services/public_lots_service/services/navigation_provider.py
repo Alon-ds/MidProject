@@ -26,7 +26,7 @@ async def driving_eta(
             client.calculate_routes,
             Origin=[origin[1], origin[0]],
             Destination=[destination[1], destination[0]],
-            DepartureTime=departure_utc,
+            DepartureTime=departure_utc.isoformat().replace("+00:00", "Z"),
             TravelMode="Car",
             Traffic={"Usage": "UseTrafficData"},
         )

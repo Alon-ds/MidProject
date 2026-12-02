@@ -79,6 +79,25 @@ export function SearchPage() {
     return { lat: PLACES[0].lat, lon: PLACES[0].lon };
   }, [form.destinationLat, form.destinationLon, picked]);
 
+  useEffect(() => {
+    if (!origin || form.arrivalIsManual || (form.destinationLabel.trim() && form.destinationLat === null)) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setRouteBusy(true);
+      setRouteError(null);
+      lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt))
+        .then((route) => {
+          if (!cancelled) setForm((current) => current.arrivalIsManual ? current : {
+            ...current,
+            arrivalAt: toLocalInput(new Date(route.arrival_at)),
+          });
+        })
+        .catch(() => { if (!cancelled) setRouteError(he.search.routeUnavailable); })
+        .finally(() => { if (!cancelled) setRouteBusy(false); });
+    }, 600);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [origin, dest, form.departureAt, form.arrivalIsManual, form.destinationLabel, form.destinationLat]);
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {

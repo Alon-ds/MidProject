@@ -1,8 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
+from services.public_lots_service.main import app
 from services.public_lots_service.services.navigation_provider import driving_eta
+from services.shared.auth import get_current_user
 from services.shared.errors import AppError
 
 
@@ -26,7 +29,7 @@ async def test_aws_route_uses_selected_departure_and_traffic() -> None:
     assert client.request == {
         "Origin": [34.8, 31.9],
         "Destination": [34.8, 32.1],
-        "DepartureTime": departure,
+        "DepartureTime": "2026-12-02T16:00:00Z",
         "TravelMode": "Car",
         "Traffic": {"Usage": "UseTrafficData"},
     }
@@ -41,3 +44,33 @@ async def test_missing_duration_is_unavailable() -> None:
             RoutesClient({"Routes": []}), (31.9, 34.8), (32.1, 34.8), datetime.now(UTC)
         )
     assert error.value.status == 502
+
+
+@pytest.mark.asyncio
+async def test_authenticated_route_endpoint_uses_aws(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = RoutesClient()
+    monkeypatch.setattr(
+        "services.public_lots_service.routes.navigation.boto3.client",
+        lambda *args, **kwargs: client,
+    )
+    departure = "2026-12-02T16:00:00Z"
+    app.dependency_overrides[get_current_user] = lambda: object()
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as authed_client:
+            response = await authed_client.post(
+                "/v1/navigation/driving-eta",
+                json={
+                    "origin": {"lat": 31.9, "lon": 34.8},
+                    "destination": {"lat": 32.1, "lon": 34.8},
+                    "departure_at": departure,
+                },
+            )
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+    assert response.status_code == 200
+    assert response.json()["arrival_at"] == "2026-12-02T16:31:00Z"
+    assert response.json()["source"] == "amazon_location_routes"

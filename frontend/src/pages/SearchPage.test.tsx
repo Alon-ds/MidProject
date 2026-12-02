@@ -253,7 +253,6 @@ describe("SearchPage redesigned form", () => {
     try {
       render(<MemoryRouter><SearchPage /></MemoryRouter>);
       await user.click(screen.getByRole("button", { name: he.search.useLocation }));
-      await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalled());
       expect(drivingEta.mock.calls[0][2]).toBe("2026-12-02T14:30:00.000Z");
       const arrival = screen.getByLabelText(he.arrivalTime.arrival);
