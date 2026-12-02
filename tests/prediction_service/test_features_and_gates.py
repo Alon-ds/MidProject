@@ -561,7 +561,7 @@ def test_prediction_migration_chains_onto_production_head() -> None:
 
 
 def test_prediction_migration_downgrade_uses_fk_safe_order_without_cascade() -> None:
-    """C2: downgrade uses reverse FK order and avoids destructive CASCADE."""
+    """C2: downgrade uses reverse FK order without destructive CASCADE."""
     from pathlib import Path
 
     migration_file = Path("alembic/versions/b8d7e4f90123_prediction_foundation.py")

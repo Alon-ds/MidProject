@@ -46,40 +46,22 @@ class AuditReport:
 
 
 def deduplicate(observations: Sequence[RawObservation]) -> list[RawObservation]:
-    """Return one row per lot, observation time, and provider timestamp.
+    """Return one observation per lot, timestamp, and provider identity.
 
     Preserves all original records in the caller's store; this function only
-    filters the in-memory list. Deduplication key:
-    ``(lot_id, observed_at, gis_timestamp)``. Conflicting statuses share that
-    identity and are reported separately by :func:`count_conflicting_observations`.
+    filters the in-memory list.  A provider row is identified by its lot,
+    timestamp, source, and GIS timestamp.  This also collapses conflicting
+    statuses reported for the same provider snapshot deterministically,
+    preserving the first row.
     """
-    seen: set[tuple[str, datetime, str]] = set()
+    seen: set[tuple[str, datetime, str, str]] = set()
     result: list[RawObservation] = []
     for obs in observations:
-        key = (obs.lot_id, obs.observed_at, obs.gis_timestamp)
+        key = (obs.lot_id, obs.observed_at, obs.source, obs.gis_timestamp)
         if key not in seen:
             seen.add(key)
             result.append(obs)
     return result
-
-
-def count_conflicting_observations(observations: Sequence[RawObservation]) -> int:
-    """Count same provider identity rows that disagree on status.
-
-    This is intentionally separate from deduplication: the original records are
-    retained by the database and the first row remains the deterministic choice
-    for an in-memory feature set.
-    """
-    statuses: dict[tuple[str, datetime, str], str] = {}
-    conflicts = 0
-    for obs in observations:
-        key = (obs.lot_id, obs.observed_at, obs.gis_timestamp)
-        previous = statuses.get(key)
-        if previous is not None and previous != obs.status:
-            conflicts += 1
-        else:
-            statuses[key] = obs.status
-    return conflicts
 
 
 def validate_all(
@@ -145,10 +127,21 @@ def audit(
     report.errors.extend(errors)
 
     # Deduplication (I1)
+    provider_rows: dict[tuple[str, datetime, str, str], set[str]] = {}
+    for observation in valid:
+        key = (
+            observation.lot_id,
+            observation.observed_at,
+            observation.source,
+            observation.gis_timestamp,
+        )
+        provider_rows.setdefault(key, set()).add(observation.status)
+    report.conflicting_observations = sum(
+        len(statuses) - 1 for statuses in provider_rows.values() if len(statuses) > 1
+    )
     deduped = deduplicate(valid)
     report.unique_observations = len(deduped)
     report.duplicate_observations = len(valid) - len(deduped)
-    report.conflicting_observations = count_conflicting_observations(valid)
 
     # Availability coverage
     valid_avail = [o for o in deduped if o.status not in ("UNKNOWN", *_EXCLUDABLE_STATUSES)]
