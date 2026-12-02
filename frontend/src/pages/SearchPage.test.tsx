@@ -243,9 +243,12 @@ describe("SearchPage redesigned form", () => {
     drivingEta.mockResolvedValue({ arrival_at: "2026-12-02T15:15:00Z", duration_seconds: 2700 });
     const user = userEvent.setup();
     const original = navigator.geolocation;
+    const originalSecure = window.isSecureContext;
     const getCurrentPosition = vi.fn((success: PositionCallback) => success({
       coords: { latitude: 31.9, longitude: 34.8 },
     } as GeolocationPosition));
+    // jsdom sets isSecureContext=false; geolocation service checks this before navigator.geolocation.
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
       value: { getCurrentPosition },
@@ -254,7 +257,7 @@ describe("SearchPage redesigned form", () => {
       render(<MemoryRouter><SearchPage /></MemoryRouter>);
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalled());
-      expect(getCurrentPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), expect.objectContaining({ maximumAge: 0 }));
+      expect(getCurrentPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), expect.objectContaining({ maximumAge: 60000 }));
       expect(drivingEta.mock.calls[0][2]).toBe("2026-12-02T14:30:00.000Z");
       const arrival = screen.getByLabelText(he.arrivalTime.arrival);
       await waitFor(() => expect(arrival).toHaveValue("2026-12-02T17:15"));
@@ -263,18 +266,23 @@ describe("SearchPage redesigned form", () => {
       expect(arrival).toHaveValue("2026-12-02T18:00");
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(2));
-      expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+      // originCoords is cached after the first GPS call; second click reuses it.
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(arrival).toHaveValue("2026-12-02T18:00");
     } finally {
       Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
+      Object.defineProperty(window, "isSecureContext", { configurable: true, value: originalSecure });
     }
   });
 
   it("does not request a route when current location is denied", async () => {
     listRoutines.mockResolvedValue([]);
     const original = navigator.geolocation;
+    const originalSecure = window.isSecureContext;
     const getCurrentPosition = vi.fn((_success: PositionCallback, error: PositionErrorCallback) =>
       error({ code: 1, message: "Permission denied" } as GeolocationPositionError));
+    // jsdom sets isSecureContext=false; allow the service to reach the navigator mock.
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
       value: { getCurrentPosition },
@@ -282,11 +290,13 @@ describe("SearchPage redesigned form", () => {
     try {
       render(<MemoryRouter><SearchPage /></MemoryRouter>);
       await userEvent.setup().click(screen.getByRole("button", { name: he.search.calculateArrival }));
-      expect(await screen.findByRole("status")).toHaveTextContent(he.search.locationUnavailable);
+      // permission_denied (code=1) maps to the specific denial message, not the generic unavailable.
+      expect(await screen.findByRole("status")).toHaveTextContent(he.search.locationPermissionDenied);
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(drivingEta).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
+      Object.defineProperty(window, "isSecureContext", { configurable: true, value: originalSecure });
     }
   });
 });
