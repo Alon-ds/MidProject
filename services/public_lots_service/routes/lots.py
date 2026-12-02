@@ -155,11 +155,32 @@ async def quote_price(
     if lot is None:
         raise AppError(NOT_FOUND, "Lot not found", 404)
 
-    duration_minutes = int((exit_at - arrival_at).total_seconds() // 60)
+    if exit_at <= arrival_at:
+        raise AppError("INVALID_DURATION", "exit_at must be after arrival_at", 422)
+
+    # Ceil to minutes so a 60m1s stay is billed as 61 minutes, not 60.
+    import math
+
+    duration_minutes = math.ceil((exit_at - arrival_at).total_seconds() / 60)
+
+    # GIS tariff_day is unverified municipality data: fail-closed until
+    # an authoritative tariff registry provides verification evidence.
+    hourly_agorot: int | None = None
+    if lot.tariff_day is not None:
+        try:
+            val = float(lot.tariff_day)
+            if val >= 0 and val == val and val != float("inf"):  # reject NaN/inf/negative
+                hourly_agorot = round(val * 100)
+        except (TypeError, ValueError):
+            pass
+
     calculation = calculate_price(
         duration_minutes=duration_minutes,
         tariff=Tariff(
-            hourly_agorot=round(lot.tariff_day * 100) if lot.tariff_day is not None else None
+            hourly_agorot=hourly_agorot,
+            # verified=False (default): GIS tariffs lack authoritative provenance.
+            # An exact quote requires a verified tariff source; callers receive
+            # calculation_status="unavailable" until one is registered.
         ),
     )
     local_arrival = arrival_at.astimezone(JERUSALEM)
@@ -168,9 +189,14 @@ async def quote_price(
     if calculation.total_agorot is not None:
         line_items.append(
             PriceLineItemSchema(
-                label="verified hourly tariff", amount_agorot=calculation.total_agorot
+                label="unverified gis hourly tariff", amount_agorot=calculation.total_agorot
             )
         )
+    # spans_weekend: check every calendar date in the stay, not just endpoints.
+    _start = local_arrival.date()
+    _end = local_exit.date()
+    _days = (_end - _start).days + 1
+    spans_weekend = any((_start + timedelta(days=i)).weekday() >= 5 for i in range(_days))
     return PriceQuoteSchema(
         id=f"{lot.id}:{int(arrival_at.timestamp())}:{int(exit_at.timestamp())}",
         lot_or_listing_id=lot.id,
@@ -180,7 +206,7 @@ async def quote_price(
         line_items=line_items,
         tariff_source="municipality_gis" if lot.tariff_day is not None else "none",
         spans_midnight=local_arrival.date() != local_exit.date(),
-        spans_weekend=any(day.weekday() >= 5 for day in (local_arrival.date(), local_exit.date())),
+        spans_weekend=spans_weekend,
         calculation_status=CalculationStatus(calculation.status),
         valid_until=datetime.now(UTC) + timedelta(minutes=5),
         unavailable_reason=calculation.reason,

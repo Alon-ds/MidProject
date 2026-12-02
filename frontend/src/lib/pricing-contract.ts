@@ -15,7 +15,8 @@ export interface PriceQuote {
   lotOrListingId: string;
   arrivalAt: string;
   exitAt: string;
-  totalAgorot: number;
+  /** null when calculation_status is "unavailable" — never coerce to 0 */
+  totalAgorot: number | null;
   currency: "ILS";
   lineItems: PriceLineItem[];
   tariffSource: string;
@@ -23,4 +24,6 @@ export interface PriceQuote {
   spansWeekend: boolean;
   calculationStatus: "exact" | "estimated" | "unavailable";
   validUntil: string;
+  /** Machine-readable reason when calculationStatus is "unavailable" */
+  unavailableReason: string | null;
 }
