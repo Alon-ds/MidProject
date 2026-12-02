@@ -560,15 +560,19 @@ def test_prediction_migration_chains_onto_production_head() -> None:
     assert "prediction" in content
 
 
-def test_prediction_migration_downgrade_uses_cascade() -> None:
-    """C2: downgrade must use CASCADE or correct FK order to avoid constraint errors."""
+def test_prediction_migration_downgrade_uses_fk_safe_order_without_cascade() -> None:
+    """C2: downgrade uses reverse FK order and avoids destructive CASCADE."""
     from pathlib import Path
 
     migration_file = Path("alembic/versions/b8d7e4f90123_prediction_foundation.py")
     if not migration_file.exists():
         pytest.skip("migration file not found")
     content = migration_file.read_text()
-    assert "CASCADE" in content, "downgrade must use CASCADE to safely drop tables with FKs"
+    downgrade = content.split("def downgrade()", 1)[1]
+    assert "CASCADE" not in downgrade
+    assert downgrade.index("DROP TABLE prediction.events") < downgrade.index(
+        "DROP TABLE prediction.raw_records"
+    )
 
 
 # ---------------------------------------------------------------------------

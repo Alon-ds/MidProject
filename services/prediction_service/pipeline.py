@@ -46,10 +46,12 @@ class AuditReport:
 
 
 def deduplicate(observations: Sequence[RawObservation]) -> list[RawObservation]:
-    """Return observations with duplicates removed (same lot_id + observed_at + status).
+    """Return one row per lot, observation time, and provider timestamp.
 
     Preserves all original records in the caller's store; this function only
-    filters the in-memory list.  Deduplication key: (lot_id, observed_at, status).
+    filters the in-memory list. Deduplication key:
+    ``(lot_id, observed_at, gis_timestamp)``. Conflicting statuses share that
+    identity and are reported separately by :func:`count_conflicting_observations`.
     """
     seen: set[tuple[str, datetime, str]] = set()
     result: list[RawObservation] = []

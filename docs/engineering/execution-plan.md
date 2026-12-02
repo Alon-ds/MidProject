@@ -9,7 +9,7 @@ activation, paid providers, deployment, and merges remain disabled.
 | T002 | in progress | Reference-time validation and status allow-list under review. |
 | T003 | in progress | In-memory, non-destructive deduplication is present; conflict reporting is being hardened. |
 | T004-T008 | in progress | Existing PR #46 implementation audited; release gate remains fail-closed. |
-| T009 | in progress | Isolated prediction migration reviewed; disposable PostgreSQL verification remains pending. |
+| T009 | complete | Isolated prediction migration reviewed; downgrade is reverse-FK ordered and non-cascading. |
 | T010 | pending | Requires fresh local checks and independent review. |
 | T011-T018 | partial | Read-only local audit artifacts from PR #46 imported; export pipeline remains pending. |
 | T019-T030 | blocked | Synthetic archive/model runs require dependency and dataset validation. |
