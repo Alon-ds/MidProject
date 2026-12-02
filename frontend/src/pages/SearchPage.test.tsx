@@ -10,13 +10,18 @@ const listRoutines = vi.fn();
 const lotsSearch = vi.fn();
 const searchListings = vi.fn();
 const drivingEta = vi.fn();
+const quote = vi.fn();
 vi.mock("../api/services", () => ({
   routinesApi: {
     list: () => listRoutines(),
     create: vi.fn(),
     remove: vi.fn(),
   },
-  lotsApi: { search: (p: unknown) => lotsSearch(p), drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at) },
+  lotsApi: {
+    search: (p: unknown) => lotsSearch(p),
+    drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at),
+    quote: (body: unknown) => quote(body),
+  },
   marketplaceApi: { searchListings: (p: unknown) => searchListings(p) },
 }));
 vi.mock("../components/Map", () => ({
@@ -137,6 +142,7 @@ describe("SearchPage redesigned form", () => {
     lotsSearch.mockReset().mockResolvedValue({ lots: [], partial_error: null });
     searchListings.mockReset().mockResolvedValue([]);
     drivingEta.mockReset();
+    quote.mockReset().mockResolvedValue({ totalAgorot: 2500, calculationStatus: "exact" });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -173,6 +179,24 @@ describe("SearchPage redesigned form", () => {
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(screen.getAllByTestId("lot-card")).toHaveLength(3));
+  });
+
+  it("calculates a price for a displayed public lot using the selected time range", async () => {
+    lotsSearch.mockResolvedValue({
+      lots: [{
+        id: "lot1", name: "Lot 1", lat: 32.07, lon: 34.77, city: "tel_aviv",
+        status: "AVAILABLE", source: "live", freshness_minutes: 1, is_stale: false,
+        confidence: 1, distance_m: 10, score: 1, tariff_day: 10, tariff_night: 5,
+      }],
+      partial_error: null,
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    const priceButton = await screen.findByRole("button", { name: he.search.calculatePrice });
+    await user.click(priceButton);
+    await waitFor(() => expect(quote).toHaveBeenCalledWith(expect.objectContaining({ lotOrListingId: "lot1" })));
+    expect(await screen.findByTestId("price-quote-lot1")).toHaveTextContent("25.00");
   });
   it("does not render or warn about private listings when searching public parking", async () => {
     const user = userEvent.setup();

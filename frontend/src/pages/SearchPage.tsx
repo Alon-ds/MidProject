@@ -53,6 +53,9 @@ export function SearchPage() {
   const [routinesError, setRoutinesError] = useState<string | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<{ lotId: string; totalAgorot: number; status: string } | null>(null);
+  const [quoteBusy, setQuoteBusy] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
 
   // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
@@ -214,6 +217,24 @@ export function SearchPage() {
   }
 
   const topLots = useMemo(() => results?.lots?.slice(0, 3) ?? null, [results?.lots]);
+
+  async function calculatePrice(lotId: string) {
+    if (!results || quoteBusy) return;
+    setQuoteBusy(lotId);
+    setQuoteError(null);
+    try {
+      const result = await lotsApi.quote({
+        lotOrListingId: lotId,
+        arrivalAt: results.startAt,
+        exitAt: results.endAt,
+      });
+      setQuote({ lotId, totalAgorot: result.totalAgorot, status: result.calculationStatus });
+    } catch (reason) {
+      setQuoteError(errorMessage(reason));
+    } finally {
+      setQuoteBusy(null);
+    }
+  }
 
   const markers: MapMarker[] = [
     ...(topLots ?? []).map((l) => ({
@@ -382,9 +403,22 @@ export function SearchPage() {
               {topLots !== null && topLots.length === 0 && <p className="muted">{he.search.noLots}</p>}
               <div className="cards">
                 {(topLots ?? []).map((l) => (
-                  <LotCard key={l.id} lot={l} selected={selected === `lot:${l.id}`} />
+                  <div key={l.id}>
+                    <LotCard lot={l} selected={selected === `lot:${l.id}`} />
+                    <button type="button" className="secondary" onClick={() => void calculatePrice(l.id)} disabled={quoteBusy !== null}>
+                      {quoteBusy === l.id ? he.common.loading : he.search.calculatePrice}
+                    </button>
+                    {quote?.lotId === l.id && (
+                      <p role="status" data-testid={`price-quote-${l.id}`}>
+                        {quote.status === "exact"
+                          ? `${he.search.priceResult}: ${(quote.totalAgorot / 100).toFixed(2)} ${he.common.shekel}`
+                          : he.search.priceUnavailable}
+                      </p>
+                    )}
+                  </div>
                 ))}
               </div>
+              {quoteError && <p className="error" role="alert">{quoteError}</p>}
             </section>
           )}
           {results.parkingKind !== "public" && results.listings !== null && (
