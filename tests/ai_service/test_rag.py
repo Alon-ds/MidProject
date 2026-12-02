@@ -100,9 +100,9 @@ def test_chunking_overlap_does_not_exceed_size() -> None:
     para_a = "A" * 90
     para_b = "B" * 90
     chunks = chunk_text(f"{para_a}\n\n{para_b}", size=100, overlap=20)
-    assert all(len(c) <= 100 for c in chunks), (
-        f"chunk exceeded size limit: {[len(c) for c in chunks]}"
-    )
+    assert all(
+        len(c) <= 100 for c in chunks
+    ), f"chunk exceeded size limit: {[len(c) for c in chunks]}"
     assert len(chunks) >= 2
 
 
