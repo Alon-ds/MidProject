@@ -238,7 +238,9 @@ def get_extractor() -> Extractor:
         elif provider == "":
             if settings.ANTHROPIC_API_KEY.strip():
                 _extractor = AnthropicExtractor()
-                logger.info("Extraction provider: anthropic (auto, model=%s)", settings.ANTHROPIC_MODEL)
+                logger.info(
+                    "Extraction provider: anthropic (auto, model=%s)", settings.ANTHROPIC_MODEL
+                )
             else:
                 _extractor = BedrockExtractor()
                 logger.info("Extraction provider: bedrock (auto, model=%s)", settings.BEDROCK_MODEL)
