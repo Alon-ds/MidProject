@@ -163,9 +163,9 @@ async def test_followup_turn_after_fallback_has_no_dangling_tool_calls(
         for m in prompt:
             if isinstance(m, AIMessage):
                 for call in m.tool_calls:
-                    assert (
-                        call["id"] in tool_ids
-                    ), f"dangling tool_call {call['id']} ({call['name']}) in follow-up prompt"
+                    assert call["id"] in tool_ids, (
+                        f"dangling tool_call {call['id']} ({call['name']}) in follow-up prompt"
+                    )
 
 
 async def test_empty_rag_index_returns_empty_result(db_session) -> None:
