@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
@@ -10,6 +10,7 @@ import { RoutinesPanel } from "../components/RoutinesPanel";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
 import { he } from "../i18n/he";
+import { getCurrentPosition, isGeoError } from "../lib/geolocation";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
@@ -42,6 +43,14 @@ function initialFormState(): SearchFormState {
   };
 }
 
+const GEO_ERROR_MESSAGES: Record<string, string> = {
+  permission_denied: he.search.locationPermissionDenied,
+  insecure_context: he.search.locationInsecureContext,
+  position_unavailable: he.search.locationPositionUnavailable,
+  timeout: he.search.locationTimeout,
+  unsupported: he.search.locationUnsupported,
+};
+
 export function SearchPage() {
   const [form, setForm] = useState<SearchFormState>(initialFormState);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
@@ -53,6 +62,9 @@ export function SearchPage() {
   const [routinesError, setRoutinesError] = useState<string | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [originLabel, setOriginLabel] = useState<string>("");
+  const [originCoords, setOriginCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const routeRequestRef = useRef(0);
 
   // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
@@ -91,28 +103,44 @@ export function SearchPage() {
       setRouteError(he.search.chooseSuggestedDestination);
       return;
     }
-    if (!navigator.geolocation) {
-      setRouteError(he.search.locationUnavailable);
-      return;
-    }
     setRouteBusy(true);
     setRouteError(null);
-    let locationResolved = false;
+    const requestId = ++routeRequestRef.current;
+
+    let origin: { lat: number; lon: number } | null = originCoords;
+
+    if (!origin) {
+      try {
+        const pos = await getCurrentPosition();
+        if (requestId !== routeRequestRef.current) return; // stale response
+        origin = { lat: pos.lat, lon: pos.lon };
+        setOriginCoords(origin);
+        setOriginLabel(`${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}`);
+      } catch (e: unknown) {
+        if (requestId !== routeRequestRef.current) return;
+        const kind = isGeoError(e) ? e.kind : "position_unavailable";
+        setRouteError(GEO_ERROR_MESSAGES[kind] ?? he.search.locationUnavailable);
+        setRouteBusy(false);
+        return;
+      }
+    }
+
     try {
-      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 0 }),
-      );
-      locationResolved = true;
-      const origin = { lat: position.coords.latitude, lon: position.coords.longitude };
       const route = await lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt));
-      setForm((current) => current.arrivalIsManual ? current : {
-        ...current,
-        arrivalAt: toLocalInput(new Date(route.arrival_at)),
-      });
+      if (requestId !== routeRequestRef.current) return;
+      setForm((current) =>
+        current.arrivalIsManual
+          ? current
+          : {
+              ...current,
+              arrivalAt: toLocalInput(new Date(route.arrival_at)),
+            },
+      );
     } catch {
-      setRouteError(locationResolved ? he.search.routeUnavailable : he.search.locationUnavailable);
+      if (requestId !== routeRequestRef.current) return;
+      setRouteError(he.search.routeUnavailable);
     } finally {
-      setRouteBusy(false);
+      if (requestId === routeRequestRef.current) setRouteBusy(false);
     }
   }
 
@@ -196,7 +224,12 @@ export function SearchPage() {
     const lotsFailed = shouldSearchLots && lotsRes.status === "rejected";
     const listingsFailed = shouldSearchListings && listingsRes.status === "rejected";
     if ((!shouldSearchLots || lotsFailed) && (!shouldSearchListings || listingsFailed)) {
-      const reason = lotsRes.status === "rejected" ? lotsRes.reason : listingsRes.status === "rejected" ? listingsRes.reason : undefined;
+      const reason =
+        lotsRes.status === "rejected"
+          ? lotsRes.reason
+          : listingsRes.status === "rejected"
+            ? listingsRes.reason
+            : undefined;
       setError(`${he.search.bothFailed} ${errorMessage(reason)}`);
       setResults(null);
       return;
@@ -245,6 +278,29 @@ export function SearchPage() {
       )}
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
+        <label>
+          {he.search.origin}
+          <div className="origin-row">
+            <AddressInput
+              value={originLabel}
+              onChange={(label, coords) => {
+                setOriginLabel(label);
+                setOriginCoords(coords);
+              }}
+              placeholder={he.search.originPlaceholder}
+            />
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => void calculateArrival()}
+              disabled={routeBusy}
+              title={he.search.useCurrentLocation}
+              aria-label={he.search.useCurrentLocation}
+            >
+              📍
+            </button>
+          </div>
+        </label>
         <div className="row">
           <button type="button" className="secondary" onClick={() => void calculateArrival()} disabled={routeBusy}>
             {routeBusy ? he.common.loading : he.search.calculateArrival}
