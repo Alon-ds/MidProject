@@ -236,8 +236,12 @@ def get_extractor() -> Extractor:
             _extractor = BedrockExtractor()
             logger.info("Extraction provider: bedrock (model=%s)", settings.BEDROCK_MODEL)
         elif provider == "":
-            _extractor = BedrockExtractor()
-            logger.info("Extraction provider: bedrock (default, model=%s)", settings.BEDROCK_MODEL)
+            if settings.ANTHROPIC_API_KEY.strip():
+                _extractor = AnthropicExtractor()
+                logger.info("Extraction provider: anthropic (auto, model=%s)", settings.ANTHROPIC_MODEL)
+            else:
+                _extractor = BedrockExtractor()
+                logger.info("Extraction provider: bedrock (auto, model=%s)", settings.BEDROCK_MODEL)
         else:
             raise RuntimeError(
                 f"Unknown APPEALS_EXTRACTION_PROVIDER={provider!r}; use 'anthropic' or 'bedrock'"
@@ -337,11 +341,9 @@ async def extract_fields(content_type: str, data: bytes) -> tuple[FieldMap, bool
         exc_type = type(exc).__qualname__
         exc_module = type(exc).__module__
         logger.error(
-            "Ticket field extraction failed: %s.%s: %s",
+            "Ticket field extraction failed: %s.%s",
             exc_module,
             exc_type,
-            exc,
-            exc_info=True,
         )
         return empty_fields(), False
     if not raw:
@@ -350,4 +352,7 @@ async def extract_fields(content_type: str, data: bytes) -> tuple[FieldMap, bool
     fields = build_fields(raw)
     filled = sum(1 for f in fields.values() if f["value"] is not None)
     logger.info("Extraction complete: %d/%d fields filled", filled, len(fields))
+    if filled == 0:
+        logger.warning("Extraction returned no usable field values")
+        return fields, False
     return fields, True
