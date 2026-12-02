@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -134,4 +134,38 @@ describe("SearchPage redesigned form", () => {
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(screen.getAllByTestId("lot-card")).toHaveLength(3));
   });
+  it("does not render or warn about private listings when searching public parking", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("radio", { name: he.parkingKind.public }));
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
+    expect(searchListings).not.toHaveBeenCalled();
+    expect(screen.queryByText(he.search.listingsHeading)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not render or warn about public lots when searching private parking", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("radio", { name: he.parkingKind.private }));
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
+    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(screen.queryByText(he.search.topLotsHeading)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("restore automatic arrival resets to departure rather than keeping the manual time", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    const arrival = screen.getByLabelText(he.arrivalTime.arrival) as HTMLInputElement;
+    const departure = screen.getByLabelText(he.arrivalTime.departure) as HTMLInputElement;
+    const automaticValue = departure.value;
+    fireEvent.change(arrival, { target: { value: "2026-12-02T18:00" } });
+    expect(arrival.value).toBe("2026-12-02T18:00");
+    await user.click(screen.getByRole("button", { name: he.arrivalTime.restoreAuto }));
+    expect(arrival.value).toBe(automaticValue);
+  });
+
 });
