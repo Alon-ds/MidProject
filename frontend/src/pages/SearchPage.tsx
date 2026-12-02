@@ -6,10 +6,10 @@ import { AddressInput } from "../components/AddressInput";
 import { ArrivalTimeField } from "../components/ArrivalTimeField";
 import { ListingCard } from "../components/ListingCard";
 import { LotCard } from "../components/LotCard";
-import { RoutinesPanel } from "../components/RoutinesPanel";
+import { OriginSelector } from "../components/OriginSelector";
+import type { OriginCoords } from "../components/OriginSelector";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
-import { VehicleTypeSelect } from "../components/VehicleTypeSelect";
 import { he } from "../i18n/he";
 import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
@@ -44,15 +44,19 @@ function initialFormState(): SearchFormState {
   };
 }
 
+/** True when the map click came from a user tap outside the origin flow */
+type MapPinTarget = "origin" | "destination";
+
 export function SearchPage() {
   const [form, setForm] = useState<SearchFormState>(initialFormState);
+  const [origin, setOrigin] = useState<OriginCoords | null>(null);
+  const [mapPinTarget, setMapPinTarget] = useState<MapPinTarget>("destination");
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
-  const [routinesError, setRoutinesError] = useState<string | null>(null);
 
   // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
@@ -60,7 +64,7 @@ export function SearchPage() {
     routinesApi
       .list()
       .then((r) => !cancelled && setRoutines(r))
-      .catch(() => !cancelled && setRoutinesError(he.routines.loadFailed));
+      .catch(() => { /* suggestion silently absent on error; routines managed on /routines */ });
     return () => {
       cancelled = true;
     };
@@ -213,6 +217,17 @@ export function SearchPage() {
       )}
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
+        {/* Field 2: Origin */}
+        <OriginSelector
+          value={origin}
+          onChange={(o) => {
+            setOrigin(o);
+            if (mapPinTarget === "origin" && o) setMapPinTarget("destination");
+          }}
+          mapPinOffer={mapPinTarget === "origin" ? picked : null}
+          onMapPinAccepted={() => { setPicked(null); setMapPinTarget("destination"); }}
+        />
+        {/* Field 3: Destination */}
         <label>
           {he.search.destination}
           <AddressInput
@@ -224,11 +239,12 @@ export function SearchPage() {
                 destinationLat: coords?.lat ?? null,
                 destinationLon: coords?.lon ?? null,
               }));
-              setPicked(coords);
+              if (coords) setPicked(coords);
             }}
             placeholder={he.search.addressPlaceholder}
           />
         </label>
+        {/* Fields 4–6: Departure, Arrival, Exit */}
         <ArrivalTimeField
           departureAt={form.departureAt}
           arrivalAt={form.arrivalAt}
@@ -250,10 +266,7 @@ export function SearchPage() {
           }
           onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
         />
-        <VehicleTypeSelect
-          value={form.vehicleType}
-          onChange={(v) => setForm((f) => ({ ...f, vehicleType: v }))}
-        />
+        {/* Fields 7–9: Radius, Budget, Parking type */}
         <fieldset>
           <legend>{he.search.parkingKind}</legend>
           {(["public", "private", "both"] as ParkingKind[]).map((kind) => (
@@ -303,7 +316,6 @@ export function SearchPage() {
         )}
         <p className="muted small">{he.search.mapHint}</p>
       </form>
-      <RoutinesPanel routines={routines} onChange={setRoutines} picked={picked} loadError={routinesError} />
       </div>
 
       <div className="map-col">
@@ -315,7 +327,9 @@ export function SearchPage() {
           onMarkerClick={setSelected}
           onMapClick={(lat, lon) => {
             setPicked({ lat, lon });
-            setForm((f) => ({ ...f, destinationLabel: "", destinationLat: lat, destinationLon: lon }));
+            if (mapPinTarget === "destination") {
+              setForm((f) => ({ ...f, destinationLabel: "", destinationLat: lat, destinationLon: lon }));
+            }
           }}
         />
         <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
