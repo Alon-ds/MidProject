@@ -68,7 +68,7 @@ async def test_price_quote_uses_server_side_gis_tariff(authed_client, db_session
     assert body["calculation_status"] == "exact"
     assert body["spans_midnight"] is True
     assert body["spans_weekend"] is True
-    assert body["tariff_source"] == "12.5"
+    assert body["tariff_source"] == "municipality GIS tariff"
 
 
 async def test_price_quote_does_not_treat_missing_tariff_as_free(authed_client, db_session) -> None:
