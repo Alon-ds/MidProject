@@ -74,7 +74,15 @@ describe("getCurrentPosition", () => {
   });
 
   it("passes correct options to the browser API", async () => {
-    const fake = { getCurrentPosition: vi.fn((ok) => ok(makeGeoPosition(0, 0))) };
+    const fake = {
+      getCurrentPosition: vi.fn(
+        (
+          ok: PositionCallback,
+          _fail?: PositionErrorCallback,
+          _options?: PositionOptions,
+        ) => ok(makeGeoPosition(0, 0)),
+      ),
+    };
     Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
     await getCurrentPosition();
     const opts = fake.getCurrentPosition.mock.calls[0][2];
