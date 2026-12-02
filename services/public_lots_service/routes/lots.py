@@ -1,5 +1,6 @@
 import hmac
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import AwareDatetime
@@ -15,6 +16,7 @@ from services.public_lots_service.services.occupancy_provider import (
     get_occupancies,
     get_occupancy,
 )
+from services.public_lots_service.services.pricing import Tariff, calculate_price
 from services.shared.auth import UNAUTHENTICATED, get_current_user
 from services.shared.config import settings
 from services.shared.database import get_session
@@ -22,6 +24,11 @@ from services.shared.errors import NOT_FOUND, AppError
 from services.shared.geo import bounding_box
 from services.shared.models import PublicLot, User
 from services.shared.models.user import DEFAULT_CITY
+from services.shared.schemas.pricing_contract import (
+    CalculationStatus,
+    PriceLineItemSchema,
+    PriceQuoteSchema,
+)
 from services.shared.schemas.public_lot import LotOut, LotSearchResult
 from services.shared.schemas.search import RankedOption
 
@@ -29,6 +36,7 @@ router = APIRouter(prefix="/v1/lots", tags=["lots"])
 
 # Forecast-only lots have no snapshot age; sort them after any live reading on ties.
 NO_FRESHNESS = 1e6
+JERUSALEM = ZoneInfo("Asia/Jerusalem")
 
 
 def _lot_out(lot: PublicLot, reading: OccupancyReading) -> LotOut:
@@ -133,6 +141,50 @@ async def search(
         out.score = ranking.score(option)
         outs[lot.id] = out
     return LotSearchResult(lots=[outs[o.lot_id] for o in ranking.rank(options)])
+
+
+@router.get("/{lot_id}/price", response_model=PriceQuoteSchema)
+async def quote_price(
+    lot_id: str,
+    arrival_at: AwareDatetime,
+    exit_at: AwareDatetime,
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> PriceQuoteSchema:
+    lot = await session.get(PublicLot, lot_id)
+    if lot is None:
+        raise AppError(NOT_FOUND, "Lot not found", 404)
+
+    duration_minutes = int((exit_at - arrival_at).total_seconds() // 60)
+    calculation = calculate_price(
+        duration_minutes=duration_minutes,
+        tariff=Tariff(
+            hourly_agorot=round(lot.tariff_day * 100) if lot.tariff_day is not None else None
+        ),
+    )
+    local_arrival = arrival_at.astimezone(JERUSALEM)
+    local_exit = exit_at.astimezone(JERUSALEM)
+    line_items = []
+    if calculation.total_agorot is not None:
+        line_items.append(
+            PriceLineItemSchema(
+                label="verified hourly tariff", amount_agorot=calculation.total_agorot
+            )
+        )
+    return PriceQuoteSchema(
+        id=f"{lot.id}:{int(arrival_at.timestamp())}:{int(exit_at.timestamp())}",
+        lot_or_listing_id=lot.id,
+        arrival_at=arrival_at,
+        exit_at=exit_at,
+        total_agorot=calculation.total_agorot,
+        line_items=line_items,
+        tariff_source="municipality_gis" if lot.tariff_day is not None else "none",
+        spans_midnight=local_arrival.date() != local_exit.date(),
+        spans_weekend=any(day.weekday() >= 5 for day in (local_arrival.date(), local_exit.date())),
+        calculation_status=CalculationStatus(calculation.status),
+        valid_until=datetime.now(UTC) + timedelta(minutes=5),
+        unavailable_reason=calculation.reason,
+    )
 
 
 @router.get("/{lot_id}", response_model=LotOut)

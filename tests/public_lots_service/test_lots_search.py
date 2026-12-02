@@ -12,6 +12,7 @@ from services.shared.models import LotStatus, OccupancySnapshot, PublicLot
 from tests.public_lots_service.conftest import CENTER, add_lot, add_snapshot
 
 SEARCH = "/v1/lots/search"
+PRICE = "/v1/lots/{lot_id}/price"
 
 
 async def test_search_returns_lots_within_radius(authed_client: httpx.AsyncClient, seeded_lots):
@@ -101,6 +102,37 @@ async def test_get_lot(authed_client: httpx.AsyncClient, seeded_lots):
     missing = await authed_client.get("/v1/lots/nope")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "NOT_FOUND"
+
+
+async def test_price_endpoint_returns_verified_hourly_quote(
+    authed_client: httpx.AsyncClient, seeded_lots
+):
+    resp = await authed_client.get(
+        PRICE.format(lot_id="near"),
+        params={"arrival_at": "2026-12-05T10:00:00Z", "exit_at": "2026-12-05T11:01:00Z"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["calculation_status"] == "exact"
+    assert resp.json()["total_agorot"] == 2000
+
+
+async def test_price_endpoint_returns_unavailable_when_tariff_missing(
+    authed_client: httpx.AsyncClient, db_session: AsyncSession
+):
+    await add_lot(db_session, "no-price", CENTER[0], CENTER[1], tariff_day=None)
+    await db_session.commit()
+
+    resp = await authed_client.get(
+        PRICE.format(lot_id="no-price"),
+        params={"arrival_at": "2026-12-05T10:00:00Z", "exit_at": "2026-12-05T11:00:00Z"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["calculation_status"] == "unavailable"
+    assert body["total_agorot"] is None
+    assert body["unavailable_reason"] == "hourly tariff is unavailable"
 
 
 async def test_ingest_requires_internal_key(anon_client: httpx.AsyncClient, monkeypatch):

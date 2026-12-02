@@ -35,7 +35,7 @@ class PriceQuoteSchema(BaseModel):
     lot_or_listing_id: str
     arrival_at: datetime
     exit_at: datetime
-    total_agorot: int
+    total_agorot: int | None
     currency: Literal["ILS"] = "ILS"
     line_items: list[PriceLineItemSchema]
     tariff_source: str
@@ -43,3 +43,4 @@ class PriceQuoteSchema(BaseModel):
     spans_weekend: bool
     calculation_status: CalculationStatus
     valid_until: datetime
+    unavailable_reason: str | None = None
