@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from math import isfinite
 
 from pydantic import BaseModel, Field, model_validator
+
+from services.shared.models.user import DEFAULT_CITY
 
 
 class ParkingKind(StrEnum):
@@ -48,6 +51,12 @@ class CoordV2(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
+    @model_validator(mode="after")
+    def _finite(self) -> CoordV2:
+        if not isfinite(self.lat) or not isfinite(self.lon):
+            raise ValueError("coordinates must be finite")
+        return self
+
 
 class SearchRequestV2(BaseModel):
     # Required
@@ -64,7 +73,7 @@ class SearchRequestV2(BaseModel):
 
     # Spatial
     radius_m: int = Field(default=1000, ge=50, le=5000)
-    city: str = "Tel Aviv"
+    city: str = DEFAULT_CITY
 
     # Constraints
     max_total_agorot: int | None = Field(default=None, ge=0)
@@ -74,9 +83,30 @@ class SearchRequestV2(BaseModel):
     routing_enabled: bool = True  # set False to skip Amazon Location calls
 
     @model_validator(mode="after")
-    def _require_time_anchor(self) -> SearchRequestV2:
-        # At least departure or arrival must be set for time-aware pricing/routing
-        # (absence is allowed; callers get distance-only results)
+    def _validate_time_window(self) -> SearchRequestV2:
+        times = {
+            "departure_at": self.departure_at,
+            "arrival_at": self.arrival_at,
+            "exit_at": self.exit_at,
+        }
+        for name, value in times.items():
+            if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+                raise ValueError(f"{name} must be timezone-aware")
+        if self.departure_at and self.arrival_at and self.arrival_at < self.departure_at:
+            raise ValueError("arrival_at must not precede departure_at")
+        if self.arrival_at and self.exit_at and self.exit_at <= self.arrival_at:
+            raise ValueError("exit_at must be after arrival_at")
+        if (
+            self.departure_at
+            and self.exit_at
+            and not self.arrival_at
+            and self.exit_at <= self.departure_at
+        ):
+            raise ValueError("exit_at must be after departure_at")
+        if self.duration_minutes is not None and self.arrival_at and self.exit_at:
+            actual_minutes = (self.exit_at - self.arrival_at).total_seconds() / 60
+            if actual_minutes != self.duration_minutes:
+                raise ValueError("duration_minutes does not match arrival_at and exit_at")
         return self
 
 
