@@ -1,50 +1,39 @@
-"""Google Routes boundary for traffic aware driving estimates."""
+"""Amazon Location Routes v2 boundary for traffic aware driving estimates."""
 
-import re
+import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 
-import httpx
+from botocore.exceptions import BotoCoreError, ClientError
 
 from services.shared.errors import AppError
 
-ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
-DURATION = re.compile(r"^(\d+(?:\.\d+)?)s$")
+
+class RoutesClient(Protocol):
+    def calculate_routes(self, **kwargs: Any) -> dict[str, Any]: ...
 
 
 async def driving_eta(
-    client: httpx.AsyncClient,
-    key: str,
+    client: RoutesClient,
     origin: tuple[float, float],
     destination: tuple[float, float],
     departure: datetime,
 ) -> tuple[int, datetime]:
-    """Return provider duration and computed arrival; reject missing route data."""
-    if not key:
-        raise AppError("ROUTES_UNAVAILABLE", "Route estimates are not configured", 503)
-    body = {
-        "origin": {"location": {"latLng": {"latitude": origin[0], "longitude": origin[1]}}},
-        "destination": {
-            "location": {"latLng": {"latitude": destination[0], "longitude": destination[1]}}
-        },
-        "travelMode": "DRIVE",
-        "routingPreference": "TRAFFIC_AWARE",
-        "departureTime": departure.astimezone(UTC).isoformat(),
-    }
+    """Return AWS route duration and UTC arrival, without inventing a fallback."""
+    departure_utc = departure.astimezone(UTC)
     try:
-        response = await client.post(
-            ROUTES_URL,
-            json=body,
-            headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.duration"},
+        result = await asyncio.to_thread(
+            client.calculate_routes,
+            Origin=[origin[1], origin[0]],
+            Destination=[destination[1], destination[0]],
+            DepartureTime=departure_utc,
+            TravelMode="Car",
+            Traffic={"Usage": "UseTrafficData"},
         )
-        response.raise_for_status()
-        routes = response.json().get("routes", [])
-        match = DURATION.fullmatch(routes[0]["duration"]) if routes else None
-        if match is None:
-            raise ValueError("Missing route duration")
-        seconds = float(match.group(1))
-        if seconds <= 0 or seconds > 86400:
+        seconds = result["Routes"][0]["Summary"]["Duration"]
+        if type(seconds) not in (int, float) or not 0 < seconds <= 86400:
             raise ValueError("Invalid route duration")
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+    except (BotoCoreError, ClientError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise AppError("ROUTES_UNAVAILABLE", "Route estimate is unavailable", 502) from exc
     duration_seconds = round(seconds)
-    return duration_seconds, departure.astimezone(UTC) + timedelta(seconds=duration_seconds)
+    return duration_seconds, departure_utc + timedelta(seconds=duration_seconds)

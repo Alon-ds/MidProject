@@ -3,7 +3,8 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-import httpx
+import boto3
+from botocore.config import Config
 from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, Field
 
@@ -30,7 +31,7 @@ class RouteEstimate(BaseModel):
     departure_at: datetime
     arrival_at: datetime
     duration_seconds: int
-    source: str = "google_routes"
+    source: str = "amazon_location_routes"
 
 
 @router.post("/driving-eta")
@@ -38,14 +39,17 @@ async def estimate_route(
     request: RouteRequest, _user: Annotated[User, Depends(get_current_user)]
 ) -> RouteEstimate:
     departure = request.departure_at or datetime.now(UTC)
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        seconds, arrival = await driving_eta(
-            client,
-            settings.GOOGLE_MAPS_SERVER_KEY,
-            (request.origin.lat, request.origin.lon),
-            (request.destination.lat, request.destination.lon),
-            departure,
-        )
+    client = boto3.client(
+        "geo-routes",
+        region_name=settings.AWS_REGION,
+        config=Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
+    )
+    seconds, arrival = await driving_eta(
+        client,
+        (request.origin.lat, request.origin.lon),
+        (request.destination.lat, request.destination.lon),
+        departure,
+    )
     return RouteEstimate(
         departure_at=departure.astimezone(UTC), arrival_at=arrival, duration_seconds=seconds
     )

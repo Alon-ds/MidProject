@@ -12,7 +12,6 @@ class Settings(BaseSettings):
     JWT_SECRET: str = DEV_JWT_SECRET
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
-    GOOGLE_MAPS_SERVER_KEY: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8001/auth/google/callback"
     ANTHROPIC_API_KEY: str = ""
     LANGFUSE_PUBLIC_KEY: str = ""
