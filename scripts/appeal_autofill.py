@@ -112,9 +112,7 @@ def load_package(path: Path) -> dict[str, Any]:
     return pkg
 
 
-def fill_page(
-    page: Any, fields: list[dict[str, Any]], *, demo: bool = True
-) -> list[str]:
+def fill_page(page: Any, fields: list[dict[str, Any]], *, demo: bool = True) -> list[str]:
     """Fill empty text inputs/textareas whose label matches. Returns the keys it filled.
     Only ``fill`` is ever called: no clicks, no checkboxes, no form submission."""
     filled: list[str] = []
@@ -167,7 +165,9 @@ def run(pkg: dict[str, Any], headless: bool = False) -> None:
                 """(pkg) => {
                     if (location.hostname === "www.tel-aviv.gov.il" ||
                         (pkg.is_demo && ["localhost", "127.0.0.1"].includes(location.hostname))) {
-                        return (""" + PANEL_JS + """)(pkg);
+                        return ("""
+                + PANEL_JS
+                + """)(pkg);
                     }
                 }""",
                 pkg,
