@@ -3,13 +3,15 @@
 import hashlib
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
 from services.prediction_service.sources import SOURCES, Source
 
 
-def fetch_sample(client: httpx.Client, source: Source, year: int) -> dict:
+def fetch_sample(client: httpx.Client, source: Source, year: int) -> dict[str, Any]:
+    params: dict[str, str | int]
     if source.key.startswith("tlv_"):
         params = {
             "where": "1=1",
