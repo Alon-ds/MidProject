@@ -127,7 +127,7 @@ export function SearchPage() {
             end_at: endAt,
             ...(form.maxPrice !== "" ? { max_price: Number(form.maxPrice) } : {}),
           })
-        : Promise.resolve([]),
+        : Promise.resolve(null as ListingSearchItem[] | null),
     ]);
     setBusy(false);
     if (lotsRes.status === "rejected" && listingsRes.status === "rejected") {

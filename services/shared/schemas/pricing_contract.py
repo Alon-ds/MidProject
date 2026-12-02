@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
@@ -35,7 +36,7 @@ class PriceQuoteSchema(BaseModel):
     arrival_at: datetime
     exit_at: datetime
     total_agorot: int
-    currency: str = "ILS"
+    currency: Literal["ILS"] = "ILS"
     line_items: list[PriceLineItemSchema]
     tariff_source: str
     spans_midnight: bool
