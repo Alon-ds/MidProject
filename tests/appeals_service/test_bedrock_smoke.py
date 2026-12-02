@@ -18,9 +18,7 @@ def test_smoke_outcomes(scenario: str, capsys: pytest.CaptureFixture[str]) -> No
     elif scenario == "empty":
         client.converse.return_value = {}
     else:
-        client.converse.return_value = {
-            "output": {"message": {"content": [{"text": "OK"}]}}
-        }
+        client.converse.return_value = {"output": {"message": {"content": [{"text": "OK"}]}}}
 
     with patch("boto3.Session", return_value=session):
         status = main()
