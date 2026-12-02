@@ -189,6 +189,51 @@ async def test_misconfigured_provider_returns_manual_entry(
         extraction.set_extractor(None)
     assert ok is False
     assert all(f["problem"] == "provider_misconfigured" for f in fields.values())
+def _require_aws_and_fixture(filename: str) -> bytes:
+    """Skip when AWS credentials or the fixture file are unavailable."""
+    import pathlib
+
+    try:
+        import boto3
+
+        boto3.client("sts").get_caller_identity()
+    except Exception:
+        pytest.skip("AWS credentials not available or session expired")
+
+    ticket = pathlib.Path(__file__).resolve().parents[2] / "tmp" / "ocr-test" / filename
+    if not ticket.exists():
+        pytest.skip(f"No test fixture at tmp/ocr-test/{filename}")
+    return ticket.read_bytes()
+
+
+async def test_live_bedrock_png_extraction() -> None:
+    """Live Bedrock test — requires AWS credentials. Skipped in CI."""
+    data = _require_aws_and_fixture("parking_ticket.png")
+    ext = extraction.BedrockExtractor()
+    raw = await ext.extract("image/png", data)
+    fields = extraction.build_fields(raw)
+    assert len(fields) == 11
+    extracted = [n for n in extraction.FIELDS if fields[n]["value"] is not None]
+    assert len(extracted) >= 4, f"Expected >=4 extracted fields, got {extracted}"
+    for name in extraction.FIELDS:
+        fd = fields[name]
+        assert fd["source"] == "extracted"
+        if fd["value"] is not None:
+            expected_unc = fd["confidence"] < extraction.UNCERTAIN_BELOW
+            assert (
+                fd["uncertain"] == expected_unc
+            ), f"{name}: conf={fd['confidence']}, uncertain={fd['uncertain']}"
+
+
+async def test_live_bedrock_pdf_extraction() -> None:
+    """Live Bedrock PDF test — requires AWS credentials and PDF fixture."""
+    data = _require_aws_and_fixture("parking_ticket.pdf")
+    ext = extraction.BedrockExtractor()
+    raw = await ext.extract("application/pdf", data)
+    fields = extraction.build_fields(raw)
+    assert len(fields) == 11
+    extracted = [n for n in extraction.FIELDS if fields[n]["value"] is not None]
+    assert len(extracted) >= 4, f"Expected >=4 extracted fields, got {extracted}"
 
 
 @pytest.mark.parametrize(
