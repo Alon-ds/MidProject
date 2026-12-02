@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getCurrentPosition, isGeoError } from "./geolocation";
+import {
+  clearSavedOrigin,
+  getCurrentPosition,
+  isGeoError,
+  loadSavedOrigin,
+  resolveOrigin,
+  saveOrigin,
+} from "./geolocation";
 
 function makeGeoPosition(lat: number, lon: number): GeolocationPosition {
   return {
@@ -96,5 +103,95 @@ describe("isGeoError", () => {
   });
   it("returns false for null", () => {
     expect(isGeoError(null)).toBe(false);
+  });
+});
+
+describe("saveOrigin / loadSavedOrigin / clearSavedOrigin", () => {
+  afterEach(() => {
+    clearSavedOrigin();
+  });
+
+  it("round-trips a saved origin", () => {
+    saveOrigin({ lat: 32.08, lon: 34.78, kind: "map_pin", label: "Test pin" });
+    const loaded = loadSavedOrigin();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.lat).toBe(32.08);
+    expect(loaded!.lon).toBe(34.78);
+    expect(loaded!.kind).toBe("map_pin");
+    expect(loaded!.label).toBe("Test pin");
+  });
+
+  it("returns null when nothing saved", () => {
+    expect(loadSavedOrigin()).toBeNull();
+  });
+
+  it("returns null after clear", () => {
+    saveOrigin({ lat: 32.08, lon: 34.78, kind: "saved", label: "Home" });
+    clearSavedOrigin();
+    expect(loadSavedOrigin()).toBeNull();
+  });
+
+  it("returns null for corrupt storage", () => {
+    localStorage.setItem("j4p_saved_origin", "not-json{{{");
+    expect(loadSavedOrigin()).toBeNull();
+  });
+
+  it("returns null for missing lat", () => {
+    localStorage.setItem("j4p_saved_origin", JSON.stringify({ lon: 34.78 }));
+    expect(loadSavedOrigin()).toBeNull();
+  });
+});
+
+describe("resolveOrigin", () => {
+  const originalGeo = navigator.geolocation;
+  const originalCtx = window.isSecureContext;
+
+  beforeEach(() => {
+    Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
+    clearSavedOrigin();
+  });
+
+  afterEach(() => {
+    Object.defineProperty(navigator, "geolocation", { value: originalGeo, configurable: true });
+    Object.defineProperty(window, "isSecureContext", { value: originalCtx, configurable: true });
+    clearSavedOrigin();
+    vi.restoreAllMocks();
+  });
+
+  it("returns the override when provided", async () => {
+    const override = { lat: 32.1, lon: 34.9, kind: "map_pin" as const, label: "Pin" };
+    const result = await resolveOrigin(override);
+    expect(result.kind).toBe("map_pin");
+    expect(result.lat).toBe(32.1);
+  });
+
+  it("resolves device GPS when no override", async () => {
+    const fake = { getCurrentPosition: vi.fn((ok) => ok(makeGeoPosition(32.5, 34.5))) };
+    Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
+    const result = await resolveOrigin();
+    expect(result.kind).toBe("device");
+    expect(result.lat).toBe(32.5);
+  });
+
+  it("falls back to saved origin when GPS fails", async () => {
+    const fake = { getCurrentPosition: vi.fn((_, fail) => fail(makeGeoError(1))) };
+    Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
+    saveOrigin({ lat: 32.0, lon: 34.7, kind: "saved", label: "Home" });
+    const result = await resolveOrigin();
+    expect(result.kind).toBe("saved");
+    expect(result.lat).toBe(32.0);
+  });
+
+  it("throws GeoError when GPS fails and no saved origin", async () => {
+    const fake = { getCurrentPosition: vi.fn((_, fail) => fail(makeGeoError(1))) };
+    Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
+    await expect(resolveOrigin()).rejects.toMatchObject({ kind: "permission_denied" });
+  });
+
+  it("resolveOrigin with null override behaves same as no override", async () => {
+    const fake = { getCurrentPosition: vi.fn((ok) => ok(makeGeoPosition(32.1, 34.8))) };
+    Object.defineProperty(navigator, "geolocation", { value: fake, configurable: true });
+    const result = await resolveOrigin(null);
+    expect(result.kind).toBe("device");
   });
 });
