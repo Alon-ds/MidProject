@@ -44,7 +44,7 @@ dev = [
 ]
 # cv-edge-service runtime: YOLO (pulls in torch) + OpenCV + ByteTrack's assignment solver.
 cv = ["ultralytics>=8.3,<9", "opencv-python-headless>=4.9,<5", "lap>=0.5"]
-# prediction-service offline research benchmark (not installed in production containers)
+# Offline prediction research only; never installed by production containers.
 research = ["numpy>=1.26,<3", "pandas>=2.2,<3", "scikit-learn>=1.4,<2"]
 
 [tool.setuptools.packages.find]

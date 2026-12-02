@@ -344,6 +344,5 @@ export interface SearchFormState {
   exitAt: string; // datetime-local value
   radiusM: number;
   maxPrice: string;
-  vehicleType: VehicleType;
   parkingKind: ParkingKind;
 }
