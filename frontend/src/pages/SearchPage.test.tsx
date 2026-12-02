@@ -9,13 +9,14 @@ import { SearchPage } from "./SearchPage";
 const listRoutines = vi.fn();
 const lotsSearch = vi.fn();
 const searchListings = vi.fn();
+const drivingEta = vi.fn();
 vi.mock("../api/services", () => ({
   routinesApi: {
     list: () => listRoutines(),
     create: vi.fn(),
     remove: vi.fn(),
   },
-  lotsApi: { search: (p: unknown) => lotsSearch(p) },
+  lotsApi: { search: (p: unknown) => lotsSearch(p), drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at) },
   marketplaceApi: { searchListings: (p: unknown) => searchListings(p) },
 }));
 vi.mock("../components/Map", () => ({
@@ -41,6 +42,7 @@ describe("SearchPage proactive suggestion", () => {
     listRoutines.mockReset().mockResolvedValue([routine]);
     lotsSearch.mockReset().mockResolvedValue({ lots: [], partial_error: null });
     searchListings.mockReset().mockResolvedValue([]);
+    drivingEta.mockReset().mockResolvedValue({ arrival_at: "2026-11-29T07:15:00Z", duration_seconds: 4500 });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -134,6 +136,7 @@ describe("SearchPage redesigned form", () => {
     listRoutines.mockReset().mockResolvedValue([]);
     lotsSearch.mockReset().mockResolvedValue({ lots: [], partial_error: null });
     searchListings.mockReset().mockResolvedValue([]);
+    drivingEta.mockReset();
   });
   afterEach(() => vi.useRealTimers());
 
@@ -237,4 +240,55 @@ describe("SearchPage redesigned form", () => {
     expect(searchListings).not.toHaveBeenCalled();
   });
 
+  it("fills arrival from a traffic route and allows a manual override", async () => {
+    listRoutines.mockResolvedValue([]);
+    drivingEta.mockResolvedValue({ arrival_at: "2026-12-02T15:15:00Z", duration_seconds: 2700 });
+    const user = userEvent.setup();
+    const original = navigator.geolocation;
+    const getCurrentPosition = vi.fn((success: PositionCallback) => success({
+      coords: { latitude: 31.9, longitude: 34.8 },
+    } as GeolocationPosition));
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition },
+    });
+    try {
+      render(<MemoryRouter><SearchPage /></MemoryRouter>);
+      await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
+      await waitFor(() => expect(drivingEta).toHaveBeenCalled());
+      expect(getCurrentPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), expect.objectContaining({ maximumAge: 0 }));
+      expect(drivingEta.mock.calls[0][2]).toBe("2026-12-02T14:30:00.000Z");
+      const arrival = screen.getByLabelText(he.arrivalTime.arrival);
+      await waitFor(() => expect(arrival).toHaveValue("2026-12-02T17:15"));
+      await user.clear(arrival);
+      await user.type(arrival, "2026-12-02T18:00");
+      expect(arrival).toHaveValue("2026-12-02T18:00");
+      await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
+      await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(2));
+      expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+      expect(arrival).toHaveValue("2026-12-02T18:00");
+    } finally {
+      Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
+    }
+  });
+
+  it("does not request a route when current location is denied", async () => {
+    listRoutines.mockResolvedValue([]);
+    const original = navigator.geolocation;
+    const getCurrentPosition = vi.fn((_success: PositionCallback, error: PositionErrorCallback) =>
+      error({ code: 1, message: "Permission denied" } as GeolocationPositionError));
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition },
+    });
+    try {
+      render(<MemoryRouter><SearchPage /></MemoryRouter>);
+      await userEvent.setup().click(screen.getByRole("button", { name: he.search.calculateArrival }));
+      expect(await screen.findByRole("status")).toHaveTextContent(he.search.locationUnavailable);
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+      expect(drivingEta).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
+    }
+  });
 });

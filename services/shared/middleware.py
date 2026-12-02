@@ -21,6 +21,8 @@ RATE_LIMIT = 120
 RATE_WINDOW = 60.0
 AI_RATE_LIMIT = 20
 AI_PREFIXES = ("/v1/assistant",)
+NAVIGATION_RATE_LIMIT = 10
+NAVIGATION_PREFIX = "/v1/navigation/"
 
 _buckets: dict[str, list[float]] = defaultdict(list)
 
@@ -54,6 +56,9 @@ def register_middleware(app: FastAPI) -> None:
         path = request.url.path
         if any(path.startswith(p) for p in AI_PREFIXES):
             if not _check_rate(f"ai:{client_ip}", AI_RATE_LIMIT, now):
+                return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
+        if path.startswith(NAVIGATION_PREFIX):
+            if not _check_rate(f"navigation:{client_ip}", NAVIGATION_RATE_LIMIT, now):
                 return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
         if not _check_rate(client_ip, RATE_LIMIT, now):
             return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
