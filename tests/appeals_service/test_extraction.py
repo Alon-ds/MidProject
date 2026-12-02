@@ -144,6 +144,7 @@ def test_default_provider_is_bedrock(monkeypatch: pytest.MonkeyPatch) -> None:
 
     extraction.set_extractor(None)
     monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
     try:
         assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
     finally:
@@ -210,3 +211,45 @@ def test_confidence_boundary(conf: float | None, expected_uncertain: bool) -> No
         raw["ticket_number"] = {"value": None, "confidence": 0.99}
     field = extraction.build_fields(raw)["ticket_number"]
     assert field["uncertain"] is expected_uncertain
+
+
+async def test_empty_field_values_mark_extraction_failed() -> None:
+    class EmptyValueExtractor:
+        async def extract(self, content_type: str, data: bytes) -> dict[str, Any]:
+            return {"ticket_number": {"value": None, "confidence": 0.99}}
+
+    extraction.set_extractor(EmptyValueExtractor())
+    try:
+        fields, ok = await extraction.extract_fields("image/png", PNG)
+    finally:
+        extraction.set_extractor(None)
+    assert ok is False
+    assert all(field["value"] is None for field in fields.values())
+
+
+def test_auto_provider_prefers_anthropic_when_key_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test-key")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.AnthropicExtractor)
+    finally:
+        extraction.set_extractor(None)
+
+
+def test_default_bedrock_with_no_anthropic_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.shared.config import settings
+
+    extraction.set_extractor(None)
+    monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    try:
+        assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
+    finally:
+        extraction.set_extractor(None)
