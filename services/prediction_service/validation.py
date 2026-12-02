@@ -17,7 +17,7 @@ MIN_HOURLY_COVERAGE_FRACTION = 0.70
 def _number_in_range(value: object, minimum: float, maximum: float) -> bool:
     return (
         type(value) in (int, float)
-        and isinstance(value, (int, float))
+        and isinstance(value, int | float)
         and minimum <= value <= maximum
         and isfinite(value)
     )
@@ -42,7 +42,9 @@ def release_gate(report: dict) -> bool:
         and _count_at_least(report.get("training_weekdays_covered"), MIN_WEEKDAY_TYPES)
         and report.get("training_weekdays_covered") == 7
         and _count_at_least(report.get("training_days_covered"), MIN_TRAINING_DAYS)
-        and _number_in_range(report.get("hourly_coverage_fraction"), MIN_HOURLY_COVERAGE_FRACTION, 1.0)
+        and _number_in_range(
+            report.get("hourly_coverage_fraction"), MIN_HOURLY_COVERAGE_FRACTION, 1.0
+        )
     )
 
 
