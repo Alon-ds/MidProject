@@ -566,3 +566,51 @@ async def test_other_user_cannot_modify_or_delete_appeal(
     own_document = await client.get(f"/v1/appeals/{aid}/document")
     assert own_document.status_code == 200
     assert own_document.content == PNG
+
+
+async def test_user_correction_replaces_extracted_value_in_draft(
+    client: httpx.AsyncClient,
+    fake_extractor: FakeExtractor,
+) -> None:
+    """Corrected fields must appear in the draft, not the original extracted values."""
+    resp = await upload(client)
+    assert resp.status_code == 201
+    aid = resp.json()["id"]
+
+    corrected_plate = "555-66-777"
+    corrected_fields = {**FIELDS_BODY, "vehicle_plate": corrected_plate}
+    assert (await client.put(f"/v1/appeals/{aid}/fields", json=corrected_fields)).status_code == 200
+
+    # Verify source tracking
+    appeal = (await client.get(f"/v1/appeals/{aid}")).json()
+    plate = appeal["fields"]["vehicle_plate"]
+    assert plate["value"] == corrected_plate
+    assert plate["source"] == "user"
+
+    # Complete flow to draft
+    assert (await client.put(f"/v1/appeals/{aid}/answers", json=ANSWERS_BODY)).status_code == 200
+    resp = await client.post(f"/v1/appeals/{aid}/drafts")
+    assert resp.status_code == 201
+    draft_body = resp.json()["draft"]["body"]
+    assert corrected_plate in draft_body, "Draft must use the corrected plate"
+    assert "12-345-67" not in draft_body, "Draft must not use the original extracted plate"
+
+
+async def test_payment_deadline_not_used_as_appeal_deadline(
+    client: httpx.AsyncClient,
+    fake_extractor: FakeExtractor,
+) -> None:
+    """payment_deadline from extraction must NOT become the appeal deadline in the draft."""
+    resp = await upload(client)
+    assert resp.status_code == 201
+    aid = resp.json()["id"]
+
+    fields_with_deadline = {**FIELDS_BODY, "payment_deadline": "2099-12-31"}
+    assert (
+        await client.put(f"/v1/appeals/{aid}/fields", json=fields_with_deadline)
+    ).status_code == 200
+    assert (await client.put(f"/v1/appeals/{aid}/answers", json=ANSWERS_BODY)).status_code == 200
+    resp = await client.post(f"/v1/appeals/{aid}/drafts")
+    assert resp.status_code == 201
+    draft_body = resp.json()["draft"]["body"]
+    assert "2099" not in draft_body, "payment_deadline must not appear as appeal deadline"
