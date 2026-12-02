@@ -108,7 +108,7 @@ export function SearchPage() {
     setRouteBusy(true);
     setRouteError(null);
     try {
-      const route = await lotsApi.drivingEta(origin, dest);
+      const route = await lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt));
       setForm((current) => current.arrivalIsManual ? current : {
         ...current,
         arrivalAt: toLocalInput(new Date(route.arrival_at)),

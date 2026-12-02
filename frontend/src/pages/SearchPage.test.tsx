@@ -16,7 +16,7 @@ vi.mock("../api/services", () => ({
     create: vi.fn(),
     remove: vi.fn(),
   },
-  lotsApi: { search: (p: unknown) => lotsSearch(p), drivingEta: (o: unknown, d: unknown) => drivingEta(o, d) },
+  lotsApi: { search: (p: unknown) => lotsSearch(p), drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at) },
   marketplaceApi: { searchListings: (p: unknown) => searchListings(p) },
 }));
 vi.mock("../components/Map", () => ({
@@ -241,6 +241,7 @@ describe("SearchPage redesigned form", () => {
 
   it("fills arrival from a traffic route and allows a manual override", async () => {
     listRoutines.mockResolvedValue([]);
+    drivingEta.mockResolvedValue({ arrival_at: "2026-12-02T15:15:00Z", duration_seconds: 2700 });
     const user = userEvent.setup();
     const original = navigator.geolocation;
     Object.defineProperty(navigator, "geolocation", {
@@ -254,11 +255,12 @@ describe("SearchPage redesigned form", () => {
       await user.click(screen.getByRole("button", { name: he.search.useLocation }));
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalled());
+      expect(drivingEta.mock.calls[0][2]).toBe("2026-12-02T14:30:00.000Z");
       const arrival = screen.getByLabelText(he.arrivalTime.arrival);
-      await waitFor(() => expect(arrival).toHaveValue("2026-11-29T09:15"));
+      await waitFor(() => expect(arrival).toHaveValue("2026-12-02T17:15"));
       await user.clear(arrival);
-      await user.type(arrival, "2026-11-29T10:00");
-      expect(arrival).toHaveValue("2026-11-29T10:00");
+      await user.type(arrival, "2026-12-02T18:00");
+      expect(arrival).toHaveValue("2026-12-02T18:00");
     } finally {
       Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
     }
