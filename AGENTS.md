@@ -1,5 +1,9 @@
 # Just4Park agent instructions
 
+## Engineering task coordination (Claude Code and Codex)
+
+At the beginning of each engineering session, read `docs/engineering/WORKFLOW.md`, `docs/engineering/BACKLOG.md`, and GitHub issue [#59](https://github.com/Alon-ds/just4park/issues/59). Fetch the current remote versions; if the docs PR is still pending, read the documents from `origin/docs/engineering-task-board` using git show without changing the working tree. Follow the shared claim and checkpoint protocol. Work only on the next unblocked assigned task, check other agents' active claims and overlapping files, and post actual commit, PR, test and CI evidence to the issue. Do not treat a checkpoint as independent review. Keep the existing two-agent review rules, local-first scope and owner approval gates. No camera/CV development, no weather integration, no unvalidated production forecasts, no destructive historical data operations, no new paid resources, no deployment or merge without owner approval. Preserve earlier task IDs and historical trackers; avoid double-counting. Do not replace either agent instructions file with a sprint report.
+
 All source code, tests, configuration, prompts, and documentation must contain English text only. Localized UI strings may use Unicode escapes. Verify this with a repository-wide Hebrew code-point scan.
 
 Use the relevant repository skill before changing these areas:
