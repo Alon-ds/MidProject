@@ -12,6 +12,19 @@ export const he = {
     logout: "\u05d9\u05e6\u05d9\u05d0\u05d4",
     login: "\u05db\u05e0\u05d9\u05e1\u05d4",
   },
+  vehicleType: {
+    label: "\u05e1\u05d5\u05d2 \u05e8\u05db\u05d1",
+    car: "\u05e8\u05db\u05d1",
+    motorcycle: "\u05d0\u05d5\u05e4\u05e0\u05d5\u05e2",
+    suv: "\u05d2'\u05d9\u05e4",
+    truck: "\u05de\u05e9\u05d0\u05d9\u05ea",
+  },
+  parkingKind: {
+    label: "\u05e1\u05d5\u05d2 \u05d7\u05e0\u05d9\u05d4",
+    public: "\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9",
+    private: "\u05e4\u05e8\u05d8\u05d9",
+    both: "\u05d4\u05db\u05dc",
+  },
   common: {
     loading: "\u05d8\u05d5\u05e2\u05df...",
     retry: "\u05e0\u05e1\u05d4 \u05e9\u05d5\u05d1",
