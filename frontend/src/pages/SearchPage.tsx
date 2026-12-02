@@ -53,7 +53,6 @@ export function SearchPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [routinesError, setRoutinesError] = useState<string | null>(null);
-  const [origin, setOrigin] = useState<{ lat: number; lon: number } | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
 
@@ -79,25 +78,6 @@ export function SearchPage() {
     return { lat: PLACES[0].lat, lon: PLACES[0].lon };
   }, [form.destinationLat, form.destinationLon, picked]);
 
-  useEffect(() => {
-    if (!origin || form.arrivalIsManual || (form.destinationLabel.trim() && form.destinationLat === null)) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setRouteBusy(true);
-      setRouteError(null);
-      lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt))
-        .then((route) => {
-          if (!cancelled) setForm((current) => current.arrivalIsManual ? current : {
-            ...current,
-            arrivalAt: toLocalInput(new Date(route.arrival_at)),
-          });
-        })
-        .catch(() => { if (!cancelled) setRouteError(he.search.routeUnavailable); })
-        .finally(() => { if (!cancelled) setRouteBusy(false); });
-    }, 600);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [origin, dest, form.departureAt, form.arrivalIsManual, form.destinationLabel, form.destinationLat]);
-
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {
@@ -107,33 +87,32 @@ export function SearchPage() {
     void runSearch(dest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
   }
 
-  function locateOrigin() {
+  async function calculateArrival() {
+    if (routeBusy) return;
+    if (form.destinationLabel.trim() && form.destinationLat === null) {
+      setRouteError(he.search.chooseSuggestedDestination);
+      return;
+    }
     if (!navigator.geolocation) {
       setRouteError(he.search.locationUnavailable);
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setOrigin({ lat: position.coords.latitude, lon: position.coords.longitude });
-        setRouteError(null);
-      },
-      () => setRouteError(he.search.locationUnavailable),
-      { timeout: 10000, maximumAge: 60000 },
-    );
-  }
-
-  async function calculateArrival() {
-    if (!origin) return;
     setRouteBusy(true);
     setRouteError(null);
+    let locationResolved = false;
     try {
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 0 }),
+      );
+      locationResolved = true;
+      const origin = { lat: position.coords.latitude, lon: position.coords.longitude };
       const route = await lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt));
       setForm((current) => current.arrivalIsManual ? current : {
         ...current,
         arrivalAt: toLocalInput(new Date(route.arrival_at)),
       });
     } catch {
-      setRouteError(he.search.routeUnavailable);
+      setRouteError(locationResolved ? he.search.routeUnavailable : he.search.locationUnavailable);
     } finally {
       setRouteBusy(false);
     }
@@ -268,8 +247,7 @@ export function SearchPage() {
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
         <div className="row">
-          <button type="button" className="secondary" onClick={locateOrigin}>{he.search.useLocation}</button>
-          <button type="button" className="secondary" onClick={() => void calculateArrival()} disabled={!origin || routeBusy}>
+          <button type="button" className="secondary" onClick={() => void calculateArrival()} disabled={routeBusy}>
             {routeBusy ? he.common.loading : he.search.calculateArrival}
           </button>
         </div>

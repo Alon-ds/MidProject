@@ -4,7 +4,7 @@ The public lots service calls Amazon Location Routes v2 using its normal AWS cre
 
 The runtime identity needs `geo-routes:CalculateRoutes` on `arn:aws:geo-routes:us-east-1::provider/default`. Give this permission to the deployed service role or instance profile. Terminal credentials alone do not grant the deployed service access.
 
-The endpoint `POST /v1/navigation/driving-eta` requires an authenticated user. It sends the selected departure time and `UseTrafficData` and returns a duration and arrival time in UTC. The search page requests the estimate after geolocation permission is granted and the destination or departure changes. The user may override the arrival time manually. When the provider is unavailable, the field stays editable.
+The endpoint `POST /v1/navigation/driving-eta` requires an authenticated user. It sends the selected departure time and `UseTrafficData` and returns a duration and arrival time in UTC. Each click on Calculate Arrival requests a fresh browser location and then calls this endpoint through FastAPI. The user may override the arrival time manually. When location permission is denied or the provider is unavailable, the field stays editable.
 
 Calls are billable under Amazon Location Routes Core. Production should also use an AWS budget alert and service quota; the current process-local navigation limit of 10 requests per minute per client IP is not a distributed spending cap.
 
