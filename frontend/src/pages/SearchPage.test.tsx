@@ -160,7 +160,7 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     const arrival = screen.getByLabelText(he.arrivalTime.arrival) as HTMLInputElement;
-    const departure = screen.getByLabelText(he.arrivalTime.departure) as HTMLInputElement;
+    const departure = screen.getAllByLabelText(he.arrivalTime.departure)[0] as HTMLInputElement;
     const automaticValue = departure.value;
     fireEvent.change(arrival, { target: { value: "2026-12-02T18:00" } });
     expect(arrival.value).toBe("2026-12-02T18:00");
@@ -171,7 +171,7 @@ describe("SearchPage redesigned form", () => {
   it("rejects an unresolved typed destination instead of searching an unrelated location", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "unknown destination" } });
+    fireEvent.change(screen.getByPlaceholderText(he.search.addressPlaceholder), { target: { value: "unknown destination" } });
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(screen.getByRole("alert")).toHaveTextContent(he.search.chooseSuggestedDestination);
     expect(lotsSearch).not.toHaveBeenCalled();
