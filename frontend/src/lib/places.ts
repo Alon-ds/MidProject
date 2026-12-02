@@ -16,6 +16,13 @@ export const PLACES: Place[] = [
   { id: "hatachana", name: "\u05d4\u05ea\u05d7\u05e0\u05d4", lat: 32.0553, lon: 34.7594 },
 ];
 
+// Case-insensitive substring match on the place name. An empty query returns every place.
+export function filterPlaces(query: string): Place[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return PLACES;
+  return PLACES.filter((p) => p.name.toLowerCase().includes(needle));
+}
+
 export const TEL_AVIV_CENTER: [number, number] = [32.0780, 34.7740];
 
 export function navigateUrl(lat: number, lon: number): string {

@@ -330,3 +330,20 @@ export interface CvRun {
   events: CvRunEvent[];
   error: string | null;
 }
+
+export type VehicleType = "car" | "motorcycle" | "suv" | "truck";
+export type ParkingKind = "public" | "private" | "both";
+
+export interface SearchFormState {
+  destinationLabel: string;
+  destinationLat: number | null;
+  destinationLon: number | null;
+  departureAt: string; // datetime-local value
+  arrivalAt: string; // datetime-local value
+  arrivalIsManual: boolean;
+  exitAt: string; // datetime-local value
+  radiusM: number;
+  maxPrice: string;
+  vehicleType: VehicleType;
+  parkingKind: ParkingKind;
+}

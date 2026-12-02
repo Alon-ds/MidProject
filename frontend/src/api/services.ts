@@ -21,6 +21,7 @@ import type {
   RoutineCreate,
   TokenResponse,
   User,
+  VehicleType,
 } from "../types";
 import { API, http } from "./client";
 
@@ -30,6 +31,7 @@ export interface SearchParams {
   radius_m: number;
   /** Arrival time (UTC ISO); more than 30 min ahead switches lots to the forecast. */
   at?: string;
+  vehicle_type?: VehicleType;
 }
 
 export const usersApi = {
@@ -100,7 +102,7 @@ export const cvApi = {
 };
 
 export const marketplaceApi = {
-  searchListings: (p: SearchParams & { start_at: string; end_at: string; max_price?: number }) =>
+  searchListings: (p: SearchParams & { start_at: string; end_at: string; max_price?: number; vehicle_type?: VehicleType }) =>
     http
       .get<ListingSearchItem[]>(`${API.marketplace}/v1/listings/search`, { params: p })
       .then((r) => r.data),
