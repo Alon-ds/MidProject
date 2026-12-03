@@ -78,29 +78,39 @@ class PredictionTarget:
 def build_horizon_targets(
     df: pd.DataFrame,
     horizon_minutes: int,
-    interval_seconds: int = 120,
+    tolerance_seconds: int = 150,
 ) -> pd.DataFrame:
     """DS-026: Construct point-in-time dataset for a forecast horizon.
 
-    Shifts the 'available' column forward by horizon_minutes to create the
-    prediction target.  Drops rows where the future target is not available
-    (end of time series per lot).  No future-leaked features are added.
+    The target is the 'available' value observed closest to observed_at + horizon,
+    within the tolerance. Rows without such an observation (series end or a collection
+    gap) are dropped; nothing is shifted by row position or forward-filled.
 
     Returns the input df with a new 'target' column.
     """
-    intervals_ahead = max(1, (horizon_minutes * 60) // interval_seconds)
+    horizon = pd.Timedelta(minutes=horizon_minutes)
     result_rows = []
-    for lot_id, lot_df in df.groupby("lot_id"):
-        lot_df = lot_df.sort_values("observed_at").reset_index(drop=True)
-        future_target = lot_df["available"].shift(-intervals_ahead)
-        lot_df = lot_df.assign(target=future_target, lot_id=lot_id)
-        # Drop rows where the future window falls outside the dataset
-        lot_df = lot_df.dropna(subset=["target"])
-        lot_df["target"] = lot_df["target"].astype(int)
-        result_rows.append(lot_df)
+    for _, lot_df in df.groupby("lot_id"):
+        stamps = pd.to_datetime(lot_df["observed_at"], utc=True, format="ISO8601")
+        lot_df = lot_df.assign(_arrival=stamps + horizon, _at=stamps).sort_values("_at")
+        future = lot_df[["_at", "available"]].rename(
+            columns={"_at": "_target_at", "available": "target"}
+        )
+        joined = pd.merge_asof(
+            lot_df,
+            future,
+            left_on="_arrival",
+            right_on="_target_at",
+            direction="nearest",
+            tolerance=pd.Timedelta(seconds=tolerance_seconds),
+        )
+        joined = joined[joined["_target_at"] > joined["_at"]]
+        result_rows.append(joined.drop(columns=["_arrival", "_at", "_target_at"]))
     if not result_rows:
         return df.assign(target=pd.NA)
-    return pd.concat(result_rows, ignore_index=True)
+    out = pd.concat(result_rows, ignore_index=True)
+    out["target"] = out["target"].astype(int)
+    return out
 
 
 def build_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -123,19 +133,14 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     # current_available = most recent known status = 'available' at issue time
     if "current_available" not in out.columns:
         out["current_available"] = out["available"].astype(float)
-    # neighbor_pressure = mean availability of same-zone lots at this step (lagged 1 step)
+    # neighbor_pressure = mean availability of the OTHER lots in the zone one step earlier
     if "neighbor_pressure" not in out.columns and "zone" in out.columns:
-        zone_means = out.groupby(["zone", "observed_at"])["available"].mean().rename("zone_mean")
-        out = out.join(zone_means, on=["zone", "observed_at"])
-        # Lag by 1 step per lot (causal: use previous step's zone mean)
-        lot_dfs = []
-        for _, lot_df in out.groupby("lot_id"):
-            lot_df = lot_df.sort_values("observed_at")
-            lot_df["neighbor_pressure"] = (
-                lot_df["zone_mean"].shift(1).fillna(lot_df["available"].mean())
-            )
-            lot_dfs.append(lot_df)
-        out = pd.concat(lot_dfs, ignore_index=True).drop(columns=["zone_mean"], errors="ignore")
+        by_step = out.groupby(["zone", "observed_at"])["available"]
+        others = (by_step.transform("sum") - out["available"]) / (by_step.transform("count") - 1)
+        out = out.assign(_others=others).sort_values(["lot_id", "observed_at"])
+        # No earlier step or no neighbor: neutral, never a value computed from later data.
+        out["neighbor_pressure"] = out.groupby("lot_id")["_others"].shift(1).fillna(0.5)
+        out = out.drop(columns=["_others"]).reset_index(drop=True)
     elif "neighbor_pressure" not in out.columns:
         out["neighbor_pressure"] = 0.5
     return out
@@ -333,7 +338,8 @@ def calibration_error(y_true: np.ndarray, probs: np.ndarray, n_bins: int = 10) -
         return float("nan")
     bins = np.linspace(0, 1, n_bins + 1)
     for i in range(n_bins):
-        mask = (probs >= bins[i]) & (probs < bins[i + 1])
+        upper = probs <= bins[i + 1] if i == n_bins - 1 else probs < bins[i + 1]
+        mask = (probs >= bins[i]) & upper
         if mask.sum() == 0:
             continue
         bin_acc = float(y_true[mask].mean())
@@ -351,24 +357,39 @@ def pr_auc(y_true: np.ndarray, probs: np.ndarray) -> float:
     return float(average_precision_score(y_true, probs))
 
 
+def false_availability_rate(y_true: np.ndarray, probs: np.ndarray) -> float:
+    """Share of 'available' predictions (p >= 0.5) where the lot turned out to be full."""
+    predicted = probs >= 0.5
+    if not predicted.any():
+        return float("nan")
+    return float((y_true[predicted] == 0).mean())
+
+
 def evaluate_model(
     name: str,
     y_true: np.ndarray,
     probs: np.ndarray,
     baseline_brier: float | None = None,
 ) -> dict:
-    """DS-035/DS-036: Compute all evaluation metrics for one model."""
+    """DS-035/DS-036: Compute all evaluation metrics for one model.
+
+    ``baseline_improvement`` is the fraction of the baseline Brier score removed
+    (0 = no better, negative = worse), the quantity the release gate thresholds.
+    """
     brier = float(brier_score_loss(y_true, probs))
-    ll = float(log_loss(y_true, np.clip(probs, 1e-7, 1 - 1e-7)))
-    prauc = pr_auc(y_true, probs)
-    cal_err = calibration_error(y_true, probs)
-    baseline_improvement = brier / max(baseline_brier, 1e-9) if baseline_brier is not None else None
+    ll = float(log_loss(y_true, np.clip(probs, 1e-7, 1 - 1e-7), labels=[0, 1]))
+    baseline_improvement = (
+        1 - brier / max(baseline_brier, 1e-9) if baseline_brier is not None else None
+    )
     return {
         "name": name,
         "brier_score": brier,
         "log_loss": ll,
-        "pr_auc": prauc,
-        "calibration_error": cal_err,
+        "pr_auc": pr_auc(y_true, probs),
+        # "Full" is the rare, costly class, so it gets its own precision-recall area.
+        "pr_auc_full": pr_auc(1 - y_true, 1 - probs),
+        "calibration_error": calibration_error(y_true, probs),
+        "false_availability_rate": false_availability_rate(y_true, probs),
         "baseline_improvement": baseline_improvement,
         "n_test": int(len(y_true)),
     }
@@ -434,100 +455,13 @@ class TrainedModel:
 def run_tournament(
     df: pd.DataFrame,
     horizon_minutes: int = 30,
-    interval_seconds: int = 120,
-    synthetic_only: bool = True,
+    issue_stride_minutes: int | None = None,
 ) -> dict:
-    """Run the full model tournament for one forecast horizon.
+    """Run the full model tournament for one forecast horizon (DS-029 to DS-035).
 
-    DS-029 through DS-035: trains all models and evaluates them.
-    Returns a report dict with synthetic_only flag.
-
-    split fractions: 70% train, 15% val, 7.5% cal, 7.5% holdout.
+    See ``tournament`` for the protocol. Whether the data is synthetic is derived from
+    the rows and cannot be set by the caller.
     """
-    from services.prediction_service.pipeline import chronological_split
+    from services.prediction_service.tournament import run_experiment
 
-    # Build target and features
-    df_feat = build_features(df)
-    df_target = build_horizon_targets(df_feat, horizon_minutes, interval_seconds)
-    df_target = df_target.dropna(subset=["target"])
-    if len(df_target) == 0:
-        return {
-            "error": "empty dataset after target construction",
-            "synthetic_only": synthetic_only,
-        }
-
-    train, val, cal, holdout = chronological_split(
-        list(df_target.itertuples(index=False)),
-        train_fraction=0.70,
-        val_fraction=0.15,
-        cal_fraction=0.075,
-    )
-    if not train or not holdout:
-        return {"error": "insufficient data for split", "synthetic_only": synthetic_only}
-
-    train_df = df_target.iloc[: len(train)]
-    test_df = df_target.iloc[-len(holdout) :]
-    y_test = test_df["target"].to_numpy(dtype=int)
-
-    if len(np.unique(y_test)) < 2:
-        return {"error": "no label variation in holdout", "synthetic_only": synthetic_only}
-
-    # DS-029: Persistence baseline
-    persistence_probs = PersistenceBaseline().predict_proba_col(test_df)
-
-    # DS-030: Seasonal mean baseline
-    seasonal = SeasonalMeanBaseline().fit(train_df)
-    seasonal_probs = seasonal.predict_proba(test_df)
-
-    baseline_brier = float(brier_score_loss(y_test, seasonal_probs))
-
-    # DS-031: Markov
-    markov = MarkovForecaster().fit(train_df)
-    markov_probs = markov.predict_proba(test_df, horizon_minutes, interval_seconds)
-
-    # DS-032: Logistic regression
-    lr_tuple = build_logistic_regression(train_df)
-    lr_probs = _predict_proba_sklearn(lr_tuple, test_df)
-
-    # DS-033: Random forest
-    rf_tuple = build_random_forest(train_df)
-    rf_probs = _predict_proba_sklearn(rf_tuple, test_df)
-
-    # DS-034: HGB
-    hgb_tuple = build_hgb(train_df)
-    hgb_probs = _predict_proba_sklearn(hgb_tuple, test_df)
-
-    models = [
-        ("persistence", persistence_probs),
-        ("seasonal_mean", seasonal_probs),
-        ("markov", markov_probs),
-        ("logistic_regression", lr_probs),
-        ("random_forest", rf_probs),
-        ("hgb", hgb_probs),
-    ]
-    results = {name: evaluate_model(name, y_test, probs, baseline_brier) for name, probs in models}
-
-    # DS-038: ablation on HGB
-    ablation = ablation_study(train_df, test_df)
-    ablation_summary = [
-        {"feature_set": r.feature_set, "brier_score": r.brier_score, "log_loss": r.log_loss}
-        for r in ablation
-    ]
-
-    # Find best model by Brier score
-    best_name = min(
-        (n for n in results if n != "persistence"),
-        key=lambda n: results[n]["brier_score"],
-    )
-
-    return {
-        "synthetic_only": synthetic_only,
-        "horizon_minutes": horizon_minutes,
-        "n_train": len(train_df),
-        "n_test": len(test_df),
-        "baseline_brier": baseline_brier,
-        "best_model": best_name,
-        "results": results,
-        "ablation": ablation_summary,
-        "chronological_holdout": True,
-    }
+    return run_experiment(df, horizon_minutes, issue_stride_minutes)

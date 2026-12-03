@@ -366,6 +366,7 @@ def generate_research_dataset(
             rows.append(
                 {
                     "observed_at": times[step].isoformat(),
+                    "source_type": "synthetic",
                     "lot_id": f"synthetic_lot_{lot:02d}",
                     "zone": zone,
                     "weekday": weekdays[step],

@@ -238,7 +238,7 @@ class TestRunTournament:
     def test_ds029_through_ds035_all_models_in_results(self) -> None:
         df, _ = generate_research_dataset(seed=42, n_days=3, n_lots=4)
         df = build_features(df)
-        report = run_tournament(df, horizon_minutes=30, synthetic_only=True)
+        report = run_tournament(df, horizon_minutes=30)
         assert "results" in report
         assert "persistence" in report["results"]
         assert "seasonal_mean" in report["results"]
@@ -250,14 +250,14 @@ class TestRunTournament:
     def test_synthetic_only_flag_set(self) -> None:
         df, _ = generate_research_dataset(seed=42, n_days=3, n_lots=4)
         df = build_features(df)
-        report = run_tournament(df, synthetic_only=True)
+        report = run_tournament(df)
         assert report["synthetic_only"] is True
 
     def test_ds039_synthetic_tournament_cannot_pass_release_gate(self) -> None:
         """DS-039: a synthetic-only tournament report must never pass the release gate."""
         df, _ = generate_research_dataset(seed=42, n_days=3, n_lots=4)
         df = build_features(df)
-        report = run_tournament(df, synthetic_only=True)
+        report = run_tournament(df)
         # Promote best model's metrics to a release gate report format
         best = report.get("best_model", "hgb")
         gate_report = {
@@ -278,7 +278,7 @@ class TestRunTournament:
     def test_ds038_ablation_in_report(self) -> None:
         df, _ = generate_research_dataset(seed=42, n_days=3, n_lots=4)
         df = build_features(df)
-        report = run_tournament(df, synthetic_only=True)
+        report = run_tournament(df)
         assert "ablation" in report
         ablation = report["ablation"]
         assert isinstance(ablation, list)
@@ -289,7 +289,7 @@ class TestRunTournament:
         df, _ = generate_research_dataset(seed=42, n_days=3, n_lots=4)
         df = build_features(df)
         for h in [15, 30, 60, 120]:
-            report = run_tournament(df, horizon_minutes=h, synthetic_only=True)
+            report = run_tournament(df, horizon_minutes=h)
             assert "results" in report, f"tournament failed for horizon {h}"
 
 
