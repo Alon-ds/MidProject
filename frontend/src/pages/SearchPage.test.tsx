@@ -184,13 +184,12 @@ describe("SearchPage proactive suggestion", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: he.search.submit })).not.toBeDisabled());
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
-    const { departure_at: arrival, exit_at: exit } = searchV2Spy.mock.calls[0][0] as {
+    const { departure_at: arrival, duration_minutes: duration } = searchV2Spy.mock.calls[0][0] as {
       departure_at: string;
-      exit_at: string;
+      duration_minutes: number;
     };
     expect(arrival).toBe("2026-11-29T07:30:00.000Z"); // 09:30 Jerusalem = 07:30 UTC
-    const durationMs = new Date(exit).getTime() - new Date(arrival).getTime();
-    expect(durationMs).toBeGreaterThanOrEqual(60 * 60_000);
+    expect(duration).toBeGreaterThanOrEqual(60);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -365,7 +364,7 @@ describe("SearchPage redesigned form", () => {
       await user.type(arrival, "2026-12-02T18:00");
       expect(arrival).toHaveValue("2026-12-02T18:00");
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
-      await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(3));
       // After first GPS call, origin coords are cached — second click reuses them.
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(arrival).toHaveValue("2026-12-02T18:00");

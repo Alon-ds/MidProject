@@ -75,8 +75,6 @@ export function SearchPage() {
   const [dismissedSuggestionId, setDismissedSuggestionId] = useState<string | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
-  // GPS origin stored after calculateArrival() — reused by searchV2 for server-side routing.
-  const [originCoords, setOriginCoords] = useState<{ lat: number; lon: number } | null>(null);
   // Stale-request guard: only the most recent search can update state.
   const searchSerialRef = useRef(0);
   // Stale-request guard for ETA calculations.
@@ -183,9 +181,8 @@ export function SearchPage() {
       return;
     }
     // Use existing origin coords (from GPS, map pin, or saved location) if available
-    const loc = origin ? { lat: origin.lat, lon: origin.lon } : originCoords;
+    const loc = origin ? { lat: origin.lat, lon: origin.lon } : null;
     if (loc && confirmedDest) {
-      setOriginCoords(loc);
       return fetchEta(loc, confirmedDest, form.departureAt);
     }
     // Fall back to GPS
@@ -200,7 +197,7 @@ export function SearchPage() {
         navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 0 }),
       );
       const gps = { lat: position.coords.latitude, lon: position.coords.longitude };
-      setOriginCoords(gps);
+      setOrigin({ ...gps, label: he.origin.currentLocation });
       if (confirmedDest) {
         await fetchEta(gps, confirmedDest, form.departureAt);
       } else {
@@ -214,7 +211,7 @@ export function SearchPage() {
 
   // Auto-refresh ETA when origin, destination, or departure changes (Task 6/7)
   useEffect(() => {
-    const loc = origin ? { lat: origin.lat, lon: origin.lon } : originCoords;
+    const loc = origin ? { lat: origin.lat, lon: origin.lon } : null;
     if (!loc || !confirmedDest || form.arrivalIsManual) return;
     const timer = setTimeout(() => {
       void fetchEta(loc, confirmedDest, form.departureAt);
@@ -228,7 +225,6 @@ export function SearchPage() {
     const prevOrigin = origin;
     const prevDest = { lat: confirmedDest.lat, lon: confirmedDest.lon, label: form.destinationLabel };
     setOrigin(prevDest);
-    setOriginCoords(prevDest);
     if (prevOrigin) {
       setForm((f) => ({
         ...f,
@@ -252,7 +248,15 @@ export function SearchPage() {
       setError(he.search.chooseSuggestedDestination);
       return;
     }
-    void runSearch(confirmedDest, form.departureAt, form.arrivalAt, form.exitAt, form.parkingKind);
+    void runSearch(
+      confirmedDest,
+      form.departureAt,
+      form.arrivalAt,
+      form.exitAt,
+      form.parkingKind,
+      origin,
+      form.exitTimeFixed,
+    );
   }
 
   // Populate origin + destination from suggestion; preserve parking duration
@@ -299,7 +303,7 @@ export function SearchPage() {
       ...(suggestion.routine.parking_kind ? { parkingKind: suggestion.routine.parking_kind as ParkingKind } : {}),
       // Fix: use != null to preserve explicit zero budget (truthy check would drop 0)
       ...(suggestion.routine.max_budget_agorot != null
-        ? { maxPrice: String(Math.round(suggestion.routine.max_budget_agorot / 100)) }
+        ? { maxPrice: (suggestion.routine.max_budget_agorot / 100).toFixed(2) }
         : {}),
     }));
   }
@@ -310,6 +314,8 @@ export function SearchPage() {
     arrivalLocal: string,
     exitLocal: string,
     parkingKind: ParkingKind,
+    originAtSearch: OriginCoords | null,
+    exitTimeFixed: boolean,
   ) {
     if (!arrivalLocal || !exitLocal) {
       setError(he.search.invalidRange);
@@ -342,15 +348,15 @@ export function SearchPage() {
       shouldSearchLots
         ? lotsApi.searchV2({
             destination: { lat: target.lat, lon: target.lon },
-            origin: originCoords ?? undefined,
+            origin: originAtSearch ?? undefined,
             departure_at: departureAt,
             arrival_at: form.arrivalIsManual ? startAt : undefined,
-            exit_at: endAt,
-            duration_minutes: durationMinutes,
+            exit_at: exitTimeFixed ? endAt : undefined,
+            duration_minutes: exitTimeFixed ? undefined : durationMinutes,
             radius_m: form.radiusM,
             max_total_agorot: maxTotalAgorot,
             parking_kind: parkingKind === "both" ? "public" : parkingKind,
-            routing_enabled: originCoords !== null,
+            routing_enabled: originAtSearch !== null,
           })
         : Promise.resolve({ recommendations: [], v2Degradations: [], total_candidates: 0, shortlisted: 0, routing_active: false, generated_at: "", constraint_messages: [], degradation_messages: [] }),
       shouldSearchListings
