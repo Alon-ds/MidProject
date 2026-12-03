@@ -33,9 +33,12 @@ interface Props {
   rank: number;
   selected?: boolean;
   onSelect?: () => void;
+  comparing?: boolean;
+  onToggleCompare?: () => void;
+  compareDisabled?: boolean;
 }
 
-export function RecommendedLotCard({ lot, rank, selected, onSelect }: Props) {
+export function RecommendedLotCard({ lot, rank, selected, onSelect, comparing, onToggleCompare, compareDisabled }: Props) {
   const [showTariffs, setShowTariffs] = useState(false);
 
   return (
@@ -116,6 +119,16 @@ export function RecommendedLotCard({ lot, rank, selected, onSelect }: Props) {
       )}
 
       <div className="booking-actions">
+        {onToggleCompare && (
+          <button
+            type="button"
+            className={comparing ? "secondary" : "link"}
+            disabled={!comparing && compareDisabled}
+            onClick={(e) => { e.stopPropagation(); onToggleCompare(); }}
+          >
+            {comparing ? he.lot.removeFromCompare : he.lot.addToCompare}
+          </button>
+        )}
         <button
           type="button"
           className="secondary"

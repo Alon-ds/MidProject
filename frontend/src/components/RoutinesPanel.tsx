@@ -322,7 +322,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError, savedLoca
               style={!r.enabled ? { opacity: 0.5 } : undefined}
             >
               <span>
-                <strong>{r.label || routineDestinationName(r).replace(/^ל/, "")}</strong>
+                <strong>{r.label || routineDestinationName(r).replace(/^\u05dc/, "")}</strong>
                 {" · "}
                 {dayLabels} {t.at}
                 {r.departure_time.slice(0, 5)}

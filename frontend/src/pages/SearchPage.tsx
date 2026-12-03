@@ -10,6 +10,7 @@ import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
 import { OriginSelector } from "../components/OriginSelector";
 import type { OriginCoords } from "../components/OriginSelector";
+import { LotComparePanel } from "../components/LotComparePanel";
 import { RecommendedLotCard } from "../components/RecommendedLotCard";
 import { useAuth } from "../auth/AuthProvider";
 import { he } from "../i18n/he";
@@ -68,6 +69,7 @@ export function SearchPage() {
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   const [dismissedSuggestionId, setDismissedSuggestionId] = useState<string | null>(null);
@@ -651,9 +653,24 @@ export function SearchPage() {
                     rank={i + 1}
                     selected={selected === `lot:${r.lot_id}`}
                     onSelect={() => setSelected(`lot:${r.lot_id}`)}
+                    comparing={compareIds.includes(r.lot_id)}
+                    compareDisabled={compareIds.length >= 3}
+                    onToggleCompare={() =>
+                      setCompareIds((ids) =>
+                        ids.includes(r.lot_id)
+                          ? ids.filter((id) => id !== r.lot_id)
+                          : ids.length < 3 ? [...ids, r.lot_id] : ids,
+                      )
+                    }
                   />
                 ))}
               </div>
+              {compareIds.length >= 2 && (
+                <LotComparePanel
+                  lots={results.recommendations.filter((r) => compareIds.includes(r.lot_id))}
+                  onClose={() => setCompareIds([])}
+                />
+              )}
             </section>
           )}
           {results.parkingKind !== "public" && results.listings !== null && (

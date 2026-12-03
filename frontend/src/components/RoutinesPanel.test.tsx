@@ -84,4 +84,31 @@ describe("RoutinesPanel", () => {
     expect(screen.getByText(he.routines.disabled)).toBeTruthy();
     expect(screen.getByRole("button", { name: he.routines.enable })).toBeTruthy();
   });
+
+  it("duplicates a routine via create API", async () => {
+    create.mockImplementation(async (b) => ({ ...existing, ...b, id: "r-dup" }));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<RoutinesPanel routines={[existing]} onChange={onChange} picked={null} />);
+    await user.click(screen.getByRole("button", { name: he.routines.duplicate }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        destination_lat: existing.destination_lat,
+        destination_lon: existing.destination_lon,
+      }),
+    );
+    expect(onChange).toHaveBeenCalledWith([existing, expect.objectContaining({ id: "r-dup" })]);
+  });
+
+  it("opens edit form when edit button is clicked", async () => {
+    const user = userEvent.setup();
+    render(<RoutinesPanel routines={[existing]} onChange={vi.fn()} picked={null} />);
+    await user.click(screen.getByRole("button", { name: he.routines.edit }));
+    expect(screen.getByRole("form", { name: he.routines.edit })).toBeInTheDocument();
+  });
+
+  it("shows empty state when no routines exist", () => {
+    render(<RoutinesPanel routines={[]} onChange={vi.fn()} picked={null} />);
+    expect(screen.getByText(he.routines.none)).toBeInTheDocument();
+  });
 });

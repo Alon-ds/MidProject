@@ -203,9 +203,13 @@ button.secondary:disabled:hover { background: #fff; }
   button, .btn { width: 100%; }
   .booking-actions button, .booking-actions .btn { width: auto; }
 }
-@media (max-width: 319px) {
+@media (max-width: 374px) {
   .page { padding: .75rem; }
   .card { padding: .75rem; border-radius: 12px; }
+  .facts dt, .facts dd { font-size: 0.85rem; }
+  .topbar nav { gap: 0.25rem; font-size: 0.8rem; }
+  .cards { grid-template-columns: 1fr; }
+  .row { flex-direction: column; }
 }
 
 /* Dark mode */
@@ -258,6 +262,15 @@ progress { width: 100%; }
 
 /* Recommended lot card */
 .recommended-lot { border-left: 3px solid var(--primary); }
+
+/* Lot compare */
+.compare-panel { margin-top: 1rem; }
+.compare-table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.compare-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.compare-table th,
+.compare-table td { padding: 0.5rem 0.75rem; text-align: start; border-bottom: 1px solid var(--border); }
+.compare-table th { font-weight: 600; white-space: nowrap; }
+.compare-label { font-weight: 500; color: var(--muted); white-space: nowrap; }
 
 /* Origin selector */
 .origin-selector { display: flex; flex-direction: column; gap: .4rem; }
