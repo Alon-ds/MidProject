@@ -2,7 +2,6 @@ import uuid
 from collections.abc import Callable
 
 import httpx
-import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.models import SavedLocation, User
@@ -58,7 +57,7 @@ async def test_home_slot_is_unique_per_user(
     assert r2.status_code == 201
     # Only one home should exist
     locations = (await authed_client.get("/v1/saved-locations")).json()
-    homes = [l for l in locations if l["slot"] == "home"]
+    homes = [loc for loc in locations if loc["slot"] == "home"]
     assert len(homes) == 1
     assert homes[0]["address"] == "Allenby 10, Tel Aviv"
 

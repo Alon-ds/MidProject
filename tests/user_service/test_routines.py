@@ -144,16 +144,12 @@ async def test_v2_optional_fields_default_to_none(authed_client: httpx.AsyncClie
 
 
 async def test_invalid_parking_kind_is_422(authed_client: httpx.AsyncClient) -> None:
-    resp = await authed_client.post(
-        "/v1/routines", json={**PAYLOAD, "parking_kind": "unknown"}
-    )
+    resp = await authed_client.post("/v1/routines", json={**PAYLOAD, "parking_kind": "unknown"})
     assert resp.status_code == 422
 
 
 async def test_days_of_week_deduped_and_sorted(authed_client: httpx.AsyncClient) -> None:
-    resp = await authed_client.post(
-        "/v1/routines", json={**PAYLOAD, "days_of_week": [3, 1, 3, 1]}
-    )
+    resp = await authed_client.post("/v1/routines", json={**PAYLOAD, "days_of_week": [3, 1, 3, 1]})
     assert resp.status_code == 201
     assert resp.json()["days_of_week"] == [1, 3]
 
