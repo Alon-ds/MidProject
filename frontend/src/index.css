@@ -208,6 +208,35 @@ button.secondary:disabled:hover { background: #fff; }
   .card { padding: .75rem; border-radius: 12px; }
 }
 
+/* Dark mode */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0F1419;
+    --card: #1A2332;
+    --text: #E8EAED;
+    --muted: #9AA5B4;
+    --border: #2D3B4D;
+    --primary: #2DD4BF;
+    --primary-hover: #5EEAD4;
+    --primary-soft: #0D3D38;
+    --focus: #60A5FA;
+    --green: #4ADE80;
+    --green-soft: #052E16;
+    --yellow: #FBBF24;
+    --yellow-soft: #422006;
+    --red: #F87171;
+    --red-soft: #450A0A;
+    --grey: #94A3B8;
+    --grey-soft: #1E293B;
+    --blue: #60A5FA;
+    --blue-soft: #172554;
+  }
+  input, select, textarea { background: #0F1419; color: var(--text); }
+  button.secondary, .btn.secondary { background: var(--card); }
+  button.danger { background: var(--card); }
+  button.secondary:disabled:hover { background: var(--card); }
+}
+
 /* Appeals: Hebrew body text in textareas, not the browser monospace default */
 textarea.letter { font-family: inherit; line-height: 1.6; text-align: right; }
 /* Gate camera demo */

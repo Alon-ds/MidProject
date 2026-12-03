@@ -6,6 +6,9 @@ export function Layout() {
   const { user, logout, hasRole } = useAuth();
   return (
     <>
+      <a href="#main-content" className="sr-only" style={{ position: "absolute", top: 0, right: 0, zIndex: 200, background: "var(--primary)", color: "#fff", padding: "0.5rem 1rem" }} onFocus={(e) => { (e.target as HTMLElement).classList.remove("sr-only"); }} onBlur={(e) => { (e.target as HTMLElement).classList.add("sr-only"); }}>
+        {he.a11y.skipToMain}
+      </a>
       <header className="topbar">
         <span className="brand" aria-label={he.appName}>{he.appName}</span>
         <nav aria-label="\u05e8\u05d0\u05e9\u05d9">
@@ -32,7 +35,7 @@ export function Layout() {
           </span>
         )}
       </header>
-      <main className="page">
+      <main id="main-content" className="page">
         <Outlet />
       </main>
     </>

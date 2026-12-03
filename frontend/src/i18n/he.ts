@@ -499,6 +499,9 @@ export const he = {
       cancelled: "\u05d1\u05d5\u05d8\u05dc",
     } as Record<string, string>,
   },
+  a11y: {
+    skipToMain: "דלג לתוכן הראשי",
+  },
 } as const;
 
 /** Maps backend error codes to Hebrew. Unknown codes fall back to the backend message. */
