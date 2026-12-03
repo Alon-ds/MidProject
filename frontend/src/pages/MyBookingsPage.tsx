@@ -35,6 +35,7 @@ export function MyBookingsPage() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [filter, setFilter] = useState<BookingFilter>("all");
 
   const load = useCallback(async () => {
@@ -56,8 +57,12 @@ export function MyBookingsPage() {
     [bookings, filter],
   );
 
-  async function cancel(b: Booking) {
-    if (!window.confirm(he.bookings.cancelConfirm)) return;
+  function requestCancel(b: Booking) {
+    setConfirmCancelId(b.id);
+  }
+
+  async function doCancel(b: Booking) {
+    setConfirmCancelId(null);
     setBusyId(b.id);
     setError(null);
     try {
@@ -100,7 +105,20 @@ export function MyBookingsPage() {
       )}
       <div className="cards">
         {(filtered ?? []).map((b) => (
-          <BookingItem key={b.id} booking={b} testId="booking-item" onCancel={cancel} busy={busyId === b.id} />
+          <div key={b.id}>
+            <BookingItem booking={b} testId="booking-item" onCancel={requestCancel} busy={busyId === b.id} />
+            {confirmCancelId === b.id && (
+              <div className="warning row" role="alertdialog" aria-label={he.bookings.cancelConfirm} style={{ marginTop: "0.5rem" }}>
+                <span>{he.bookings.cancelConfirm}</span>
+                <button type="button" className="danger" disabled={busyId === b.id} onClick={() => void doCancel(b)}>
+                  {he.common.yes}
+                </button>
+                <button type="button" className="secondary" onClick={() => setConfirmCancelId(null)}>
+                  {he.common.no}
+                </button>
+              </div>
+            )}
+          </div>
         ))}
       </div>
     </section>

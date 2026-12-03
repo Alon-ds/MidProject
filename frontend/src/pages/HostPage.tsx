@@ -41,6 +41,7 @@ export function HostPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+  const [confirmPauseId, setConfirmPauseId] = useState<string | null>(null);
 
   const isHost = hasRole("host");
 
@@ -136,7 +137,19 @@ export function HostPage() {
     }
   }
 
-  async function toggle(l: Listing) {
+  function requestToggle(l: Listing) {
+    const hasActiveBookings = (bookings[l.id] ?? []).some(
+      (b) => b.status === "confirmed" || b.status === "in_use" || b.status === "pending",
+    );
+    if (l.state === "active" && hasActiveBookings) {
+      setConfirmPauseId(l.id);
+      return;
+    }
+    void doToggle(l);
+  }
+
+  async function doToggle(l: Listing) {
+    setConfirmPauseId(null);
     try {
       await marketplaceApi.setListingState(l.id, l.state === "active" ? "paused" : "active");
       await load();
@@ -360,9 +373,21 @@ export function HostPage() {
                   ))}
                 </ul>
               )}
-              <button type="button" className="secondary" onClick={() => void toggle(l)}>
-                {l.state === "active" ? he.host.pause : he.host.resume}
-              </button>
+              {confirmPauseId === l.id ? (
+                <div className="warning row" role="alertdialog" aria-label={he.host.pauseConfirm}>
+                  <span>{he.host.pauseConfirm}</span>
+                  <button type="button" className="danger" onClick={() => void doToggle(l)}>
+                    {he.common.yes}
+                  </button>
+                  <button type="button" className="secondary" onClick={() => setConfirmPauseId(null)}>
+                    {he.common.no}
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="secondary" onClick={() => requestToggle(l)}>
+                  {l.state === "active" ? he.host.pause : he.host.resume}
+                </button>
+              )}
             </article>
           ))}
         </div>
