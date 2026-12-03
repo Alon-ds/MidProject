@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { errorMessage } from "../api/client";
+import { savedLocationsApi } from "../api/services";
 import { he } from "../i18n/he";
 import { filterPlaces } from "../lib/places";
 import { getCurrentPosition, isGeoError } from "../lib/geolocation";
 import type { GeoResult } from "../lib/geolocation";
-import { listSavedLocations } from "../lib/savedLocations";
 
 export interface OriginCoords {
   lat: number;
@@ -37,7 +38,27 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
   const [suggestions, setSuggestions] = useState<ReturnType<typeof filterPlaces>>([]);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
-  const savedLocations = listSavedLocations().filter((l) => l.key === "home" || l.key === "work");
+  const [savedLocations, setSavedLocations] = useState<
+    Array<{ key: string; name: string; address: string; lat: number; lon: number }>
+  >([]);
+  const [savedLocationsError, setSavedLocationsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    savedLocationsApi
+      .list()
+      .then((locations) => {
+        if (cancelled) return;
+        setSavedLocations(locations.filter((location) => location.key === "home" || location.key === "work"));
+        setSavedLocationsError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setSavedLocationsError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function requestGps() {
     setMode("locating");
@@ -104,7 +125,7 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
   }
 
   function selectSavedLocation(key: string) {
-    const loc = listSavedLocations().find((l) => l.key === key);
+    const loc = savedLocations.find((l) => l.key === key);
     if (!loc) return;
     onChange({ lat: loc.lat, lon: loc.lon, label: `${loc.name} (${he.origin.notGps})` });
     setMode("idle");
@@ -171,6 +192,9 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
         <p className="error-inline" role="alert">
           {geoError}
         </p>
+      )}
+      {savedLocationsError && !value && (
+        <p className="error-inline" role="alert">{savedLocationsError}</p>
       )}
       {mode === "manual" && !value && (
         <div className="address-input">
