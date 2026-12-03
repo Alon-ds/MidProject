@@ -24,7 +24,7 @@ function formatTime(iso: string | null): string {
 
 function formatPrice(total_agorot: number | null, status: string): string {
   if (status !== "exact" || total_agorot === null) return he.lot.unknownCost;
-  if (total_agorot === 0) return "חינם";
+  if (total_agorot === 0) return he.lot.freeCost;
   return `${he.common.shekel}${(total_agorot / 100).toFixed(2)}`;
 }
 

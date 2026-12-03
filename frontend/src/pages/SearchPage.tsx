@@ -565,7 +565,7 @@ export function SearchPage() {
               min="0"
               step="1"
               value={form.maxPrice}
-              placeholder="ללא הגבלה"
+              placeholder={he.search.noLimit}
               onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
             />
           </label>
@@ -631,7 +631,7 @@ export function SearchPage() {
             </p>
           )}
           {results.v2Degradations.length > 0 && (
-            <ul className="degradations muted small" aria-label="הערות חיפוש">
+            <ul className="degradations muted small" aria-label={he.search.searchNotes}>
               {results.v2Degradations.map((msg, i) => (
                 <li key={i}>{msg}</li>
               ))}
