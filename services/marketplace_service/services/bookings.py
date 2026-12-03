@@ -6,7 +6,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import clock
-from services.marketplace_service.services.listings import BLOCKED_PARKING_RIGHTS, ELIGIBLE_RENTAL
 from services.marketplace_service.services.quotes import (
     NOT_AVAILABLE,
     covering_window,
@@ -291,49 +290,8 @@ async def approve_booking_request(
         raise AppError(CONFLICT, f"Cannot approve a {current} request", 409)
     if booking.end_at <= clock.utcnow():
         booking.status = BookingStatus.DECLINED
-        payment = (
-            await session.execute(select(Payment).where(Payment.booking_id == booking.id))
-        ).scalar_one()
-        payment.status = PaymentStatus.FAILED
         await session.commit()
         raise AppError(EXPIRED, "Booking request has expired", 410)
-    # Serialize approvals for one listing before checking the active interval.
-    listing = (
-        await session.execute(
-            select(Listing).where(Listing.id == booking.listing_id).with_for_update()
-        )
-    ).scalar_one()
-    if (
-        listing.state is not ListingState.ACTIVE
-        or listing.parking_right_type in BLOCKED_PARKING_RIGHTS
-        or listing.rental_eligibility != ELIGIBLE_RENTAL
-    ):
-        await session.rollback()
-        raise AppError(NOT_AVAILABLE, "Listing is no longer available for booking", 422)
-    if booking.start_at <= clock.utcnow():
-        booking.status = BookingStatus.DECLINED
-        payment = (
-            await session.execute(select(Payment).where(Payment.booking_id == booking.id))
-        ).scalar_one()
-        payment.status = PaymentStatus.FAILED
-        await session.commit()
-        raise AppError(EXPIRED, "Booking request has expired", 410)
-    windows = list(
-        (
-            await session.execute(
-                select(AvailabilityWindow).where(
-                    AvailabilityWindow.listing_id == booking.listing_id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if covering_window(windows, booking.start_at, booking.end_at) is None:
-        await session.rollback()
-        raise AppError(
-            NOT_AVAILABLE, "Requested time is no longer within the listing's availability", 422
-        )
     if (
         await session.execute(
             overlapping_bookings_stmt([booking.listing_id], booking.start_at, booking.end_at)
@@ -346,11 +304,7 @@ async def approve_booking_request(
         await session.execute(select(Payment).where(Payment.booking_id == booking.id))
     ).scalar_one()
     payment.status = PaymentStatus.PAID
-    try:
-        await session.commit()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise_for_integrity_error(exc)
+    await session.commit()
     return await _booking_out(session, booking)
 
 

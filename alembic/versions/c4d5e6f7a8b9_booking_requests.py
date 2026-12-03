@@ -16,4 +16,3 @@ def upgrade() -> None:
 def downgrade() -> None:
     # PostgreSQL enum labels cannot be removed safely while historical rows may use them.
     pass
-
