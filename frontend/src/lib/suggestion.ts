@@ -12,6 +12,7 @@ export interface Suggestion {
 }
 
 const NEAR_DEG = 0.0015; // ~150 m: a routine saved from the places list matches that place
+const SUGGESTION_WINDOW_MINUTES = 120;
 
 /** Human name of a routine destination: its label, else a matching known place, else generic. */
 export function routineDestinationName(r: Routine): string {
@@ -34,17 +35,24 @@ function matchesToday(r: Routine, today: number): boolean {
 }
 
 /**
- * The next routine departing later today (Asia/Jerusalem, Sunday = 0 like Routine.day_of_week).
- * Only enabled routines are considered — callers must pre-filter or pass server-side enabled state.
- * Returns null when no matching routine is found.
+ * The next enabled routine departing within the next two hours in Jerusalem.
+ * The bounded window prevents stale all-day suggestions while retaining midnight correctness.
  */
 export function todaySuggestion(routines: Routine[], now: Date = new Date()): Suggestion | null {
   const today = jerusalemWeekday(now);
   const nowLocal = toLocalInput(now); // "YYYY-MM-DDTHH:mm"
   const [datePart, nowTime] = nowLocal.split("T");
+  const nowMinutes = Number(nowTime.slice(0, 2)) * 60 + Number(nowTime.slice(3, 5));
   const upcoming = routines
-    .filter((r) => matchesToday(r, today) && r.departure_time.slice(0, 5) > nowTime)
-    .sort((a, b) => a.departure_time.localeCompare(b.departure_time));
+    .filter((r) => {
+      if (!r.enabled || !matchesToday(r, today)) return false;
+      const time = r.departure_time.slice(0, 5);
+      const minutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+      return minutes > nowMinutes && minutes - nowMinutes <= SUGGESTION_WINDOW_MINUTES;
+    })
+    .sort((a, b) =>
+      a.departure_time.localeCompare(b.departure_time) || a.id.localeCompare(b.id),
+    );
   const next = upcoming[0];
   if (!next) return null;
   const time = next.departure_time.slice(0, 5);

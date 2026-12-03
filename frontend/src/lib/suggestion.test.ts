@@ -55,14 +55,27 @@ describe("todaySuggestion", () => {
 
   it("uses the Jerusalem date, not UTC, around midnight", () => {
     const lateSaturdayUtc = new Date("2026-11-28T22:30:00Z"); // Sunday 00:30 local
-    const s = todaySuggestion([routine({ departure_time: "07:15" })], lateSaturdayUtc);
-    expect(s?.when).toBe("2026-11-29T07:15");
+    const s = todaySuggestion([routine({ departure_time: "01:15" })], lateSaturdayUtc);
+    expect(s?.when).toBe("2026-11-29T01:15");
   });
 
   it("picks the earliest upcoming routine", () => {
     const s = todaySuggestion(
-      [routine({ id: "b", departure_time: "18:00" }), routine({ id: "a", departure_time: "09:00" })],
+      [routine({ id: "b", departure_time: "09:30" }), routine({ id: "a", departure_time: "09:00" })],
       SUNDAY_0800,
+    );
+    expect(s?.routine.id).toBe("a");
+  });
+
+  it("ignores disabled and distant routines", () => {
+    expect(todaySuggestion([routine({ enabled: false, departure_time: "08:30" })], SUNDAY_0800)).toBeNull();
+    expect(todaySuggestion([routine({ departure_time: "11:00" })], SUNDAY_0800)).toBeNull();
+  });
+
+  it("uses the routine id as a deterministic tie-breaker", () => {
+    const s = todaySuggestion(
+      [routine({ id: "z", departure_time: "09:00" }), routine({ id: "a", departure_time: "09:00" })],
+      new Date("2026-11-29T06:30:00Z"),
     );
     expect(s?.routine.id).toBe("a");
   });
