@@ -62,6 +62,16 @@ async def test_home_slot_is_unique_per_user(
     assert homes[0]["address"] == "Allenby 10, Tel Aviv"
 
 
+async def test_home_slot_upsert_preserves_location_id(
+    authed_client: httpx.AsyncClient,
+) -> None:
+    first = (await authed_client.post("/v1/saved-locations", json=PAYLOAD)).json()
+    second = (
+        await authed_client.post("/v1/saved-locations", json={**PAYLOAD, "name": "Renamed"})
+    ).json()
+    assert second["id"] == first["id"]
+
+
 async def test_custom_location_no_slot(authed_client: httpx.AsyncClient) -> None:
     resp = await authed_client.post("/v1/saved-locations", json=CUSTOM_PAYLOAD)
     assert resp.status_code == 201
@@ -143,6 +153,16 @@ async def test_invalid_lat_is_422(authed_client: httpx.AsyncClient) -> None:
         json={**PAYLOAD, "lat": 95.0},
     )
     assert resp.status_code == 422
+
+
+async def test_saved_location_text_is_trimmed(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post(
+        "/v1/saved-locations",
+        json={**PAYLOAD, "name": " Home ", "address": " Dizengoff 1 "},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["name"] == "Home"
+    assert resp.json()["address"] == "Dizengoff 1"
 
 
 async def test_missing_location_is_404(authed_client: httpx.AsyncClient) -> None:
