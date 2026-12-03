@@ -23,9 +23,9 @@ export function Layout() {
         </nav>
         {user && (
           <span className="userbox">
-            <span className="muted small" dir="ltr">
+            <NavLink to="/profile" className="muted small" dir="ltr">
               {user.email}
-            </span>
+            </NavLink>
             <button type="button" className="link" onClick={logout}>
               {he.nav.logout}
             </button>

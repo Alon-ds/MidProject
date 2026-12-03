@@ -52,8 +52,21 @@ export function ChatWindow() {
     }
   }
 
+  function newConversation() {
+    setMessages([]);
+    setConversationId(null);
+    setInput("");
+  }
+
   return (
     <div className="chat">
+      <div className="chat-toolbar">
+        {messages.length > 0 && (
+          <button type="button" className="secondary small" onClick={newConversation}>
+            {he.chat.newConversation}
+          </button>
+        )}
+      </div>
       <div className="chat-log" role="log" aria-live="polite">
         {messages.length === 0 && <p className="muted">{he.chat.welcome}</p>}
         {messages.map((m, i) => (
@@ -112,6 +125,11 @@ export function ChatWindow() {
           {he.chat.send}
         </button>
       </form>
+      {input.length > 0 && (
+        <p className="char-count muted small" aria-live="polite">
+          {input.length}/2000 {he.chat.charCount}
+        </p>
+      )}
     </div>
   );
 }
