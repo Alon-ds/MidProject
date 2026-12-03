@@ -65,4 +65,3 @@ def downgrade() -> None:
     op.drop_column("routines", "enabled")
     op.drop_index("ix_saved_locations_user_slot", table_name="saved_locations")
     op.drop_table("saved_locations")
-

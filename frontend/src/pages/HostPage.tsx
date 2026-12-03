@@ -7,6 +7,7 @@ import { Map } from "../components/Map";
 import { he } from "../i18n/he";
 import { TEL_AVIV_CENTER } from "../lib/places";
 import { formatDateTime, localInputToUtcIso, toLocalInput } from "../lib/time";
+import { AvailabilityCalendar } from "../components/AvailabilityCalendar";
 import type { Booking, Listing, PackageType } from "../types";
 
 interface WindowDraft {
@@ -41,6 +42,7 @@ export function HostPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+  const [confirmPauseId, setConfirmPauseId] = useState<string | null>(null);
 
   const isHost = hasRole("host");
 
@@ -136,9 +138,43 @@ export function HostPage() {
     }
   }
 
-  async function toggle(l: Listing) {
+  function requestToggle(l: Listing) {
+    const hasActiveBookings = (bookings[l.id] ?? []).some(
+      (b) => b.status === "confirmed" || b.status === "in_use" || b.status === "pending",
+    );
+    if (l.state === "active" && hasActiveBookings) {
+      setConfirmPauseId(l.id);
+      return;
+    }
+    void doToggle(l);
+  }
+
+  async function doToggle(l: Listing) {
+    setConfirmPauseId(null);
     try {
       await marketplaceApi.setListingState(l.id, l.state === "active" ? "paused" : "active");
+      await load();
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    }
+  }
+
+  async function deleteWindow(listing: Listing, windowId: string) {
+    const remaining = listing.availability_windows.filter((w) => w.id !== windowId);
+    if (remaining.length === 0) {
+      setLoadError(he.host.cannotDeleteLastWindow);
+      return;
+    }
+    try {
+      await marketplaceApi.updateListingWindows(
+        listing.id,
+        remaining.map((w) => ({
+          start_at: w.start_at,
+          end_at: w.end_at,
+          package_type: w.package_type,
+          price: Number(w.price),
+        })),
+      );
       await load();
     } catch (err) {
       setLoadError(errorMessage(err));
@@ -240,6 +276,39 @@ export function HostPage() {
         </button>
       </form>
 
+      {/* Host booking-request management — approve/reject disabled until backend is available (NEXT-017) */}
+      <section>
+        <h2>{he.host.requests}</h2>
+        <p className="muted small">{he.host.noRequests}</p>
+        {/* Test fixture: demonstrates the pending-request UI shape awaiting NEXT-017 backend */}
+        {([] as Array<{ id: string; driver: string; start_at: string; end_at: string }>).map((req) => (
+          <article key={req.id} className="card" data-testid="booking-request">
+            <header className="card-head">
+              <span className="badge status-UNKNOWN">{he.host.requestPending}</span>
+              <span className="muted small">{he.host.requestDriver}: {req.driver}</span>
+            </header>
+            <p className="muted small">{he.host.requestInterval}: {formatDateTime(req.start_at)} – {formatDateTime(req.end_at)}</p>
+            <div className="booking-actions">
+              <button
+                type="button"
+                disabled
+                title={he.host.requestComingSoon}
+              >
+                {he.host.requestApprove}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled
+                title={he.host.requestComingSoon}
+              >
+                {he.host.requestReject}
+              </button>
+            </div>
+          </article>
+        ))}
+      </section>
+
       <section>
         <h2>{he.host.mine}</h2>
         {loadError && (
@@ -260,15 +329,40 @@ export function HostPage() {
               <p className="muted small" dir="ltr">
                 {l.lat.toFixed(5)}, {l.lon.toFixed(5)}
               </p>
-              <ul className="plain">
-                {l.availability_windows.map((w) => (
-                  <li key={w.id}>
-                    {formatDateTime(w.start_at)} - {formatDateTime(w.end_at)} · {he.listing.package[w.package_type]} ·{" "}
-                    {he.common.shekel}
-                    {Number(w.price).toFixed(2)}
-                  </li>
-                ))}
-              </ul>
+              {(["daily", "nightly", "hourly"] as const).map((pkg) => {
+                const ws = l.availability_windows.filter((w) => w.package_type === pkg);
+                if (ws.length === 0) return null;
+                return (
+                  <div key={pkg} className="window-group">
+                    <h5 className="muted small" style={{ margin: "0.5rem 0 0.25rem" }}>
+                      {he.listing.package[pkg]}
+                    </h5>
+                    <ul className="plain">
+                      {ws.map((w) => (
+                        <li key={w.id} className="window-row-compact">
+                          <span>
+                            {formatDateTime(w.start_at)} – {formatDateTime(w.end_at)} ·{" "}
+                            {he.common.shekel}{Number(w.price).toFixed(2)}
+                          </span>
+                          {l.availability_windows.length > 1 && (
+                            <button
+                              type="button"
+                              className="link small"
+                              aria-label={he.host.removeWindow}
+                              onClick={() => void deleteWindow(l, w.id)}
+                            >
+                              {he.host.removeWindow}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+              {l.availability_windows.length > 0 && (
+                <AvailabilityCalendar windows={l.availability_windows} />
+              )}
               <h4>{he.host.bookings}</h4>
               {(bookings[l.id] ?? []).length === 0 ? (
                 <p className="muted small">{he.host.noBookings}</p>
@@ -283,9 +377,21 @@ export function HostPage() {
                   ))}
                 </ul>
               )}
-              <button type="button" className="secondary" onClick={() => void toggle(l)}>
-                {l.state === "active" ? he.host.pause : he.host.resume}
-              </button>
+              {confirmPauseId === l.id ? (
+                <div className="warning row" role="alertdialog" aria-label={he.host.pauseConfirm}>
+                  <span>{he.host.pauseConfirm}</span>
+                  <button type="button" className="danger" onClick={() => void doToggle(l)}>
+                    {he.common.yes}
+                  </button>
+                  <button type="button" className="secondary" onClick={() => setConfirmPauseId(null)}>
+                    {he.common.no}
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="secondary" onClick={() => requestToggle(l)}>
+                  {l.state === "active" ? he.host.pause : he.host.resume}
+                </button>
+              )}
             </article>
           ))}
         </div>

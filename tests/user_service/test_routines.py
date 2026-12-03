@@ -104,3 +104,68 @@ async def test_routines_require_auth(
     async with async_client(app) as client:
         resp = await client.get("/v1/routines")
     assert resp.status_code == 401
+
+
+async def test_create_routine_v2_fields(authed_client: httpx.AsyncClient) -> None:
+    payload = {
+        **PAYLOAD,
+        "enabled": False,
+        "origin_lat": 32.0700,
+        "origin_lon": 34.7700,
+        "days_of_week": [0, 2, 4],
+        "duration_minutes": 90,
+        "max_budget_agorot": 5000,
+        "radius_m": 600,
+        "parking_kind": "public",
+    }
+    resp = await authed_client.post("/v1/routines", json=payload)
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["enabled"] is False
+    assert body["origin_lat"] == 32.0700
+    assert body["days_of_week"] == [0, 2, 4]
+    assert body["duration_minutes"] == 90
+    assert body["parking_kind"] == "public"
+
+
+async def test_enabled_defaults_to_true(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/routines", json=PAYLOAD)
+    assert resp.status_code == 201
+    assert resp.json()["enabled"] is True
+
+
+async def test_v2_optional_fields_default_to_none(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/routines", json=PAYLOAD)
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["origin_lat"] is None
+    assert body["days_of_week"] is None
+    assert body["duration_minutes"] is None
+
+
+async def test_invalid_parking_kind_is_422(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/routines", json={**PAYLOAD, "parking_kind": "unknown"})
+    assert resp.status_code == 422
+
+
+async def test_days_of_week_deduped_and_sorted(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/routines", json={**PAYLOAD, "days_of_week": [3, 1, 3, 1]})
+    assert resp.status_code == 201
+    assert resp.json()["days_of_week"] == [1, 3]
+
+
+async def test_update_routine_enables_disabled(
+    authed_client: httpx.AsyncClient, routine_of_a: Routine
+) -> None:
+    # First disable it
+    await authed_client.put(
+        f"/v1/routines/{routine_of_a.id}",
+        json={**PAYLOAD, "enabled": False},
+    )
+    # Then re-enable
+    resp = await authed_client.put(
+        f"/v1/routines/{routine_of_a.id}",
+        json={**PAYLOAD, "enabled": True},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is True

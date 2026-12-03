@@ -5,6 +5,7 @@ import type {
   AppealSummary,
   AutofillPackage,
   AssistantResponse,
+  AvailabilityWindowCreate,
   Booking,
   CvRun,
   CvVideo,
@@ -19,6 +20,8 @@ import type {
   Quote,
   Routine,
   RoutineCreate,
+  SavedLocation,
+  SavedLocationCreate,
   TokenResponse,
   User,
   VehicleType,
@@ -131,7 +134,19 @@ export const routinesApi = {
   list: () => http.get<Routine[]>(`${API.users}/v1/routines`).then((r) => r.data),
   create: (body: RoutineCreate) =>
     http.post<Routine>(`${API.users}/v1/routines`, body).then((r) => r.data),
+  update: (id: string, body: RoutineCreate) =>
+    http.put<Routine>(`${API.users}/v1/routines/${id}`, body).then((r) => r.data),
   remove: (id: string) => http.delete(`${API.users}/v1/routines/${id}`).then(() => undefined),
+};
+
+export const savedLocationsApi = {
+  list: () => http.get<SavedLocation[]>(`${API.users}/v1/saved-locations`).then((r) => r.data),
+  create: (body: SavedLocationCreate) =>
+    http.post<SavedLocation>(`${API.users}/v1/saved-locations`, body).then((r) => r.data),
+  update: (id: string, body: SavedLocationCreate) =>
+    http.put<SavedLocation>(`${API.users}/v1/saved-locations/${id}`, body).then((r) => r.data),
+  remove: (id: string) =>
+    http.delete(`${API.users}/v1/saved-locations/${id}`).then(() => undefined),
 };
 
 export const lotsApi = {
@@ -217,6 +232,8 @@ export const marketplaceApi = {
       .then((r) => r.data),
   cancelBooking: (id: string) =>
     http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/cancel`).then((r) => r.data),
+  updateListingWindows: (id: string, windows: AvailabilityWindowCreate[]) =>
+    http.put<Listing>(`${API.marketplace}/v1/listings/${id}`, { availability_windows: windows }).then((r) => r.data),
 };
 
 export const assistantApi = {
@@ -235,10 +252,14 @@ export const appealsApi = {
   meta: () => http.get<AppealsMeta>(`${appealsBase}/meta`).then((r) => r.data),
   list: () => http.get<AppealSummary[]>(appealsBase).then((r) => r.data),
   get: (id: string) => http.get<Appeal>(`${appealsBase}/${id}`).then((r) => r.data),
-  upload: (file: File) => {
+  upload: (file: File, onProgress?: (pct: number) => void) => {
     const form = new FormData();
     form.append("file", file);
-    return http.post<Appeal>(appealsBase, form).then((r) => r.data);
+    return http.post<Appeal>(appealsBase, form, {
+      onUploadProgress: onProgress
+        ? (e) => { if (e.total) onProgress(Math.round((e.loaded / e.total) * 100)); }
+        : undefined,
+    }).then((r) => r.data);
   },
   retryExtraction: (id: string) =>
     http.post<Appeal>(`${appealsBase}/${id}/extract`).then((r) => r.data),

@@ -36,6 +36,7 @@ export function BookingPage() {
   const [conflict, setConflict] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [busyCancel, setBusyCancel] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   // One idempotency key per quote, stable across retries of the same confirm.
   const keyRef = useRef<{ quoteId: string; key: string } | null>(null);
@@ -236,14 +237,26 @@ export function BookingPage() {
           </dl>
           {errorBox}
           {phase === "confirmed" && (
-            <div className="row">
-              <a className="btn" href={navigateUrl(booking.nav_lat, booking.nav_lon)} target="_blank" rel="noreferrer">
-                {he.booking.navigate}
-              </a>
-              <button type="button" className="danger" disabled={busyCancel} onClick={() => void cancel()}>
-                {he.booking.cancelBooking}
-              </button>
-            </div>
+            confirmCancel ? (
+              <div className="warning row" role="alertdialog" aria-label={he.bookings.cancelConfirm}>
+                <span>{he.bookings.cancelConfirm}</span>
+                <button type="button" className="danger" disabled={busyCancel} onClick={() => { setConfirmCancel(false); void cancel(); }}>
+                  {he.common.yes}
+                </button>
+                <button type="button" className="secondary" onClick={() => setConfirmCancel(false)}>
+                  {he.common.no}
+                </button>
+              </div>
+            ) : (
+              <div className="row">
+                <a className="btn" href={navigateUrl(booking.nav_lat, booking.nav_lon)} target="_blank" rel="noreferrer">
+                  {he.booking.navigate}
+                </a>
+                <button type="button" className="danger" disabled={busyCancel} onClick={() => setConfirmCancel(true)}>
+                  {he.booking.cancelBooking}
+                </button>
+              </div>
+            )
           )}
           <Link to="/">{he.booking.backToSearch}</Link>
         </div>

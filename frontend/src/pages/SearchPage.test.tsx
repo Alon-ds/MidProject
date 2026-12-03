@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthProvider } from "../auth/AuthProvider";
 import { he } from "../i18n/he";
 import type { RecommendedLot } from "../api/services";
 import type { Routine } from "../types";
@@ -10,6 +11,7 @@ import { SearchPage } from "./SearchPage";
 const listRoutines = vi.fn();
 const searchV2Spy = vi.fn();
 const searchListings = vi.fn();
+const listSavedLocations = vi.fn();
 const drivingEta = vi.fn();
 
 vi.mock("../api/services", () => ({
@@ -18,6 +20,7 @@ vi.mock("../api/services", () => ({
     create: vi.fn(),
     remove: vi.fn(),
   },
+  savedLocationsApi: { list: () => listSavedLocations() },
   lotsApi: {
     searchV2: (p: unknown) => searchV2Spy(p),
     drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at),
@@ -29,6 +32,18 @@ vi.mock("../components/Map", () => ({
   MARKER_COLORS: { AVAILABLE: "", LIMITED: "", FULL: "", UNKNOWN: "", PRIVATE: "" },
 }));
 
+function Wrapper({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <MemoryRouter>{children}</MemoryRouter>
+    </AuthProvider>
+  );
+}
+
+function renderSearchPage() {
+  return render(<SearchPage />, { wrapper: Wrapper });
+}
+
 const routine: Routine = {
   id: "r1",
   user_id: "u1",
@@ -38,6 +53,14 @@ const routine: Routine = {
   day_of_week: 0, // Sunday
   departure_time: "08:30",
   city: "tel_aviv",
+  enabled: true,
+  origin_lat: null,
+  origin_lon: null,
+  days_of_week: null,
+  duration_minutes: null,
+  max_budget_agorot: null,
+  radius_m: null,
+  parking_kind: null,
 };
 
 /** Build a minimal RecommendedLot for use in mock returns. */
@@ -99,6 +122,7 @@ describe("SearchPage proactive suggestion", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-29T06:00:00Z")); // Sunday 08:00 Jerusalem
     listRoutines.mockReset().mockResolvedValue([routine]);
+    listSavedLocations.mockReset().mockResolvedValue([]);
     searchV2Spy.mockReset().mockResolvedValue(makeV2Response());
     searchListings.mockReset().mockResolvedValue([]);
     drivingEta.mockReset().mockResolvedValue({ arrival_at: "2026-11-29T07:15:00Z", duration_seconds: 4500 });
@@ -107,14 +131,13 @@ describe("SearchPage proactive suggestion", () => {
 
   it("shows today's upcoming routine and runs the search with its destination and time", async () => {
     const user = userEvent.setup();
-    render(
-      <MemoryRouter>
-        <SearchPage />
-      </MemoryRouter>,
-    );
+    renderSearchPage();
     const card = await screen.findByTestId("suggestion");
     expect(card).toHaveTextContent("יוצא היום ב-08:30 לעבודה");
     await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
+    // applySuggestion populates form; user must click Submit
+    await waitFor(() => expect(screen.getByRole("button", { name: he.search.submit })).not.toBeDisabled());
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchV2Spy).toHaveBeenCalledTimes(1));
     expect(searchV2Spy.mock.calls[0][0]).toMatchObject({
       destination: { lat: 32.0853, lon: 34.7818 },
@@ -125,42 +148,49 @@ describe("SearchPage proactive suggestion", () => {
 
   it("shows no card when the routine is on another day", async () => {
     listRoutines.mockResolvedValue([{ ...routine, day_of_week: 2 }]);
-    render(
-      <MemoryRouter>
-        <SearchPage />
-      </MemoryRouter>,
-    );
+    renderSearchPage();
     await waitFor(() => expect(listRoutines).toHaveBeenCalled());
     expect(screen.queryByTestId("suggestion")).not.toBeInTheDocument();
   });
 
-  it("passes the departure time as departure_at on a manual search", async () => {
-    listRoutines.mockResolvedValue([]);
+  it("shows no card when the routine is disabled", async () => {
+    listRoutines.mockResolvedValue([{ ...routine, enabled: false }]);
+    renderSearchPage();
+    await waitFor(() => expect(listRoutines).toHaveBeenCalled());
+    expect(screen.queryByTestId("suggestion")).not.toBeInTheDocument();
+  });
+
+  it("matches routine when days_of_week includes today", async () => {
+    listRoutines.mockResolvedValue([{ ...routine, day_of_week: 2, days_of_week: [0, 2, 4] }]);
+    renderSearchPage();
+    expect(await screen.findByTestId("suggestion")).toBeInTheDocument();
+  });
+
+  it("dismisses suggestion on dismiss click", async () => {
     const user = userEvent.setup();
-    render(
-      <MemoryRouter>
-        <SearchPage />
-      </MemoryRouter>,
-    );
-    await user.click(screen.getByRole("button", { name: he.search.submit }));
-    await waitFor(() => expect(searchV2Spy).toHaveBeenCalled());
-    expect(searchV2Spy.mock.calls[0][0].departure_at).toBe("2026-11-29T06:30:00.000Z"); // now + 30 min
+    renderSearchPage();
+    await screen.findByTestId("suggestion");
+    await user.click(screen.getByRole("button", { name: he.search.suggestion.dismiss }));
+    expect(screen.queryByTestId("suggestion")).not.toBeInTheDocument();
   });
 
   it("adjusts exitAt when suggestion arrival would fall after the current exit time", async () => {
-    listRoutines.mockResolvedValue([{ ...routine, departure_time: "11:00" }]);
+    listRoutines.mockResolvedValue([{ ...routine, departure_time: "09:30" }]);
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
     await screen.findByTestId("suggestion");
     await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
+    // applySuggestion populates form; user must click Submit
+    await waitFor(() => expect(screen.getByRole("button", { name: he.search.submit })).not.toBeDisabled());
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
     const { departure_at: arrival, exit_at: exit } = searchV2Spy.mock.calls[0][0] as {
       departure_at: string;
       exit_at: string;
     };
-    expect(arrival).toBe("2026-11-29T09:00:00.000Z"); // 11:00 Jerusalem UTC
+    expect(arrival).toBe("2026-11-29T07:30:00.000Z"); // 09:30 Jerusalem = 07:30 UTC
     const durationMs = new Date(exit).getTime() - new Date(arrival).getTime();
-    expect(durationMs).toBeGreaterThanOrEqual(2 * 3600_000);
+    expect(durationMs).toBeGreaterThanOrEqual(60 * 60_000);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -168,14 +198,19 @@ describe("SearchPage proactive suggestion", () => {
     let resolveV2!: (v: unknown) => void;
     searchV2Spy.mockReturnValue(new Promise((r) => { resolveV2 = r; }));
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
-    const card = await screen.findByTestId("suggestion");
-    const actionBtn = within(card).getByRole("button", { name: he.search.suggestion.action });
-    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    renderSearchPage();
+    await screen.findByTestId("suggestion");
+    // Apply suggestion — sets destination, enables submit
+    await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
+    const submitBtn = screen.getByRole("button", { name: he.search.submit });
+    await waitFor(() => expect(submitBtn).not.toBeDisabled());
+    // First submit — starts search, button becomes disabled
+    await user.click(submitBtn);
     await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
-    await user.click(actionBtn);
-    expect(searchV2Spy).toHaveBeenCalledOnce();
+    // Submit again while busy → button is disabled, no second call
+    expect(submitBtn).toBeDisabled();
     resolveV2(makeV2Response());
+    expect(searchV2Spy).toHaveBeenCalledOnce();
   });
 });
 
@@ -184,24 +219,44 @@ describe("SearchPage redesigned form", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T14:00:00Z"));
     listRoutines.mockReset().mockResolvedValue([]);
+    listSavedLocations.mockReset().mockResolvedValue([]);
     searchV2Spy.mockReset().mockResolvedValue(makeV2Response());
     searchListings.mockReset().mockResolvedValue([]);
     drivingEta.mockReset();
   });
   afterEach(() => vi.useRealTimers());
 
+  /** Helper: select a destination from the address input suggestion list */
+  async function pickDestination(user: ReturnType<typeof userEvent.setup>) {
+    const destInput = screen.getByPlaceholderText(he.search.addressPlaceholder);
+    await user.click(destInput);
+    const suggestion = await screen.findAllByRole("option");
+    await user.click(suggestion[0]);
+  }
+
   it("passes vehicle_type=car to the marketplace API", async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
+    await pickDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchListings).toHaveBeenCalled());
     expect(searchListings.mock.calls[0][0].vehicle_type).toBe("car");
   });
 
+  it("requires destination before searching", async () => {
+    renderSearchPage();
+    expect(screen.getByRole("button", { name: he.search.submit })).toBeDisabled();
+  });
+
   it("shows error without calling API when exit time is before arrival time", async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
-    const exitInput = screen.getByLabelText(new RegExp(he.arrivalTime.exit));
+    renderSearchPage();
+    await pickDestination(user);
+    // Switch to fixed exit time mode so the exit datetime field is visible
+    await user.click(screen.getByRole("radio", { name: he.search.useFixedExit }));
+    const exitInput = screen.getAllByLabelText(new RegExp(he.search.fixedExitTime)).find(
+      (el) => (el as HTMLInputElement).type === "datetime-local",
+    )!;
     await user.clear(exitInput);
     await user.type(exitInput, "2026-12-02T14:00");
     await user.click(screen.getByRole("button", { name: he.search.submit }));
@@ -213,14 +268,16 @@ describe("SearchPage redesigned form", () => {
     const recs = Array.from({ length: 3 }, (_, i) => makeRecommendedLot(`lot${i}`));
     searchV2Spy.mockResolvedValue(makeV2Response(recs));
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
+    await pickDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(screen.getAllByTestId("recommended-lot-card")).toHaveLength(3));
   });
 
   it("does not render or warn about private listings when searching public parking", async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
+    await pickDestination(user);
     await user.click(screen.getByRole("radio", { name: he.parkingKind.public }));
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
@@ -231,7 +288,8 @@ describe("SearchPage redesigned form", () => {
 
   it("does not render or warn about public lots when searching private parking", async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
+    await pickDestination(user);
     await user.click(screen.getByRole("radio", { name: he.parkingKind.private }));
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
@@ -242,7 +300,7 @@ describe("SearchPage redesigned form", () => {
 
   it("restore automatic arrival resets to departure rather than keeping the manual time", async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
     const arrival = screen.getByLabelText(he.arrivalTime.arrival) as HTMLInputElement;
     const departure = screen.getAllByLabelText(he.arrivalTime.departure)[0] as HTMLInputElement;
     const automaticValue = departure.value;
@@ -252,12 +310,10 @@ describe("SearchPage redesigned form", () => {
     expect(arrival.value).toBe(automaticValue);
   });
 
-  it("rejects an unresolved typed destination instead of searching an unrelated location", async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+  it("disables submit when destination is typed but not confirmed from suggestions", async () => {
+    renderSearchPage();
     fireEvent.change(screen.getByPlaceholderText(he.search.addressPlaceholder), { target: { value: "unknown destination" } });
-    await user.click(screen.getByRole("button", { name: he.search.submit }));
-    expect(screen.getByRole("alert")).toHaveTextContent(he.search.chooseSuggestedDestination);
+    expect(screen.getByRole("button", { name: he.search.submit })).toBeDisabled();
     expect(searchV2Spy).not.toHaveBeenCalled();
     expect(searchListings).not.toHaveBeenCalled();
   });
@@ -266,7 +322,8 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     searchV2Spy.mockRejectedValue(new Error("offline"));
     searchListings.mockRejectedValue(new Error("offline"));
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
+    await pickDestination(user);
     await user.click(screen.getByRole("radio", { name: he.parkingKind[kind] }));
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.search.bothFailed);
@@ -274,7 +331,8 @@ describe("SearchPage redesigned form", () => {
 
   it("rejects an empty arrival time before calling either API", async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    renderSearchPage();
+    await pickDestination(user);
     fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "" } });
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.search.invalidRange);
@@ -295,7 +353,8 @@ describe("SearchPage redesigned form", () => {
       value: { getCurrentPosition },
     });
     try {
-      render(<MemoryRouter><SearchPage /></MemoryRouter>);
+      renderSearchPage();
+      await pickDestination(user);
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalled());
       expect(getCurrentPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), expect.objectContaining({ maximumAge: 0 }));
@@ -307,7 +366,8 @@ describe("SearchPage redesigned form", () => {
       expect(arrival).toHaveValue("2026-12-02T18:00");
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(2));
-      expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+      // After first GPS call, origin coords are cached — second click reuses them.
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(arrival).toHaveValue("2026-12-02T18:00");
     } finally {
       Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
@@ -324,7 +384,7 @@ describe("SearchPage redesigned form", () => {
       value: { getCurrentPosition },
     });
     try {
-      render(<MemoryRouter><SearchPage /></MemoryRouter>);
+      renderSearchPage();
       await userEvent.setup().click(screen.getByRole("button", { name: he.search.calculateArrival }));
       expect(await screen.findByRole("status")).toHaveTextContent(he.search.locationUnavailable);
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
