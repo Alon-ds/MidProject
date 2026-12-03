@@ -434,6 +434,5 @@ export interface SearchFormState {
   durationMinutes: number; // used when exitTimeFixed is false
   radiusM: number;
   maxPrice: string;
-  vehicleType: VehicleType;
   parkingKind: ParkingKind;
 }

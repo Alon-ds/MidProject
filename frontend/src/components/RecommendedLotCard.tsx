@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { he } from "../i18n/he";
 import { navigateUrl } from "../lib/places";
-import type { RecommendedLot } from "../types";
+import type { RecommendedLot } from "../api/services";
 import { statusLabel } from "./LotCard";
 
 function formatMinutes(seconds: number | null): string {
@@ -29,83 +29,91 @@ function formatPrice(total_agorot: number | null, status: string): string {
 }
 
 interface Props {
-  rec: RecommendedLot;
+  lot: RecommendedLot;
+  rank: number;
   selected?: boolean;
-  onSelect?: (id: string) => void;
+  onSelect?: () => void;
 }
 
-export function RecommendedLotCard({ rec, selected, onSelect }: Props) {
+export function RecommendedLotCard({ lot, rank, selected, onSelect }: Props) {
   const [showTariffs, setShowTariffs] = useState(false);
 
   return (
     <article
       className={`card lot recommended-lot ${selected ? "selected" : ""}`}
       data-testid="recommended-lot-card"
-      onClick={() => onSelect?.(rec.lot_id)}
+      onClick={onSelect}
       style={{ cursor: onSelect ? "pointer" : undefined }}
     >
       <header className="card-head">
-        <h3>{rec.name}</h3>
-        <span className={`badge status-${rec.availability.tier}`}>
-          {statusLabel(rec.availability.tier)}
+        <span className="rank-badge">{rank}</span>
+        <h3>{lot.name}</h3>
+        <span className={`badge status-${lot.availability.tier}`}>
+          {statusLabel(lot.availability.tier)}
         </span>
       </header>
 
-      {rec.availability.is_stale && (
+      {lot.availability.is_stale && (
         <p className="warning" role="alert">
-          <strong>⚠ {he.lot.stale}</strong>{" "}
-          {he.lot.staleDetail(rec.availability.freshness_minutes)}
+          <strong>&#x26A0; {he.lot.stale}</strong>{" "}
+          {he.lot.staleDetail(lot.availability.freshness_minutes)}
         </p>
       )}
-      {rec.availability.source === "forecast" && (
+      {lot.availability.source === "forecast" && (
         <p className="note">
           <strong>{he.lot.forecast}</strong>: {he.lot.forecastDetail}
         </p>
       )}
-      {rec.availability.source === "sample" && (
+      {lot.availability.source === "sample" && (
         <p className="note">
           <span className="badge sample">{he.lot.sample}</span> {he.lot.sampleDetail}
         </p>
       )}
-      {rec.availability.source === "none" && <p className="note">{he.lot.unknownSource}</p>}
-      {!rec.availability.is_stale &&
-        rec.availability.source === "live" &&
-        rec.availability.freshness_minutes !== null && (
+      {lot.availability.source === "none" && <p className="note">{he.lot.unknownSource}</p>}
+      {!lot.availability.is_stale &&
+        lot.availability.source === "live" &&
+        lot.availability.freshness_minutes !== null && (
           <p className="muted small">
-            {he.lot.live} · {he.lot.freshness(rec.availability.freshness_minutes)}
+            {he.lot.live} &middot; {he.lot.freshness(lot.availability.freshness_minutes)}
           </p>
         )}
 
       <dl className="facts">
-        {rec.address && (
+        {lot.address && (
           <>
             <dt>{he.lot.address}</dt>
-            <dd>{rec.address}</dd>
+            <dd>{lot.address}</dd>
           </>
         )}
         <dt>{he.lot.drivingDuration}</dt>
-        <dd>{rec.driving.status === "exact" ? formatMinutes(rec.driving.duration_seconds) : he.lot.routeUnavailable}</dd>
+        <dd>{lot.driving.status === "exact" ? formatMinutes(lot.driving.duration_seconds) : he.lot.routeUnavailable}</dd>
         <dt>{he.lot.walkingDuration}</dt>
-        <dd>{rec.walking.status === "exact" ? formatMinutes(rec.walking.duration_seconds) : he.lot.routeUnavailable}</dd>
+        <dd>{lot.walking.status === "exact" ? formatMinutes(lot.walking.duration_seconds) : he.lot.routeUnavailable}</dd>
         <dt>{he.lot.parkingArrival}</dt>
-        <dd dir="ltr">{formatTime(rec.parking_arrival_at)}</dd>
+        <dd dir="ltr">{formatTime(lot.parking_arrival_at)}</dd>
         <dt>{he.lot.destArrival}</dt>
-        <dd dir="ltr">{formatTime(rec.destination_arrival_at)}</dd>
+        <dd dir="ltr">{formatTime(lot.destination_arrival_at)}</dd>
         <dt>{he.lot.totalCost}</dt>
-        <dd className="price">{formatPrice(rec.price.total_agorot, rec.price.status)}</dd>
-        {rec.price.breakdown_note && (
-          <>
-            <dt></dt>
-            <dd className="muted small">{rec.price.breakdown_note}</dd>
-          </>
-        )}
-        {rec.ranking.reason && (
-          <>
-            <dt>{he.lot.recommendReason}</dt>
-            <dd className="muted small">{rec.ranking.reason}</dd>
-          </>
-        )}
+        <dd className="price">{formatPrice(lot.price.total_agorot, lot.price.status)}</dd>
+        <dt>{he.lot.distance}</dt>
+        <dd dir="ltr">{Math.round(lot.distance_m)} {he.common.meters}</dd>
       </dl>
+
+      {lot.ranking.reasons.length > 0 && (
+        <ul className="reasons small muted">
+          {lot.ranking.reasons.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      )}
+
+      {lot.ranking.limitations.length > 0 && (
+        <ul className="limitations small warning-text">
+          {lot.ranking.limitations.map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
+      )}
 
       <div className="booking-actions">
         <button
@@ -117,7 +125,7 @@ export function RecommendedLotCard({ rec, selected, onSelect }: Props) {
         </button>
         <a
           className="btn secondary"
-          href={navigateUrl(rec.lat, rec.lon)}
+          href={navigateUrl(lot.lat, lot.lon)}
           target="_blank"
           rel="noreferrer"
           onClick={(e) => e.stopPropagation()}

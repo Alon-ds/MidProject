@@ -36,6 +36,85 @@ export interface SearchParams {
   vehicle_type?: VehicleType;
 }
 
+export interface CoordV2 {
+  lat: number;
+  lon: number;
+}
+
+export interface SearchRequestV2 {
+  destination: CoordV2;
+  origin?: CoordV2 | null;
+  departure_at?: string | null;
+  arrival_at?: string | null;
+  exit_at?: string | null;
+  duration_minutes?: number | null;
+  radius_m?: number;
+  city?: string;
+  max_total_agorot?: number | null;
+  parking_kind?: "public" | "private" | "both";
+  routing_enabled?: boolean;
+}
+
+export interface JourneyLeg {
+  duration_seconds: number | null;
+  status: "exact" | "unavailable";
+  provider: string | null;
+}
+
+export interface PriceEstimate {
+  total_agorot: number | null;
+  status: "exact" | "unavailable";
+  billed_hours: number | null;
+  capped_by_daily_maximum: boolean;
+  unavailable_reason: string | null;
+}
+
+export interface AvailabilityEvidence {
+  tier: "AVAILABLE" | "LIMITED" | "FULL" | "CLOSED" | "UNKNOWN";
+  source: "live" | "forecast" | "sample" | "none";
+  is_stale: boolean;
+  freshness_minutes: number | null;
+  confidence: number;
+}
+
+export interface RankingExplanation {
+  score: number;
+  availability_score: number;
+  price_score: number;
+  drive_score: number;
+  walk_score: number;
+  distance_score: number;
+  reasons: string[];
+  missing: string[];
+  limitations: string[];
+}
+
+export interface RecommendedLot {
+  lot_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  address: string | null;
+  parking_arrival_at: string | null;
+  destination_arrival_at: string | null;
+  driving: JourneyLeg;
+  walking: JourneyLeg;
+  price: PriceEstimate;
+  availability: AvailabilityEvidence;
+  distance_m: number;
+  ranking: RankingExplanation;
+}
+
+export interface SearchResponseV2 {
+  recommendations: RecommendedLot[];
+  total_candidates: number;
+  shortlisted: number;
+  routing_active: boolean;
+  generated_at: string;
+  constraint_messages: string[];
+  degradation_messages: string[];
+}
+
 export const usersApi = {
   devLogin: (email: string, roles: string[]) =>
     http.post<TokenResponse>(`${API.users}/auth/dev-login`, { email, roles }).then((r) => r.data),
@@ -70,8 +149,16 @@ export const savedLocationsApi = {
 };
 
 export const lotsApi = {
+  drivingEta: (origin: { lat: number; lon: number }, destination: { lat: number; lon: number }, departure_at: string) =>
+    http.post<{ arrival_at: string; duration_seconds: number }>(`${API.lots}/v1/navigation/driving-eta`, {
+      origin,
+      destination,
+      departure_at,
+    }).then((r) => r.data),
   search: (p: SearchParams) =>
     http.get<LotSearchResult>(`${API.lots}/v1/lots/search`, { params: p }).then((r) => r.data),
+  searchV2: (body: SearchRequestV2) =>
+    http.post<SearchResponseV2>(`${API.lots}/v1/lots/search/v2`, body).then((r) => r.data),
   get: (id: string) =>
     http.get<Lot>(`${API.lots}/v1/lots/${encodeURIComponent(id)}`).then((r) => r.data),
   configureGate: (id: string, body: { capacity: number; occupied: number; cv_enabled?: boolean }) =>

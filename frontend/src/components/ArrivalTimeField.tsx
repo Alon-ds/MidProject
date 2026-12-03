@@ -15,6 +15,10 @@ export interface ArrivalTimeFieldProps {
   etaSeconds?: number | null;
 }
 
+// Departure, arrival and exit times for the search form.
+// The arrival field is controlled by `arrivalAt`. Typing in it marks the value as
+// manual; "restore auto" clears the manual flag. This component never computes an
+// ETA itself, so an auto-ETA update cannot overwrite a manual arrival.
 export function ArrivalTimeField({
   departureAt,
   arrivalAt,

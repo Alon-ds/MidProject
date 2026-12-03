@@ -35,6 +35,7 @@ describe("AddressInput", () => {
     expect(onChange).toHaveBeenLastCalledWith(DIZN, null);
   });
 
+
   it("shows dropdown suggestions when the user types a known place substring", async () => {
     const user = userEvent.setup();
     render(<AddressInput value="" onChange={vi.fn()} />);
