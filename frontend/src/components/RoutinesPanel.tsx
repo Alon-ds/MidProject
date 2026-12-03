@@ -9,25 +9,6 @@ import type { Routine } from "../types";
 
 const t = he.routines;
 const CUSTOM = "custom";
-const DISABLED_KEY = "j4p_disabled_routines";
-
-function loadDisabled(): Set<string> {
-  try {
-    const raw = localStorage.getItem(DISABLED_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveDisabled(ids: Set<string>): void {
-  try {
-    localStorage.setItem(DISABLED_KEY, JSON.stringify([...ids]));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
 interface EditState {
   id: string;
   label: string;
@@ -55,14 +36,24 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [disabled, setDisabled] = useState<Set<string>>(() => loadDisabled());
-
-  function toggleDisabled(id: string) {
-    const next = new Set(disabled);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setDisabled(next);
-    saveDisabled(next);
+  async function toggleDisabled(routine: Routine) {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await routinesApi.update(routine.id, {
+        label: routine.label,
+        destination_lat: routine.destination_lat,
+        destination_lon: routine.destination_lon,
+        day_of_week: routine.day_of_week,
+        departure_time: routine.departure_time.slice(0, 5),
+        enabled: !routine.enabled,
+      });
+      onChange(routines.map((r) => (r.id === updated.id ? updated : r)));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function startEdit(r: Routine) {
@@ -104,6 +95,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
         destination_lon: dest.lon,
         day_of_week: Number(editing.day),
         departure_time: editing.time,
+        enabled: routines.find((r) => r.id === editing.id)?.enabled ?? true,
       });
       onChange(routines.map((r) => (r.id === updated.id ? updated : r)));
       setEditing(null);
@@ -127,6 +119,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
         destination_lon: dest.lon,
         day_of_week: Number(day),
         departure_time: time,
+        enabled: true,
       });
       onChange([...routines, created]);
       setLabel("");
@@ -147,6 +140,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
         destination_lon: r.destination_lon,
         day_of_week: r.day_of_week,
         departure_time: r.departure_time.slice(0, 5),
+        enabled: r.enabled,
       });
       onChange([...routines, created]);
     } catch (err) {
@@ -178,7 +172,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
       {sorted.length === 0 && !loadError && <p className="muted small">{t.none}</p>}
       <ul className="plain">
         {sorted.map((r) => {
-          const isDisabled = disabled.has(r.id);
+          const isDisabled = !r.enabled;
           return (
             <li
               className="routine-row"
@@ -202,7 +196,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
                 <button type="button" className="link" onClick={() => void duplicate(r)} disabled={busy}>
                   {t.duplicate}
                 </button>
-                <button type="button" className="link" onClick={() => toggleDisabled(r.id)}>
+                <button type="button" className="link" onClick={() => void toggleDisabled(r)} disabled={busy}>
                   {isDisabled ? t.enable : t.disable}
                 </button>
                 {confirmDeleteId === r.id ? (

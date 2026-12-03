@@ -23,6 +23,18 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SavedLocation(Base):
+    __tablename__ = "saved_locations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    key: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    address: Mapped[str] = mapped_column(String)
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+
+
 class Routine(Base):
     __tablename__ = "routines"
 
@@ -35,6 +47,7 @@ class Routine(Base):
     dest_lat: Mapped[float] = mapped_column(Float)
     dest_lon: Mapped[float] = mapped_column(Float)
     city: Mapped[str] = mapped_column(String, default=DEFAULT_CITY)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
 
 class Trip(Base):
