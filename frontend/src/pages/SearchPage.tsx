@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
+import type { SearchResponseV2 } from "../api/services";
 import { AddressInput } from "../components/AddressInput";
 import { ArrivalTimeField } from "../components/ArrivalTimeField";
 import { ListingCard } from "../components/ListingCard";
 import { LotCard } from "../components/LotCard";
 import { RoutinesPanel } from "../components/RoutinesPanel";
+import { RecommendedLotCard } from "../components/RecommendedLotCard";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
 import { he } from "../i18n/he";
@@ -53,6 +55,8 @@ export function SearchPage() {
   const [routinesError, setRoutinesError] = useState<string | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [v2Results, setV2Results] = useState<SearchResponseV2 | null>(null);
+  const [origin, setOrigin] = useState<{ lat: number; lon: number } | null>(null);
 
   // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
@@ -104,6 +108,7 @@ export function SearchPage() {
       );
       locationResolved = true;
       const origin = { lat: position.coords.latitude, lon: position.coords.longitude };
+      setOrigin(origin);
       const route = await lotsApi.drivingEta(origin, dest, localInputToUtcIso(form.departureAt));
       setForm((current) => current.arrivalIsManual ? current : {
         ...current,
@@ -165,8 +170,33 @@ export function SearchPage() {
     setBusy(true);
     setError(null);
     setSelected(null);
+    setV2Results(null);
     const startAt = localInputToUtcIso(arrivalLocal);
     const endAt = localInputToUtcIso(exitLocal);
+
+    if (parkingKind === "public" && typeof lotsApi.searchV2 === "function") {
+      try {
+        const v2 = await lotsApi.searchV2({
+          destination: { lat: target.lat, lon: target.lon },
+          origin,
+          departure_at: localInputToUtcIso(form.departureAt),
+          arrival_at: startAt,
+          exit_at: endAt,
+          duration_minutes: Math.ceil((exitMs - arrivalMs) / 60_000),
+          radius_m: form.radiusM,
+          max_total_agorot: form.maxPrice !== "" ? Math.round(Number(form.maxPrice) * 100) : null,
+          parking_kind: "public",
+          routing_enabled: origin !== null,
+        });
+        setV2Results(v2);
+        setBusy(false);
+        return;
+      } catch (reason) {
+        setError(`${he.search.bothFailed} ${errorMessage(reason)}`);
+        setBusy(false);
+        return;
+      }
+    }
     const base = {
       lat: target.lat,
       lon: target.lon,
@@ -242,6 +272,17 @@ export function SearchPage() {
             {he.search.suggestion.action}
           </button>
         </div>
+      )}
+      {v2Results && (
+        <section className="stack" aria-label="recommended parking">
+          {v2Results.recommendations.length === 0 ? (
+            <p className="muted">לא נמצאו חניונים מתאימים</p>
+          ) : (
+            v2Results.recommendations.map((lot, index) => (
+              <RecommendedLotCard key={lot.lot_id} lot={lot} rank={index + 1} />
+            ))
+          )}
+        </section>
       )}
       <form className="card stack search-form" onSubmit={onSubmit}>
         <h1>{he.search.title}</h1>
