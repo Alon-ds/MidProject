@@ -18,6 +18,7 @@ interface Props {
   value: OriginCoords | null;
   onChange: (origin: OriginCoords | null) => void;
   onChooseMap: () => void;
+  mapPicking: boolean;
 }
 
 type Mode = "idle" | "locating" | "manual";
@@ -29,7 +30,7 @@ function geoErrorLabel(kind: string): string {
   return he.origin.unavailable;
 }
 
-export function OriginSelector({ value, onChange, onChooseMap }: Props) {
+export function OriginSelector({ value, onChange, onChooseMap, mapPicking }: Props) {
   const [mode, setMode] = useState<Mode>("idle");
   const [manualText, setManualText] = useState("");
   const [geoError, setGeoError] = useState<string | null>(null);
@@ -38,6 +39,7 @@ export function OriginSelector({ value, onChange, onChooseMap }: Props) {
   const savedLocations = listSavedLocations().filter((l) => l.key === "home" || l.key === "work");
 
   async function requestGps() {
+    if (mapPicking) return;
     const request = ++gpsRequest.current;
     setMode("locating");
     setGeoError(null);
@@ -103,7 +105,7 @@ export function OriginSelector({ value, onChange, onChooseMap }: Props) {
             type="button"
             className="secondary"
             onClick={requestGps}
-            disabled={mode === "locating"}
+            disabled={mapPicking || mode === "locating"}
             aria-busy={mode === "locating"}
           >
             {mode === "locating" ? he.origin.locating : he.origin.currentLocation}
@@ -113,18 +115,20 @@ export function OriginSelector({ value, onChange, onChooseMap }: Props) {
               key={loc.key}
               type="button"
               className="secondary"
+              disabled={mapPicking}
               onClick={() => selectSavedLocation(loc.key)}
               title={loc.address}
             >
               {loc.name}
             </button>
           ))}
-          <button type="button" className="secondary" onClick={chooseMap}>
+          <button type="button" className="secondary" onClick={chooseMap} disabled={mapPicking}>
             {he.origin.mapPin}
           </button>
           <button
             type="button"
             className="secondary"
+            disabled={mapPicking}
             onClick={() => {
               gpsRequest.current += 1;
               setGeoError(null);
@@ -140,7 +144,7 @@ export function OriginSelector({ value, onChange, onChooseMap }: Props) {
           {geoError}
         </p>
       )}
-      {mode === "manual" && !value && (
+      {mode === "manual" && !value && !mapPicking && (
         <AddressInput
           value={manualText}
           ariaLabel={he.origin.label}

@@ -261,6 +261,7 @@ export function SearchPage() {
             if (mapPinTarget === "origin") cancelMapSelection();
           }}
           onChooseMap={() => startMapSelection("origin")}
+          mapPicking={mapPinTarget === "origin"}
         />
         {/* Field 3: Destination */}
         <label>

@@ -20,7 +20,10 @@ vi.mock("../api/services", () => ({
 }));
 vi.mock("../components/Map", () => ({
   Map: ({ onMapClick }: { onMapClick?: (lat: number, lon: number) => void }) => (
-    <button type="button" data-testid="map" onClick={() => onMapClick?.(32.05, 34.76)}>Map fixture</button>
+    <div>
+      <button type="button" data-testid="map" onClick={() => onMapClick?.(32.05, 34.76)}>Map fixture</button>
+      <button type="button" data-testid="map-other" onClick={() => onMapClick?.(32.09, 34.8)}>Other point</button>
+    </div>
   ),
   MARKER_COLORS: { AVAILABLE: "", LIMITED: "", FULL: "", UNKNOWN: "", PRIVATE: "" },
 }));
@@ -154,8 +157,14 @@ describe("SearchPage redesigned form", () => {
     await user.click(screen.getByRole("button", { name: he.search.confirmMapLocation }));
     expect(screen.getByPlaceholderText(he.search.addressPlaceholder)).toHaveValue(he.search.pickOnMap);
     await user.click(screen.getByRole("button", { name: he.origin.mapPin }));
-    await user.click(screen.getByTestId("map"));
+    expect(screen.getByRole("button", { name: he.search.confirmMapLocation })).toBeDisabled();
+    await user.click(screen.getByTestId("map-other"));
     await user.click(screen.getByRole("button", { name: he.common.cancel }));
+    expect(screen.getByPlaceholderText(he.search.addressPlaceholder)).toHaveValue(he.search.pickOnMap);
+    await user.click(screen.getByRole("button", { name: he.origin.mapPin }));
+    await user.click(screen.getByTestId("map-other"));
+    await user.click(screen.getByRole("button", { name: he.search.confirmMapLocation }));
+    expect(screen.getByText(he.origin.mapPinSet)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(he.search.addressPlaceholder)).toHaveValue(he.search.pickOnMap);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
