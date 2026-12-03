@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { routinesApi } from "../api/services";
 import { RoutinesPanel } from "../components/RoutinesPanel";
+import { SavedLocationsPanel } from "../components/SavedLocationsPanel";
 import { he } from "../i18n/he";
 import type { Routine } from "../types";
 
@@ -17,8 +18,9 @@ export function RoutinesPage() {
   }, []);
 
   return (
-    <div className="narrow wide">
+    <div className="narrow wide stack">
       <h1>{he.routines.title}</h1>
+      <SavedLocationsPanel />
       <RoutinesPanel
         routines={routines}
         onChange={setRoutines}

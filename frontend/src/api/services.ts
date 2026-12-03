@@ -52,6 +52,8 @@ export const routinesApi = {
   list: () => http.get<Routine[]>(`${API.users}/v1/routines`).then((r) => r.data),
   create: (body: RoutineCreate) =>
     http.post<Routine>(`${API.users}/v1/routines`, body).then((r) => r.data),
+  update: (id: string, body: RoutineCreate) =>
+    http.put<Routine>(`${API.users}/v1/routines/${id}`, body).then((r) => r.data),
   remove: (id: string) => http.delete(`${API.users}/v1/routines/${id}`).then(() => undefined),
 };
 

@@ -335,7 +335,7 @@ export function SearchPage() {
       </form>
       </div>
 
-      <div className="map-col">
+      <div className="map-col" role="region" aria-label={he.search.mapRegionLabel}>
         <Map
           center={dest ? [dest.lat, dest.lon] : TEL_AVIV_CENTER}
           markers={markers}

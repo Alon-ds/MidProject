@@ -41,11 +41,12 @@ describe("RoutinesPanel", () => {
     expect(onChange).toHaveBeenCalledWith([existing, expect.objectContaining({ id: "r2" })]);
   });
 
-  it("deletes a routine", async () => {
+  it("deletes a routine after inline confirmation", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
     render(<RoutinesPanel routines={[existing]} onChange={onChange} picked={null} />);
     await user.click(screen.getByRole("button", { name: he.routines.remove }));
+    await user.click(screen.getByRole("button", { name: he.routines.confirmDelete }));
     expect(remove).toHaveBeenCalledWith("r1");
     expect(onChange).toHaveBeenCalledWith([]);
   });

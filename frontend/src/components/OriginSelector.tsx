@@ -3,6 +3,7 @@ import { he } from "../i18n/he";
 import { filterPlaces } from "../lib/places";
 import { getCurrentPosition, isGeoError } from "../lib/geolocation";
 import type { GeoResult } from "../lib/geolocation";
+import { listSavedLocations } from "../lib/savedLocations";
 
 export interface OriginCoords {
   lat: number;
@@ -35,6 +36,8 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
   const [manualText, setManualText] = useState("");
   const [suggestions, setSuggestions] = useState<ReturnType<typeof filterPlaces>>([]);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const savedLocations = listSavedLocations().filter((l) => l.key === "home" || l.key === "work");
 
   async function requestGps() {
     setMode("locating");
@@ -59,14 +62,34 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
   function handleManualChange(text: string) {
     setManualText(text);
     setSuggestions(filterPlaces(text));
+    setActiveSuggestion(-1);
     if (!text) onChange(null);
   }
 
   function handleSelect(name: string, lat: number, lon: number) {
     setManualText(name);
     setSuggestions([]);
+    setActiveSuggestion(-1);
     onChange({ lat, lon, label: name });
     setMode("idle");
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (suggestions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSuggestion((i) => Math.min(i + 1, suggestions.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggestion((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter" && activeSuggestion >= 0) {
+      e.preventDefault();
+      const p = suggestions[activeSuggestion];
+      handleSelect(p.name, p.lat, p.lon);
+    } else if (e.key === "Escape") {
+      setSuggestions([]);
+      setActiveSuggestion(-1);
+    }
   }
 
   function handleMapPin() {
@@ -78,6 +101,14 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
     });
     onMapPinAccepted();
     setMode("idle");
+  }
+
+  function selectSavedLocation(key: string) {
+    const loc = listSavedLocations().find((l) => l.key === key);
+    if (!loc) return;
+    onChange({ lat: loc.lat, lon: loc.lon, label: `${loc.name} (${he.origin.notGps})` });
+    setMode("idle");
+    setGeoError(null);
   }
 
   function clear() {
@@ -111,6 +142,17 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
           >
             {mode === "locating" ? he.origin.locating : he.origin.currentLocation}
           </button>
+          {savedLocations.map((loc) => (
+            <button
+              key={loc.key}
+              type="button"
+              className="secondary"
+              onClick={() => selectSavedLocation(loc.key)}
+              title={loc.address}
+            >
+              {loc.name}
+            </button>
+          ))}
           {mapPinOffer && (
             <button type="button" className="secondary" onClick={handleMapPin}>
               {he.origin.mapPin}
@@ -136,18 +178,22 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
             type="text"
             value={manualText}
             onChange={(e) => handleManualChange(e.target.value)}
+            onKeyDown={handleKeyDown}
             placeholder={he.search.addressPlaceholder}
             autoFocus
             aria-label={he.origin.label}
             aria-autocomplete="list"
+            aria-activedescendant={activeSuggestion >= 0 ? `origin-suggestion-${activeSuggestion}` : undefined}
           />
           {suggestions.length > 0 && (
             <ul className="address-suggestions" role="listbox" aria-label={he.origin.label}>
-              {suggestions.map((p) => (
+              {suggestions.map((p, i) => (
                 <li
                   key={p.id}
+                  id={`origin-suggestion-${i}`}
                   role="option"
-                  aria-selected={false}
+                  aria-selected={i === activeSuggestion}
+                  style={i === activeSuggestion ? { background: "var(--primary-soft)" } : undefined}
                   onMouseDown={() => handleSelect(p.name, p.lat, p.lon)}
                 >
                   {p.name}
