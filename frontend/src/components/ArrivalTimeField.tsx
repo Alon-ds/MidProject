@@ -89,8 +89,12 @@ export function ArrivalTimeField({
           <input
             type="datetime-local"
             value={exitAt}
+            aria-invalid={!!(exitAt && arrivalAt && exitAt <= arrivalAt) || undefined}
             onChange={(e) => onExitChange(e.target.value)}
           />
+          {exitAt && arrivalAt && exitAt <= arrivalAt && (
+            <span className="error-inline">{he.search.exitTimeBeforeArrival}</span>
+          )}
         </label>
       ) : (
         <label>
