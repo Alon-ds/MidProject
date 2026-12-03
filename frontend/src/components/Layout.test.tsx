@@ -50,3 +50,11 @@ describe("Layout", () => {
     expect(screen.getByText(he.nav.appeals)).toBeInTheDocument();
   });
 });
+
+describe("Layout navigation label", () => {
+  it("is decoded text, not literal escape sequences", async () => {
+    renderLayout();
+    const nav = await screen.findByRole("navigation");
+    expect(nav.getAttribute("aria-label")).toBe("\u05e8\u05d0\u05e9\u05d9");
+  });
+});

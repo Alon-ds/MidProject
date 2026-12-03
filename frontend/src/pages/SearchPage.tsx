@@ -307,6 +307,28 @@ export function SearchPage() {
     );
   }
 
+  // The driver declares they arrive when they leave: apply it and search right away.
+  function searchWithDepartureAsArrival() {
+    if (!confirmedDest || mapPinTarget !== null) {
+      setError(he.search.chooseSuggestedDestination);
+      return;
+    }
+    const arrivalAt = form.departureAt;
+    const exitAt = form.exitTimeFixed ? form.exitAt : computeExitAt(arrivalAt, form.durationMinutes);
+    setForm((f) => ({ ...f, arrivalAt, arrivalIsManual: true, exitAt }));
+    void runSearch(
+      confirmedDest,
+      form.departureAt,
+      arrivalAt,
+      exitAt,
+      form.parkingKind,
+      origin,
+      form.exitTimeFixed,
+      true,
+      true,
+    );
+  }
+
   // Populate origin + destination from suggestion; preserve parking duration
   function applySuggestion() {
     if (!suggestion || busy) return;
@@ -365,6 +387,7 @@ export function SearchPage() {
     originAtSearch: OriginCoords | null,
     exitTimeFixed: boolean,
     confirmedArrival: boolean,
+    manualArrival: boolean = form.arrivalIsManual,
   ) {
     if (!arrivalLocal || !exitLocal) {
       setError(he.search.invalidRange);
@@ -402,7 +425,7 @@ export function SearchPage() {
             destination: { lat: target.lat, lon: target.lon },
             origin: originAtSearch ?? undefined,
             departure_at: departureAt,
-            arrival_at: form.arrivalIsManual ? startAt : undefined,
+            arrival_at: manualArrival ? startAt : undefined,
             exit_at: exitTimeFixed ? endAt : undefined,
             duration_minutes: exitTimeFixed ? undefined : durationMinutes,
             radius_m: form.radiusM,
@@ -739,10 +762,8 @@ export function SearchPage() {
               <button
                 type="button"
                 className="secondary"
-                onClick={() => {
-                  setForm((f) => ({ ...f, arrivalAt: f.departureAt, arrivalIsManual: true }));
-                  setResults((r) => (r ? { ...r, arrivalUnconfirmed: false } : r));
-                }}
+                disabled={busy}
+                onClick={searchWithDepartureAsArrival}
               >
                 {he.search.useDepartureAsArrival}
               </button>

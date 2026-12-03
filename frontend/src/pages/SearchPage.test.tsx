@@ -447,9 +447,12 @@ describe("SearchPage arrival confirmation and constraints", () => {
     expect(searchV2Spy.mock.calls[0][0].arrival_at).toBeUndefined();
     expect(searchListings).not.toHaveBeenCalled();
 
+    // The button itself runs the search; no second submit is needed.
     await click(user, he.search.useDepartureAsArrival);
-    await click(user, he.search.submit);
     await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
+    expect(await screen.findByRole("heading", { name: he.search.listingsHeading })).toBeInTheDocument();
+    expect(screen.queryByText(he.search.arrivalUnconfirmed)).not.toBeInTheDocument();
+    expect(searchV2Spy.mock.calls[1][0].arrival_at).toBe(searchListings.mock.calls[0][0].start_at);
     expect(searchListings.mock.calls[0][0].start_at).toBe(new Date("2026-12-02T14:30:00Z").toISOString());
     expect(departure.value).toBe("2026-12-02T16:30");
   });
