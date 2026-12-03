@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,13 +137,14 @@ describe("SearchPage proactive suggestion", () => {
     await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
     // applySuggestion populates form; user must click Submit
     await waitFor(() => expect(screen.getByRole("button", { name: he.search.submit })).not.toBeDisabled());
+    fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "2026-11-29T08:45" } });
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchV2Spy).toHaveBeenCalledTimes(1));
     expect(searchV2Spy.mock.calls[0][0]).toMatchObject({
       destination: { lat: 32.0853, lon: 34.7818 },
       departure_at: "2026-11-29T06:30:00.000Z",
     });
-    expect(searchListings.mock.calls[0][0]).toMatchObject({ start_at: "2026-11-29T06:30:00.000Z" });
+    expect(searchListings.mock.calls[0][0]).toMatchObject({ start_at: "2026-11-29T06:45:00.000Z" });
   });
 
   it("shows no card when the routine is on another day", async () => {
@@ -233,10 +234,16 @@ describe("SearchPage redesigned form", () => {
     await user.click(suggestion[0]);
   }
 
+  /** Private parking is only searched for a confirmed arrival. */
+  function enterArrival() {
+    fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "2026-12-02T16:45" } });
+  }
+
   it("passes vehicle_type=car to the marketplace API", async () => {
     const user = userEvent.setup();
     renderSearchPage();
     await pickDestination(user);
+    enterArrival();
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchListings).toHaveBeenCalled());
     expect(searchListings.mock.calls[0][0].vehicle_type).toBe("car");
@@ -290,6 +297,7 @@ describe("SearchPage redesigned form", () => {
     renderSearchPage();
     await pickDestination(user);
     await user.click(screen.getByRole("radio", { name: he.parkingKind.private }));
+    enterArrival();
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
     expect(searchV2Spy).not.toHaveBeenCalled();
@@ -324,6 +332,7 @@ describe("SearchPage redesigned form", () => {
     renderSearchPage();
     await pickDestination(user);
     await user.click(screen.getByRole("radio", { name: he.parkingKind[kind] }));
+    enterArrival();
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.search.bothFailed);
   });
@@ -364,7 +373,7 @@ describe("SearchPage redesigned form", () => {
       await user.type(arrival, "2026-12-02T18:00");
       expect(arrival).toHaveValue("2026-12-02T18:00");
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
-      await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(2));
       // After first GPS call, origin coords are cached — second click reuses them.
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(arrival).toHaveValue("2026-12-02T18:00");
@@ -391,5 +400,109 @@ describe("SearchPage redesigned form", () => {
     } finally {
       Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });
     }
+  });
+});
+
+describe("SearchPage arrival confirmation and constraints", () => {
+  const originalGeolocation = navigator.geolocation;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T14:00:00Z"));
+    listRoutines.mockReset().mockResolvedValue([]);
+    listSavedLocations.mockReset().mockResolvedValue([]);
+    searchV2Spy.mockReset().mockResolvedValue(makeV2Response());
+    searchListings.mockReset().mockResolvedValue([]);
+    drivingEta.mockReset().mockResolvedValue({ arrival_at: "2026-12-02T15:15:00Z", duration_seconds: 2700 });
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback) =>
+          success({ coords: { latitude: 31.9, longitude: 34.8 } } as GeolocationPosition),
+      },
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(navigator, "geolocation", { configurable: true, value: originalGeolocation });
+  });
+
+  async function ready() {
+    const user = userEvent.setup();
+    renderSearchPage();
+    await user.click(screen.getByPlaceholderText(he.search.addressPlaceholder));
+    await user.click((await screen.findAllByRole("option"))[0]);
+    const arrival = screen.getByLabelText(he.arrivalTime.arrival) as HTMLInputElement;
+    const departure = screen.getAllByLabelText(he.arrivalTime.departure)[0] as HTMLInputElement;
+    return { user, arrival, departure };
+  }
+  const click = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+    user.click(screen.getByRole("button", { name }));
+
+  it("does not search private parking until the arrival time is confirmed", async () => {
+    const { user, departure } = await ready();
+    await click(user, he.search.submit);
+    expect(await screen.findByText(he.search.arrivalUnconfirmed)).toBeInTheDocument();
+    expect(searchV2Spy).toHaveBeenCalledOnce();
+    expect(searchV2Spy.mock.calls[0][0].arrival_at).toBeUndefined();
+    expect(searchListings).not.toHaveBeenCalled();
+
+    await click(user, he.search.useDepartureAsArrival);
+    await click(user, he.search.submit);
+    await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
+    expect(searchListings.mock.calls[0][0].start_at).toBe(new Date("2026-12-02T14:30:00Z").toISOString());
+    expect(departure.value).toBe("2026-12-02T16:30");
+  });
+
+  it("searches private parking with a calculated arrival", async () => {
+    const { user, arrival } = await ready();
+    await click(user, he.search.calculateArrival);
+    await waitFor(() => expect(arrival).toHaveValue("2026-12-02T17:15"));
+    await click(user, he.search.submit);
+    await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
+    expect(searchListings.mock.calls[0][0].start_at).toBe("2026-12-02T15:15:00.000Z");
+  });
+
+  it("ignores a route that returns after the departure changed", async () => {
+    let resolve!: (value: unknown) => void;
+    drivingEta.mockReturnValueOnce(new Promise((r) => (resolve = r))).mockReturnValue(new Promise(() => {}));
+    const { user, arrival, departure } = await ready();
+    await click(user, he.search.calculateArrival);
+    await waitFor(() => expect(drivingEta).toHaveBeenCalled());
+    fireEvent.change(departure, { target: { value: "2026-12-02T19:00" } });
+    await act(async () => resolve({ arrival_at: "2026-12-02T15:15:00Z", duration_seconds: 2700 }));
+    expect(arrival).toHaveValue("2026-12-02T19:00");
+  });
+
+  it("drops the calculated arrival when the route for new inputs fails", async () => {
+    const { user, arrival, departure } = await ready();
+    await click(user, he.search.calculateArrival);
+    await waitFor(() => expect(arrival).toHaveValue("2026-12-02T17:15"));
+    drivingEta.mockRejectedValue(new Error("no route"));
+    fireEvent.change(departure, { target: { value: "2026-12-02T19:00" } });
+    expect(await screen.findByText(he.search.routeUnavailable)).toBeInTheDocument();
+    expect(arrival).toHaveValue("2026-12-02T19:00");
+    await click(user, he.search.submit);
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
+    expect(searchListings).not.toHaveBeenCalled();
+  });
+
+  it("sends an exact typed budget that the browser accepts", async () => {
+    const { user } = await ready();
+    const budget = screen.getByLabelText(he.search.maxPrice) as HTMLInputElement;
+    await user.type(budget, "10.50");
+    expect(budget.validity.stepMismatch).toBe(false);
+    await click(user, he.search.submit);
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
+    expect(searchV2Spy.mock.calls[0][0].max_total_agorot).toBe(1050);
+  });
+
+  it("sends only the fixed exit time in fixed-exit mode", async () => {
+    const { user } = await ready();
+    await user.click(screen.getByRole("radio", { name: he.search.useFixedExit }));
+    await click(user, he.search.submit);
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
+    expect(searchV2Spy.mock.calls[0][0].exit_at).toEqual(expect.any(String));
+    expect(searchV2Spy.mock.calls[0][0].duration_minutes).toBeUndefined();
   });
 });

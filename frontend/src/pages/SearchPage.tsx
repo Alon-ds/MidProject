@@ -14,6 +14,7 @@ import { LotComparePanel } from "../components/LotComparePanel";
 import { RecommendedLotCard } from "../components/RecommendedLotCard";
 import { useAuth } from "../auth/AuthProvider";
 import { he } from "../i18n/he";
+import { shekelsToAgorot } from "../lib/money";
 import { TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
@@ -28,6 +29,8 @@ interface Results {
   parkingKind: ParkingKind;
   lotsFailed: boolean;
   listingsFailed: boolean;
+  /** Private parking was requested but not searched: the arrival time is unconfirmed. */
+  arrivalUnconfirmed: boolean;
 }
 
 const DEFAULT_DURATION_MINUTES = 120;
@@ -57,6 +60,25 @@ function initialFormState(): SearchFormState {
   };
 }
 
+/** Identifies the inputs a driving ETA was calculated for. */
+function etaKey(
+  origin: { lat: number; lon: number },
+  dest: { lat: number; lon: number },
+  departureLocal: string,
+): string {
+  return `${origin.lat},${origin.lon}|${dest.lat},${dest.lon}|${departureLocal}`;
+}
+
+/** Return an automatic (not manually entered) arrival to its unresolved placeholder. */
+function resetAutoArrival(form: SearchFormState): SearchFormState {
+  if (form.arrivalIsManual || form.arrivalAt === form.departureAt) return form;
+  return {
+    ...form,
+    arrivalAt: form.departureAt,
+    exitAt: form.exitTimeFixed ? form.exitAt : computeExitAt(form.departureAt, form.durationMinutes),
+  };
+}
+
 type MapPinTarget = "origin" | "destination";
 
 export function SearchPage() {
@@ -79,6 +101,8 @@ export function SearchPage() {
   const searchSerialRef = useRef(0);
   // Stale-request guard for ETA calculations.
   const etaSerialRef = useRef(0);
+  // The last successful ETA: the inputs it answers and the arrival it produced.
+  const [eta, setEta] = useState<{ key: string; arrivalAt: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,6 +138,16 @@ export function SearchPage() {
     }
     return null;
   }, [form.destinationLat, form.destinationLon]);
+
+  const currentEtaKey = origin && confirmedDest ? etaKey(origin, confirmedDest, form.departureAt) : "";
+  // A response for inputs that have since changed must not touch the form.
+  const latestEtaKeyRef = useRef(currentEtaKey);
+  latestEtaKeyRef.current = currentEtaKey;
+  // Arrival is confirmed when the user typed it, or a route for the current inputs produced it.
+  const arrivalConfirmed =
+    form.arrivalIsManual || (eta?.key === currentEtaKey && eta.arrivalAt === form.arrivalAt);
+  const arrivalConfirmedRef = useRef(arrivalConfirmed);
+  arrivalConfirmedRef.current = arrivalConfirmed;
 
   function startMapSelection(target: MapPinTarget) {
     setMapPinTarget(target);
@@ -152,14 +186,18 @@ export function SearchPage() {
     departureLocal: string,
   ) {
     const serial = ++etaSerialRef.current;
+    const key = etaKey(loc, dest, departureLocal);
+    latestEtaKeyRef.current = key; // until a render reports newer inputs
+    const isStale = () => etaSerialRef.current !== serial || latestEtaKeyRef.current !== key;
     setRouteBusy(true);
     setRouteError(null);
     try {
       const route = await lotsApi.drivingEta(loc, dest, localInputToUtcIso(departureLocal));
-      if (etaSerialRef.current !== serial) return;
+      if (isStale()) return;
+      const newArrival = toLocalInput(new Date(route.arrival_at));
+      setEta({ key, arrivalAt: newArrival });
       setForm((current) => {
         if (current.arrivalIsManual) return current;
-        const newArrival = toLocalInput(new Date(route.arrival_at));
         return {
           ...current,
           arrivalAt: newArrival,
@@ -167,7 +205,9 @@ export function SearchPage() {
         };
       });
     } catch {
-      if (etaSerialRef.current !== serial) return;
+      if (isStale()) return;
+      setEta(null);
+      setForm(resetAutoArrival);
       setRouteError(he.search.routeUnavailable);
     } finally {
       if (etaSerialRef.current === serial) setRouteBusy(false);
@@ -209,16 +249,23 @@ export function SearchPage() {
     }
   }
 
-  // Auto-refresh ETA when origin, destination, or departure changes (Task 6/7)
+  // An ETA calculated for other inputs is no longer an arrival time for this search.
   useEffect(() => {
-    const loc = origin ? { lat: origin.lat, lon: origin.lon } : null;
-    if (!loc || !confirmedDest || form.arrivalIsManual) return;
+    if (eta && eta.key !== currentEtaKey) {
+      setEta(null);
+      setForm(resetAutoArrival);
+    }
+  }, [eta, currentEtaKey]);
+
+  // Auto-refresh ETA when origin, destination, departure or the arrival mode changes
+  useEffect(() => {
+    if (!origin || !confirmedDest || form.arrivalIsManual) return;
     const timer = setTimeout(() => {
-      void fetchEta(loc, confirmedDest, form.departureAt);
+      if (!arrivalConfirmedRef.current) void fetchEta(origin, confirmedDest, form.departureAt);
     }, 500);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin?.lat, origin?.lon, confirmedDest?.lat, confirmedDest?.lon, form.departureAt]);
+  }, [currentEtaKey, form.arrivalIsManual]);
 
   function swapOriginDest() {
     if (!confirmedDest) return;
@@ -256,6 +303,7 @@ export function SearchPage() {
       form.parkingKind,
       origin,
       form.exitTimeFixed,
+      arrivalConfirmed,
     );
   }
 
@@ -316,6 +364,7 @@ export function SearchPage() {
     parkingKind: ParkingKind,
     originAtSearch: OriginCoords | null,
     exitTimeFixed: boolean,
+    confirmedArrival: boolean,
   ) {
     if (!arrivalLocal || !exitLocal) {
       setError(he.search.invalidRange);
@@ -339,10 +388,13 @@ export function SearchPage() {
     const departureAt = localInputToUtcIso(departureLocal);
 
     const shouldSearchLots = parkingKind === "public" || parkingKind === "both";
-    const shouldSearchListings = parkingKind === "private" || parkingKind === "both";
+    const wantsListings = parkingKind === "private" || parkingKind === "both";
+    // Private inventory is bound to a time window, so a placeholder arrival is not searched.
+    const arrivalUnconfirmed = wantsListings && !confirmedArrival;
+    const shouldSearchListings = wantsListings && confirmedArrival;
 
     const durationMinutes = Math.ceil((exitMs - arrivalMs) / 60_000);
-    const maxTotalAgorot = form.maxPrice !== "" ? Math.round(Number(form.maxPrice) * 100) : null;
+    const maxTotalAgorot = shekelsToAgorot(form.maxPrice);
 
     const [lotsRes, listingsRes] = await Promise.allSettled([
       shouldSearchLots
@@ -378,7 +430,8 @@ export function SearchPage() {
     setBusy(false);
     const lotsFailed = shouldSearchLots && lotsRes.status === "rejected";
     const listingsFailed = shouldSearchListings && listingsRes.status === "rejected";
-    if ((!shouldSearchLots || lotsFailed) && (!shouldSearchListings || listingsFailed)) {
+    const requested = shouldSearchLots || shouldSearchListings;
+    if (requested && (!shouldSearchLots || lotsFailed) && (!shouldSearchListings || listingsFailed)) {
       const reason =
         lotsRes.status === "rejected"
           ? lotsRes.reason
@@ -400,6 +453,7 @@ export function SearchPage() {
       parkingKind,
       lotsFailed,
       listingsFailed,
+      arrivalUnconfirmed,
     });
   }
 
@@ -571,7 +625,7 @@ export function SearchPage() {
             <input
               type="number"
               min="0"
-              step="1"
+              step="0.01"
               value={form.maxPrice}
               placeholder={he.search.noLimit}
               onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
@@ -678,6 +732,21 @@ export function SearchPage() {
                 />
               )}
             </section>
+          )}
+          {results.arrivalUnconfirmed && (
+            <div className="card stack" role="status">
+              <p>{he.search.arrivalUnconfirmed}</p>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setForm((f) => ({ ...f, arrivalAt: f.departureAt, arrivalIsManual: true }));
+                  setResults((r) => (r ? { ...r, arrivalUnconfirmed: false } : r));
+                }}
+              >
+                {he.search.useDepartureAsArrival}
+              </button>
+            </div>
           )}
           {results.parkingKind !== "public" && results.listings !== null && (
             <section>
