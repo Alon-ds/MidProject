@@ -26,6 +26,19 @@ async def test_saved_locations_are_persisted_and_upserted(
     assert [item["name"] for item in listed.json()] == ["Updated home"]
 
 
+async def test_saved_locations_normalize_text_fields(
+    authed_client: httpx.AsyncClient,
+) -> None:
+    created = await authed_client.post(
+        "/v1/saved-locations",
+        json={**PAYLOAD, "key": "  home  ", "name": " Home ", "address": " 1 Example Street "},
+    )
+    assert created.status_code == 201
+    assert created.json()["key"] == "home"
+    assert created.json()["name"] == "Home"
+    assert created.json()["address"] == "1 Example Street"
+
+
 async def test_saved_locations_are_user_isolated(
     authed_client: httpx.AsyncClient,
     authed_client_b: httpx.AsyncClient,

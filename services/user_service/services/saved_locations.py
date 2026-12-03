@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.errors import FORBIDDEN, NOT_FOUND, AppError
@@ -22,19 +23,44 @@ async def list_locations(session: AsyncSession, user: User) -> list[SavedLocatio
 async def create_location(
     session: AsyncSession, user: User, data: SavedLocationCreate
 ) -> SavedLocation:
+    normalized = data.model_copy(
+        update={
+            "key": data.key.strip(),
+            "name": data.name.strip(),
+            "address": data.address.strip(),
+        }
+    )
     existing = await session.scalar(
-        select(SavedLocation).where(SavedLocation.user_id == user.id, SavedLocation.key == data.key)
+        select(SavedLocation).where(
+            SavedLocation.user_id == user.id, SavedLocation.key == normalized.key
+        )
     )
     if existing is not None:
-        existing.name = data.name
-        existing.address = data.address
-        existing.lat = data.lat
-        existing.lon = data.lon
+        existing.name = normalized.name
+        existing.address = normalized.address
+        existing.lat = normalized.lat
+        existing.lon = normalized.lon
         await session.commit()
         return existing
-    location = SavedLocation(user_id=user.id, **data.model_dump())
+    location = SavedLocation(user_id=user.id, **normalized.model_dump())
     session.add(location)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        existing = await session.scalar(
+            select(SavedLocation).where(
+                SavedLocation.user_id == user.id, SavedLocation.key == normalized.key
+            )
+        )
+        if existing is None:
+            raise
+        existing.name = normalized.name
+        existing.address = normalized.address
+        existing.lat = normalized.lat
+        existing.lon = normalized.lon
+        await session.commit()
+        return existing
     return location
 
 
@@ -46,9 +72,22 @@ async def update_location(
         raise AppError(NOT_FOUND, "Saved location not found", 404)
     if location.user_id != user.id:
         raise AppError(FORBIDDEN, "Saved location belongs to another user", 403)
-    for key, value in data.model_dump().items():
+    normalized = data.model_copy(
+        update={
+            "key": data.key.strip(),
+            "name": data.name.strip(),
+            "address": data.address.strip(),
+        }
+    )
+    for key, value in normalized.model_dump().items():
         setattr(location, key, value)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise AppError(
+            "SAVED_LOCATION_KEY_CONFLICT", "Saved location key already exists", 409
+        ) from exc
     return location
 
 
