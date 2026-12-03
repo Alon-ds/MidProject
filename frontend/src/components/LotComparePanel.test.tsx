@@ -12,13 +12,13 @@ const baseLot: RecommendedLot = {
   lon: 34.77,
   address: "Street 1",
   distance_m: 500,
-  availability: { tier: "AVAILABLE", is_stale: false, freshness_minutes: 2, source: "live" },
-  driving: { status: "exact", duration_seconds: 300 },
-  walking: { status: "exact", duration_seconds: 600 },
-  price: { status: "exact", total_agorot: 1500 },
+  availability: { tier: "AVAILABLE", is_stale: false, freshness_minutes: 2, source: "live", confidence: 0.95 },
+  driving: { status: "exact", duration_seconds: 300, provider: null },
+  walking: { status: "exact", duration_seconds: 600, provider: null },
+  price: { status: "exact", total_agorot: 1500, billed_hours: null, capped_by_daily_maximum: false, unavailable_reason: null },
   parking_arrival_at: "2026-12-03T10:00:00Z",
   destination_arrival_at: "2026-12-03T10:10:00Z",
-  ranking: { score: 90, reasons: [], limitations: [] },
+  ranking: { score: 90, availability_score: 25, price_score: 25, drive_score: 20, walk_score: 10, distance_score: 10, reasons: [], missing: [], limitations: [] },
 };
 
 const lot2: RecommendedLot = {
@@ -26,7 +26,7 @@ const lot2: RecommendedLot = {
   lot_id: "lot2",
   name: "Lot B",
   distance_m: 800,
-  price: { status: "exact", total_agorot: 2000 },
+  price: { ...baseLot.price, total_agorot: 2000 },
 };
 
 describe("LotComparePanel", () => {

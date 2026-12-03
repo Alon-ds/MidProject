@@ -7,6 +7,7 @@ import { Map } from "../components/Map";
 import { he } from "../i18n/he";
 import { TEL_AVIV_CENTER } from "../lib/places";
 import { formatDateTime, localInputToUtcIso, toLocalInput } from "../lib/time";
+import { AvailabilityCalendar } from "../components/AvailabilityCalendar";
 import type { Booking, Listing, PackageType } from "../types";
 
 interface WindowDraft {
@@ -359,6 +360,9 @@ export function HostPage() {
                   </div>
                 );
               })}
+              {l.availability_windows.length > 0 && (
+                <AvailabilityCalendar windows={l.availability_windows} />
+              )}
               <h4>{he.host.bookings}</h4>
               {(bookings[l.id] ?? []).length === 0 ? (
                 <p className="muted small">{he.host.noBookings}</p>

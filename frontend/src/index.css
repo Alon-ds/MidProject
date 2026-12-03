@@ -272,6 +272,17 @@ progress { width: 100%; }
 .compare-table th { font-weight: 600; white-space: nowrap; }
 .compare-label { font-weight: 500; color: var(--muted); white-space: nowrap; }
 
+/* Availability calendar */
+.availability-calendar { display: flex; gap: 0; overflow-x: auto; margin: 0.5rem 0; }
+.cal-hours { display: flex; flex-direction: column; justify-content: flex-end; padding-top: 1.5rem; }
+.cal-hour-label { height: calc(100% / 18); font-size: 0.7rem; color: var(--muted); text-align: end; padding-inline-end: 0.25rem; white-space: nowrap; min-height: 12px; }
+.cal-grid { display: flex; flex: 1; gap: 2px; min-width: 0; }
+.cal-day { flex: 1; min-width: 36px; display: flex; flex-direction: column; }
+.cal-day-label { text-align: center; font-size: 0.75rem; font-weight: 600; padding: 0.25rem 0; }
+.cal-day-track { position: relative; flex: 1; min-height: 200px; background: var(--card); border: 1px solid var(--border); border-radius: 4px; }
+.cal-block { position: absolute; left: 2px; right: 2px; background: var(--primary-soft); border-inline-start: 3px solid var(--primary); border-radius: 3px; overflow: hidden; }
+.cal-block-label { font-size: 0.65rem; padding: 1px 3px; white-space: nowrap; }
+
 /* Origin selector */
 .origin-selector { display: flex; flex-direction: column; gap: .4rem; }
 .origin-value { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; background: var(--primary-soft); border: 1px solid var(--primary); border-radius: var(--radius-control); }
