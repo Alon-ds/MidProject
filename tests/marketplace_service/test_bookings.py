@@ -557,3 +557,76 @@ async def test_booking_rejected_when_windows_replaced_after_quote(
     resp = await book(authed_client, qid, "w1")
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "NOT_AVAILABLE"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("rental_eligibility", None), ("parking_right_type", "shared")],
+)
+async def test_request_that_could_never_be_approved_is_refused_up_front(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    field: str,
+    value: str | None,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    setattr(listing, field, value)
+    await db_session.commit()
+
+    response = await request_booking(authed_client, qid, "ineligible")
+
+    assert response.status_code == 422, response.text
+    assert (await db_session.execute(select(Booking))).scalars().all() == []
+
+
+async def test_concurrent_approval_and_instant_booking_confirm_only_one(
+    authed_client: httpx.AsyncClient,
+    authed_client_b: httpx.AsyncClient,
+    listing: Listing,
+    host_a: User,
+    driver_b: User,
+    auth_headers: Callable[[User], dict[str, str]],
+    db_session: AsyncSession,
+) -> None:
+    pending = await request_booking(
+        authed_client, await make_quote(authed_client, listing, 10, 12), "race-d"
+    )
+    instant_quote = await make_quote(authed_client_b, listing, 11, 13)
+    engine = create_async_engine(TEST_DATABASE_URL, pool_size=2)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def per_request_session() -> AsyncGenerator[AsyncSession]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = per_request_session
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            approve, instant = await asyncio.gather(
+                client.post(
+                    f"/v1/bookings/{pending.json()['id']}/approve", headers=auth_headers(host_a)
+                ),
+                client.post(
+                    "/v1/bookings",
+                    json={"quote_id": instant_quote, "idempotency_key": "race-e"},
+                    headers=auth_headers(driver_b),
+                ),
+            )
+    finally:
+        app.dependency_overrides.clear()
+        await engine.dispose()
+
+    assert (approve.status_code, instant.status_code) in {(200, 409), (409, 201)}, (
+        approve.text,
+        instant.text,
+    )
+    db_session.expire_all()
+    statuses = [b.status for b in (await db_session.execute(select(Booking))).scalars()]
+    assert statuses.count(BookingStatus.CONFIRMED) == 1
+    paid = [
+        p for p in (await db_session.execute(select(Payment))).scalars() if p.status.value == "paid"
+    ]
+    assert len(paid) == 1

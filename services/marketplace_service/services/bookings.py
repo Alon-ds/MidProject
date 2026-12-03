@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import clock
-from services.marketplace_service.services.listings import BLOCKED_PARKING_RIGHTS, ELIGIBLE_RENTAL
+from services.marketplace_service.services.listings import is_rentable
 from services.marketplace_service.services.quotes import (
     NOT_AVAILABLE,
     covering_window,
@@ -232,7 +232,10 @@ async def create_booking_request(
     if quote.expires_at <= clock.utcnow():
         await session.rollback()
         raise AppError(EXPIRED, "Quote has expired", 410)
-    if listing.state is not ListingState.ACTIVE:
+    # A request that approval would always refuse is refused now.
+    if listing.state is not ListingState.ACTIVE or not is_rentable(
+        listing.parking_right_type, listing.rental_eligibility
+    ):
         await session.rollback()
         raise AppError(NOT_AVAILABLE, "Listing is not available", 422)
     windows = list(
@@ -314,10 +317,8 @@ async def approve_booking_request(
             select(Listing).where(Listing.id == booking.listing_id).with_for_update()
         )
     ).scalar_one()
-    if (
-        listing.state is not ListingState.ACTIVE
-        or listing.parking_right_type in BLOCKED_PARKING_RIGHTS
-        or listing.rental_eligibility != ELIGIBLE_RENTAL
+    if listing.state is not ListingState.ACTIVE or not is_rentable(
+        listing.parking_right_type, listing.rental_eligibility
     ):
         await session.rollback()
         raise AppError(NOT_AVAILABLE, "Listing is no longer available for booking", 422)

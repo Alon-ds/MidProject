@@ -28,6 +28,13 @@ ELIGIBLE_RENTAL = "permitted"
 METERS_PER_DEGREE = EARTH_RADIUS_M * 3.141592653589793 / 180
 
 
+def is_rentable(parking_right_type: str | None, rental_eligibility: str | None) -> bool:
+    """The approved eligibility policy: own parking with permitted rental."""
+    return (
+        parking_right_type not in BLOCKED_PARKING_RIGHTS and rental_eligibility == ELIGIBLE_RENTAL
+    )
+
+
 def _windows(
     listing_id: uuid.UUID, items: list[AvailabilityWindowCreate]
 ) -> list[AvailabilityWindow]:
@@ -73,10 +80,7 @@ async def _out(session: AsyncSession, listing: Listing) -> ListingOut:
 async def create_listing(
     session: AsyncSession, host_id: uuid.UUID, data: ListingCreate
 ) -> ListingOut:
-    if (
-        data.parking_right_type in BLOCKED_PARKING_RIGHTS
-        or data.rental_eligibility != ELIGIBLE_RENTAL
-    ):
+    if not is_rentable(data.parking_right_type, data.rental_eligibility):
         raise AppError(
             LISTING_NOT_ELIGIBLE,
             "Only parking you own with permitted rental eligibility can be listed",
