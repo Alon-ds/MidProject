@@ -20,6 +20,7 @@ const existing: Routine = {
   day_of_week: 0,
   departure_time: "08:30",
   city: "tel_aviv",
+  enabled: true,
 };
 
 describe("RoutinesPanel", () => {

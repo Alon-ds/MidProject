@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { errorMessage } from "../api/client";
+import { savedLocationsApi } from "../api/services";
 import { he } from "../i18n/he";
 import { filterPlaces } from "../lib/places";
 import {
-  deleteSavedLocation,
-  listSavedLocations,
   newLocationKey,
-  upsertSavedLocation,
 } from "../lib/savedLocations";
 import type { SavedLocation } from "../lib/savedLocations";
 
@@ -31,13 +30,27 @@ interface Props {
 }
 
 export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }: Props) {
-  const [locations, setLocations] = useState<SavedLocation[]>(() => listSavedLocations());
+  const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<ReturnType<typeof filterPlaces>>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    savedLocationsApi
+      .list()
+      .then((items) => {
+        if (!cancelled) setLocations(items.map(({ key, name, address, lat, lon }) => ({ key, name, address, lat, lon })));
+      })
+      .catch((err) => !cancelled && setLoadError(errorMessage(err)));
+    return () => { cancelled = true; };
+  }, []);
 
   function reload() {
-    setLocations(listSavedLocations());
+    void savedLocationsApi.list().then((items) => {
+      setLocations(items.map(({ key, name, address, lat, lon }) => ({ key, name, address, lat, lon })));
+    }).catch((err) => setLoadError(errorMessage(err)));
     onChange?.();
   }
 
@@ -76,21 +89,29 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
     setSuggestions([]);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     if (!editing || editing.lat === null || editing.lon === null) return;
-    upsertSavedLocation({
-      key: editing.key,
-      name: editing.name.trim() || editing.address,
-      lat: editing.lat,
-      lon: editing.lon,
-      address: editing.address,
-    });
-    setEditing(null);
-    reload();
+    const payload = { key: editing.key, name: editing.name.trim() || editing.address, lat: editing.lat, lon: editing.lon, address: editing.address };
+    try {
+      await savedLocationsApi.create(payload);
+      setEditing(null);
+      reload();
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    }
   }
 
-  function confirmAndDelete(key: string) {
-    deleteSavedLocation(key);
+  async function confirmAndDelete(key: string) {
+    const location = locations.find((item) => item.key === key);
+    if (!location) return;
+    try {
+      const serverLocations = await savedLocationsApi.list();
+      const serverLocation = serverLocations.find((item) => item.key === key);
+      if (serverLocation) await savedLocationsApi.remove(serverLocation.id);
+    } catch (err) {
+      setLoadError(errorMessage(err));
+      return;
+    }
     setConfirmDeleteKey(null);
     if (editing?.key === key) setEditing(null);
     reload();
@@ -102,7 +123,7 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
   return (
     <section className="card stack" aria-labelledby="saved-locations-heading">
       <h2 id="saved-locations-heading">{t.title}</h2>
-      <p className="caption muted">{t.storedLocally}</p>
+      {loadError && <p className="error" role="alert">{loadError}</p>}
 
       <ul className="plain" aria-label={t.title}>
         {locations.map((loc) => (

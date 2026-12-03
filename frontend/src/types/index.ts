@@ -185,6 +185,7 @@ export interface Routine {
   /** "HH:MM", Asia/Jerusalem */
   departure_time: string;
   city: string;
+  enabled: boolean;
 }
 
 export interface RoutineCreate {
@@ -193,6 +194,7 @@ export interface RoutineCreate {
   destination_lon: number;
   day_of_week: number;
   departure_time: string;
+  enabled?: boolean;
 }
 
 export interface PendingAction {

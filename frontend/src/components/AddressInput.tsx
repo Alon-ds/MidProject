@@ -13,6 +13,7 @@ export interface AddressInputProps {
 export function AddressInput({ value, onChange, placeholder }: AddressInputProps) {
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
   const listId = useId();
 
   // Follow external changes to the value prop (e.g. the parent resets the field).
@@ -26,12 +27,14 @@ export function AddressInput({ value, onChange, placeholder }: AddressInputProps
   function handleChange(next: string) {
     setText(next);
     setOpen(true);
+    setActive(-1);
     onChange(next, null);
   }
 
   function handleSelect(name: string, lat: number, lon: number) {
     setText(name);
     setOpen(false);
+    setActive(-1);
     onChange(name, { lat, lon });
   }
 
@@ -49,7 +52,20 @@ export function AddressInput({ value, onChange, placeholder }: AddressInputProps
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false);
+          if (e.key === "Escape") {
+            setOpen(false);
+            setActive(-1);
+          } else if (e.key === "ArrowDown" && suggestions.length > 0) {
+            e.preventDefault();
+            setActive((index) => Math.min(index + 1, suggestions.length - 1));
+          } else if (e.key === "ArrowUp" && suggestions.length > 0) {
+            e.preventDefault();
+            setActive((index) => Math.max(index - 1, 0));
+          } else if (e.key === "Enter" && active >= 0) {
+            e.preventDefault();
+            const place = suggestions[active];
+            handleSelect(place.name, place.lat, place.lon);
+          }
         }}
       />
       {expanded && (
@@ -58,7 +74,9 @@ export function AddressInput({ value, onChange, placeholder }: AddressInputProps
             <li
               key={place.id}
               role="option"
-              aria-selected={false}
+              aria-selected={suggestions.indexOf(place) === active}
+              id={`${listId}-${place.id}`}
+              style={suggestions.indexOf(place) === active ? { background: "var(--primary-soft)" } : undefined}
               // Keep focus in the input so the blur handler does not close the list first.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleSelect(place.name, place.lat, place.lon)}

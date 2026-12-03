@@ -14,12 +14,28 @@ class UserOut(BaseModel):
     roles: list[str]
 
 
+class SavedLocationCreate(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    address: str = Field(min_length=1, max_length=240)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class SavedLocationOut(SavedLocationCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+
+
 class RoutineCreate(BaseModel):
     destination_lat: float = Field(ge=-90, le=90)
     destination_lon: float = Field(ge=-180, le=180)
     day_of_week: int = Field(ge=0, le=6)
     departure_time: str
     label: str = ""
+    enabled: bool = True
 
     @field_validator("departure_time")
     @classmethod
@@ -38,3 +54,4 @@ class RoutineOut(BaseModel):
     day_of_week: int
     departure_time: str
     city: str
+    enabled: bool

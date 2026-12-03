@@ -57,6 +57,25 @@ export const routinesApi = {
   remove: (id: string) => http.delete(`${API.users}/v1/routines/${id}`).then(() => undefined),
 };
 
+export interface SavedLocationDto {
+  id: string;
+  user_id: string;
+  key: string;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+}
+
+export const savedLocationsApi = {
+  list: () => http.get<SavedLocationDto[]>(`${API.users}/v1/saved-locations`).then((r) => r.data),
+  create: (body: Omit<SavedLocationDto, "id" | "user_id">) =>
+    http.post<SavedLocationDto>(`${API.users}/v1/saved-locations`, body).then((r) => r.data),
+  update: (id: string, body: Omit<SavedLocationDto, "id" | "user_id">) =>
+    http.put<SavedLocationDto>(`${API.users}/v1/saved-locations/${id}`, body).then((r) => r.data),
+  remove: (id: string) => http.delete(`${API.users}/v1/saved-locations/${id}`).then(() => undefined),
+};
+
 export const lotsApi = {
   search: (p: SearchParams) =>
     http.get<LotSearchResult>(`${API.lots}/v1/lots/search`, { params: p }).then((r) => r.data),

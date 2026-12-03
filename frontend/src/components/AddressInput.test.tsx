@@ -25,6 +25,16 @@ describe("AddressInput", () => {
     expect(onChange).toHaveBeenLastCalledWith(DIZENGOFF_NAME, { lat: 32.0777, lon: 34.7745 });
   });
 
+  it("selects the active suggestion with keyboard navigation", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<AddressInput value="" onChange={onChange} />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, DIZN);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith(DIZENGOFF_NAME, { lat: 32.0777, lon: 34.7745 });
+  });
+
   it("calls onChange with null coords when the user clears the field", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

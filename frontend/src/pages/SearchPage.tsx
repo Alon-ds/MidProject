@@ -11,19 +11,10 @@ import type { OriginCoords } from "../components/OriginSelector";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
 import { he } from "../i18n/he";
-import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
+import { TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
 import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState, VehicleType } from "../types";
-
-function loadDisabledRoutineIds(): Set<string> {
-  try {
-    const raw = localStorage.getItem("j4p_disabled_routines");
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
 
 interface Results {
   lots: Lot[] | null; // null = that request failed
@@ -79,8 +70,7 @@ export function SearchPage() {
     };
   }, []);
   const suggestion = useMemo(() => {
-    const disabled = loadDisabledRoutineIds();
-    return todaySuggestion(routines.filter((r) => !disabled.has(r.id)));
+    return todaySuggestion(routines.filter((r) => r.enabled));
   }, [routines]);
 
   const dest = useMemo(() => {
@@ -88,12 +78,15 @@ export function SearchPage() {
       return { lat: form.destinationLat, lon: form.destinationLon };
     }
     if (picked) return picked;
-    // Default to first known place (Tel Aviv center) so the form is always usable
-    return { lat: PLACES[0].lat, lon: PLACES[0].lon };
+    return null;
   }, [form.destinationLat, form.destinationLon, picked]);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!dest) {
+      setError(he.search.chooseSuggestedDestination);
+      return;
+    }
     if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {
       setError(he.search.chooseSuggestedDestination);
       return;

@@ -18,6 +18,7 @@ def to_out(r: Routine) -> RoutineOut:
         day_of_week=r.day_of_week,
         departure_time=f"{r.hour:02d}:{r.minute:02d}",
         city=r.city,
+        enabled=r.enabled,
     )
 
 
@@ -28,6 +29,7 @@ def _apply(r: Routine, data: RoutineCreate) -> None:
     r.day_of_week = data.day_of_week
     r.hour = int(data.departure_time[:2])
     r.minute = int(data.departure_time[3:])
+    r.enabled = data.enabled
 
 
 async def _owned(session: AsyncSession, user: User, routine_id: uuid.UUID) -> Routine:
