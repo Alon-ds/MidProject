@@ -19,9 +19,16 @@ vi.mock("../api/services", () => ({
   marketplaceApi: { searchListings: (p: unknown) => searchListings(p) },
 }));
 vi.mock("../components/Map", () => ({
-  Map: () => <div data-testid="map" />,
+  Map: ({ onMapClick }: { onMapClick?: (lat: number, lon: number) => void }) => (
+    <button type="button" data-testid="map" onClick={() => onMapClick?.(32.05, 34.76)}>Map fixture</button>
+  ),
   MARKER_COLORS: { AVAILABLE: "", LIMITED: "", FULL: "", UNKNOWN: "", PRIVATE: "" },
 }));
+
+async function selectDestination(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByPlaceholderText(he.search.addressPlaceholder));
+  await user.keyboard("{ArrowDown}{Enter}");
+}
 
 const routine: Routine = {
   id: "r1",
@@ -82,6 +89,7 @@ describe("SearchPage proactive suggestion", () => {
         <SearchPage />
       </MemoryRouter>,
     );
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
     expect(lotsSearch.mock.calls[0][0].at).toBe("2026-11-29T06:30:00.000Z"); // now + 30 min
@@ -118,6 +126,7 @@ describe("SearchPage proactive suggestion", () => {
     const card = await screen.findByTestId("suggestion");
     const actionBtn = within(card).getByRole("button", { name: he.search.suggestion.action });
     // Start a hanging search via the submit button.
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
     // Clicking the suggestion action while busy must be a no-op (busy guard).
@@ -128,6 +137,31 @@ describe("SearchPage proactive suggestion", () => {
 });
 
 describe("SearchPage redesigned form", () => {
+  it("does not treat the default map center as a confirmed destination", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    expect(screen.getByRole("alert")).toHaveTextContent(he.search.chooseSuggestedDestination);
+    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchListings).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit confirmation of map destination and does not overwrite it when choosing origin", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: he.search.chooseDestinationOnMap }));
+    await user.click(screen.getByTestId("map"));
+    await user.click(screen.getByRole("button", { name: he.search.confirmMapLocation }));
+    expect(screen.getByPlaceholderText(he.search.addressPlaceholder)).toHaveValue(he.search.pickOnMap);
+    await user.click(screen.getByRole("button", { name: he.origin.mapPin }));
+    await user.click(screen.getByTestId("map"));
+    await user.click(screen.getByRole("button", { name: he.common.cancel }));
+    expect(screen.getByPlaceholderText(he.search.addressPlaceholder)).toHaveValue(he.search.pickOnMap);
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
+    expect(lotsSearch.mock.calls[0][0]).toMatchObject({ lat: 32.05, lon: 34.76 });
+  });
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T14:00:00Z"));
@@ -141,6 +175,7 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     // Vehicle type selector is not in the primary search form; default "car" is forwarded
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
     expect(lotsSearch.mock.calls[0][0].vehicle_type).toBe("car");
@@ -154,6 +189,7 @@ describe("SearchPage redesigned form", () => {
     const exitInput = screen.getByLabelText(new RegExp(he.arrivalTime.exit));
     await user.clear(exitInput);
     await user.type(exitInput, "2026-12-02T14:00");
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(he.search.exitTimeBeforeArrival.slice(0, 10)));
     expect(lotsSearch).not.toHaveBeenCalled();
@@ -169,6 +205,7 @@ describe("SearchPage redesigned form", () => {
     lotsSearch.mockResolvedValue({ lots, partial_error: null });
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(screen.getAllByTestId("lot-card")).toHaveLength(3));
   });
@@ -176,6 +213,7 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("radio", { name: he.parkingKind.public }));
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
     expect(searchListings).not.toHaveBeenCalled();
@@ -187,6 +225,7 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("radio", { name: he.parkingKind.private }));
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
     expect(lotsSearch).not.toHaveBeenCalled();
@@ -222,6 +261,7 @@ describe("SearchPage redesigned form", () => {
     searchListings.mockRejectedValue(new Error("offline"));
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("radio", { name: he.parkingKind[kind] }));
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.search.bothFailed);
   });
@@ -230,6 +270,7 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "" } });
+    await selectDestination(user);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.search.invalidRange);
     expect(lotsSearch).not.toHaveBeenCalled();

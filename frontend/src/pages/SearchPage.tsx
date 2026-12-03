@@ -11,7 +11,7 @@ import type { OriginCoords } from "../components/OriginSelector";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
 import { he } from "../i18n/he";
-import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
+import { TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
 import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState, VehicleType } from "../types";
@@ -53,14 +53,14 @@ function initialFormState(): SearchFormState {
   };
 }
 
-/** True when the map click came from a user tap outside the origin flow */
+/** Only an explicit selection mode can change a confirmed location. */
 type MapPinTarget = "origin" | "destination";
 
 export function SearchPage() {
   const [form, setForm] = useState<SearchFormState>(initialFormState);
   const [origin, setOrigin] = useState<OriginCoords | null>(null);
-  const [mapPinTarget, setMapPinTarget] = useState<MapPinTarget>("destination");
-  const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
+  const [mapPinTarget, setMapPinTarget] = useState<MapPinTarget | null>(null);
+  const [pendingPin, setPendingPin] = useState<{ lat: number; lon: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
@@ -87,14 +87,38 @@ export function SearchPage() {
     if (form.destinationLat !== null && form.destinationLon !== null) {
       return { lat: form.destinationLat, lon: form.destinationLon };
     }
-    if (picked) return picked;
-    // Default to first known place (Tel Aviv center) so the form is always usable
-    return { lat: PLACES[0].lat, lon: PLACES[0].lon };
-  }, [form.destinationLat, form.destinationLon, picked]);
+    return null;
+  }, [form.destinationLat, form.destinationLon]);
+
+  function startMapSelection(target: MapPinTarget) {
+    setMapPinTarget(target);
+    setPendingPin(null);
+  }
+
+  function cancelMapSelection() {
+    setMapPinTarget(null);
+    setPendingPin(null);
+  }
+
+  function confirmMapSelection() {
+    if (!pendingPin || !mapPinTarget) return;
+    if (mapPinTarget === "origin") {
+      setOrigin({ ...pendingPin, label: he.origin.mapPinSet });
+    } else {
+      setForm((f) => ({
+        ...f,
+        destinationLabel: he.search.pickOnMap,
+        destinationLat: pendingPin.lat,
+        destinationLon: pendingPin.lon,
+      }));
+    }
+    setError(null);
+    cancelMapSelection();
+  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {
+    if (!dest || mapPinTarget !== null) {
       setError(he.search.chooseSuggestedDestination);
       return;
     }
@@ -104,7 +128,7 @@ export function SearchPage() {
   function applySuggestion() {
     if (!suggestion || busy) return;
     const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
-    setPicked(target);
+    cancelMapSelection();
     // Preserve the existing parking duration; bump exitAt if the suggestion arrival falls
     // at or after the current exit time (stale-closure guard: compute new exitAt here rather
     // than relying on the form state read inside runSearch's closure).
@@ -234,10 +258,9 @@ export function SearchPage() {
           value={origin}
           onChange={(o) => {
             setOrigin(o);
-            if (mapPinTarget === "origin" && o) setMapPinTarget("destination");
+            if (mapPinTarget === "origin") cancelMapSelection();
           }}
-          mapPinOffer={mapPinTarget === "origin" ? picked : null}
-          onMapPinAccepted={() => { setPicked(null); setMapPinTarget("destination"); }}
+          onChooseMap={() => startMapSelection("origin")}
         />
         {/* Field 3: Destination */}
         <label>
@@ -251,11 +274,14 @@ export function SearchPage() {
                 destinationLat: coords?.lat ?? null,
                 destinationLon: coords?.lon ?? null,
               }));
-              if (coords) setPicked(coords);
+              if (mapPinTarget === "destination") cancelMapSelection();
             }}
             placeholder={he.search.addressPlaceholder}
           />
         </label>
+        <button type="button" className="secondary" onClick={() => startMapSelection("destination")}>
+          {he.search.chooseDestinationOnMap}
+        </button>
         {/* Fields 4–6: Departure, Arrival, Exit */}
         <ArrivalTimeField
           departureAt={form.departureAt}
@@ -331,7 +357,7 @@ export function SearchPage() {
             min="0"
             step="1"
             value={form.maxPrice}
-            placeholder="ללא הגבלה"
+            placeholder="\u05dc\u05dc\u05d0 \u05d4\u05d2\u05d1\u05dc\u05d4"
             onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
           />
         </label>
@@ -348,17 +374,25 @@ export function SearchPage() {
       </div>
 
       <div className="map-col" role="region" aria-label={he.search.mapRegionLabel}>
+        {mapPinTarget && (
+          <div className="card stack">
+            <p role="status">{mapPinTarget === "origin" ? he.search.selectOriginPin : he.search.selectDestinationPin}</p>
+            <div className="booking-actions">
+              <button type="button" disabled={!pendingPin} onClick={confirmMapSelection}>{he.search.confirmMapLocation}</button>
+              <button type="button" className="secondary" onClick={cancelMapSelection}>{he.common.cancel}</button>
+            </div>
+          </div>
+        )}
         <Map
           center={dest ? [dest.lat, dest.lon] : TEL_AVIV_CENTER}
           markers={markers}
           pin={dest}
+          originPin={origin}
+          pendingPin={pendingPin}
           selectedId={selected}
           onMarkerClick={setSelected}
           onMapClick={(lat, lon) => {
-            setPicked({ lat, lon });
-            if (mapPinTarget === "destination") {
-              setForm((f) => ({ ...f, destinationLabel: "", destinationLat: lat, destinationLon: lon }));
-            }
+            if (mapPinTarget) setPendingPin({ lat, lon });
           }}
         />
         <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
