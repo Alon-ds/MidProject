@@ -511,7 +511,7 @@ export const he = {
     } as Record<string, string>,
   },
   a11y: {
-    skipToMain: "דלג לתוכן הראשי",
+    skipToMain: "\u05d3\u05dc\u05d2 \u05dc\u05ea\u05d5\u05db\u05df \u05d4\u05e8\u05d0\u05e9\u05d9",
   },
 } as const;
 

@@ -48,22 +48,22 @@ describe("ChatWindow", () => {
 
     // Send a message — this starts the slow in-flight request
     const input = screen.getByRole("textbox");
-    fireEvent.change(input, { target: { value: "שלום" } });
+    fireEvent.change(input, { target: { value: "\u05e9\u05dc\u05d5\u05dd" } });
     fireEvent.submit(input.closest("form")!);
 
     // Verify the user message appeared
-    expect(screen.getByText("שלום")).toBeTruthy();
+    expect(screen.getByText("\u05e9\u05dc\u05d5\u05dd")).toBeTruthy();
 
     // Click "New Conversation" before the response arrives
-    const newConvButton = await screen.findByRole("button", { name: /שיחה חדשה/i });
+    const newConvButton = await screen.findByRole("button", { name: /\u05e9\u05d9\u05d7\u05d4 \u05d7\u05d3\u05e9\u05d4/i });
     fireEvent.click(newConvButton);
 
     // After reset, messages list should be empty
-    expect(screen.queryByText("שלום")).toBeNull();
+    expect(screen.queryByText("\u05e9\u05dc\u05d5\u05dd")).toBeNull();
 
     // Now resolve the stale in-flight response
     resolveSlowQuery({
-      response: "תשובה ישנה שלא צריכה להופיע",
+      response: "\u05ea\u05e9\u05d5\u05d1\u05d4 \u05d9\u05e9\u05e0\u05d4 \u05e9\u05dc\u05d0 \u05e6\u05e8\u05d9\u05db\u05d4 \u05dc\u05d4\u05d5\u05e4\u05d9\u05e2",
       conversation_id: "old-conv-id",
       sources: [],
       tool_calls: [],
@@ -74,14 +74,14 @@ describe("ChatWindow", () => {
     // Wait a tick to let any state updates propagate
     await waitFor(() => {
       // The stale response text must NOT appear in the new conversation
-      expect(screen.queryByText("תשובה ישנה שלא צריכה להופיע")).toBeNull();
+      expect(screen.queryByText("\u05ea\u05e9\u05d5\u05d1\u05d4 \u05d9\u05e9\u05e0\u05d4 \u05e9\u05dc\u05d0 \u05e6\u05e8\u05d9\u05db\u05d4 \u05dc\u05d4\u05d5\u05e4\u05d9\u05e2")).toBeNull();
     });
   });
 
   it("renders assistant response in the same conversation", async () => {
     const queryMock = vi.mocked(assistantApi.query);
     queryMock.mockResolvedValueOnce({
-      response: "חנייה זמינה",
+      response: "\u05d7\u05e0\u05d9\u05d9\u05d4 \u05d6\u05de\u05d9\u05e0\u05d4",
       conversation_id: "conv-1",
       sources: [],
       tool_calls: [],
@@ -92,11 +92,11 @@ describe("ChatWindow", () => {
     renderChat();
 
     const input = screen.getByRole("textbox");
-    fireEvent.change(input, { target: { value: "היכן לחנות?" } });
+    fireEvent.change(input, { target: { value: "\u05d4\u05d9\u05db\u05df \u05dc\u05d7\u05e0\u05d5\u05ea?" } });
     fireEvent.submit(input.closest("form")!);
 
     await waitFor(() => {
-      expect(screen.getByText("חנייה זמינה")).toBeTruthy();
+      expect(screen.getByText("\u05d7\u05e0\u05d9\u05d9\u05d4 \u05d6\u05de\u05d9\u05e0\u05d4")).toBeTruthy();
     });
   });
 });

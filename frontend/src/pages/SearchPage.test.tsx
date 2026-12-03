@@ -47,7 +47,7 @@ function renderSearchPage() {
 const routine: Routine = {
   id: "r1",
   user_id: "u1",
-  label: "עבודה",
+  label: "\u05e2\u05d1\u05d5\u05d3\u05d4",
   destination_lat: 32.0853,
   destination_lon: 34.7818,
   day_of_week: 0, // Sunday
@@ -133,7 +133,7 @@ describe("SearchPage proactive suggestion", () => {
     const user = userEvent.setup();
     renderSearchPage();
     const card = await screen.findByTestId("suggestion");
-    expect(card).toHaveTextContent("יוצא היום ב-08:30 לעבודה");
+    expect(card).toHaveTextContent("\u05d9\u05d5\u05e6\u05d0 \u05d4\u05d9\u05d5\u05dd \u05d1-08:30 \u05dc\u05e2\u05d1\u05d5\u05d3\u05d4");
     await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
     // applySuggestion populates form; user must click Submit
     await waitFor(() => expect(screen.getByRole("button", { name: he.search.submit })).not.toBeDisabled());

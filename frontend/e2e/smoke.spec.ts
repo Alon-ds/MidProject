@@ -20,7 +20,7 @@ test.describe("App smoke", () => {
 
   test("login page renders", async ({ page }) => {
     await page.goto("/login");
-    await expect(page.getByRole("button", { name: /כניסה|login/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /\u05db\u05e0\u05d9\u05e1\u05d4|login/i })).toBeVisible();
   });
 });
 
