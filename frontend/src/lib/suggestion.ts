@@ -23,15 +23,27 @@ export function routineDestinationName(r: Routine): string {
 }
 
 /**
- * The next routine departing later today (Asia/Jerusalem, Sunday = 0 like Routine.day_of_week),
- * or null. A departure in the past, or on another weekday, is not suggested.
+ * Whether a routine matches today's weekday.
+ * Uses days_of_week (v2) when present, falls back to day_of_week (legacy).
+ */
+function matchesToday(r: Routine, today: number): boolean {
+  if (r.days_of_week && r.days_of_week.length > 0) {
+    return r.days_of_week.includes(today);
+  }
+  return r.day_of_week === today;
+}
+
+/**
+ * The next routine departing later today (Asia/Jerusalem, Sunday = 0 like Routine.day_of_week).
+ * Only enabled routines are considered — callers must pre-filter or pass server-side enabled state.
+ * Returns null when no matching routine is found.
  */
 export function todaySuggestion(routines: Routine[], now: Date = new Date()): Suggestion | null {
   const today = jerusalemWeekday(now);
   const nowLocal = toLocalInput(now); // "YYYY-MM-DDTHH:mm"
   const [datePart, nowTime] = nowLocal.split("T");
   const upcoming = routines
-    .filter((r) => r.day_of_week === today && r.departure_time.slice(0, 5) > nowTime)
+    .filter((r) => matchesToday(r, today) && r.departure_time.slice(0, 5) > nowTime)
     .sort((a, b) => a.departure_time.localeCompare(b.departure_time));
   const next = upcoming[0];
   if (!next) return null;

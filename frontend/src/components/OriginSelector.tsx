@@ -3,7 +3,7 @@ import { he } from "../i18n/he";
 import { filterPlaces } from "../lib/places";
 import { getCurrentPosition, isGeoError } from "../lib/geolocation";
 import type { GeoResult } from "../lib/geolocation";
-import { listSavedLocations } from "../lib/savedLocations";
+import type { SavedLocation } from "../types";
 
 export interface OriginCoords {
   lat: number;
@@ -20,6 +20,8 @@ interface Props {
   /** Coords from a map click offered as origin, cleared once accepted */
   mapPinOffer: { lat: number; lon: number } | null;
   onMapPinAccepted: () => void;
+  /** Server-fetched saved locations passed down from the page. */
+  savedLocations?: SavedLocation[];
 }
 
 type Mode = "idle" | "locating" | "manual";
@@ -31,13 +33,13 @@ function geoErrorLabel(kind: string): string {
   return he.origin.unavailable;
 }
 
-export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted }: Props) {
+export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted, savedLocations = [] }: Props) {
   const [mode, setMode] = useState<Mode>("idle");
   const [manualText, setManualText] = useState("");
   const [suggestions, setSuggestions] = useState<ReturnType<typeof filterPlaces>>([]);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
-  const savedLocations = listSavedLocations().filter((l) => l.key === "home" || l.key === "work");
+  const knownLocations = savedLocations.filter((l) => l.slot === "home" || l.slot === "work");
 
   async function requestGps() {
     setMode("locating");
@@ -103,8 +105,8 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
     setMode("idle");
   }
 
-  function selectSavedLocation(key: string) {
-    const loc = listSavedLocations().find((l) => l.key === key);
+  function selectSavedLocation(id: string) {
+    const loc = savedLocations.find((l) => l.id === id);
     if (!loc) return;
     onChange({ lat: loc.lat, lon: loc.lon, label: `${loc.name} (${he.origin.notGps})` });
     setMode("idle");
@@ -142,12 +144,12 @@ export function OriginSelector({ value, onChange, mapPinOffer, onMapPinAccepted 
           >
             {mode === "locating" ? he.origin.locating : he.origin.currentLocation}
           </button>
-          {savedLocations.map((loc) => (
+          {knownLocations.map((loc) => (
             <button
-              key={loc.key}
+              key={loc.id}
               type="button"
               className="secondary"
-              onClick={() => selectSavedLocation(loc.key)}
+              onClick={() => selectSavedLocation(loc.id)}
               title={loc.address}
             >
               {loc.name}

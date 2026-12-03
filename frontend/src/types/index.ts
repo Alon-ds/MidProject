@@ -185,6 +185,15 @@ export interface Routine {
   /** "HH:MM", Asia/Jerusalem */
   departure_time: string;
   city: string;
+  enabled: boolean;
+  origin_lat: number | null;
+  origin_lon: number | null;
+  /** Multiple matching days; null means use day_of_week (legacy) */
+  days_of_week: number[] | null;
+  duration_minutes: number | null;
+  max_budget_agorot: number | null;
+  radius_m: number | null;
+  parking_kind: "public" | "private" | "both" | null;
 }
 
 export interface RoutineCreate {
@@ -193,6 +202,31 @@ export interface RoutineCreate {
   destination_lon: number;
   day_of_week: number;
   departure_time: string;
+  enabled?: boolean;
+  origin_lat?: number | null;
+  origin_lon?: number | null;
+  days_of_week?: number[] | null;
+  duration_minutes?: number | null;
+  max_budget_agorot?: number | null;
+  radius_m?: number | null;
+  parking_kind?: "public" | "private" | "both" | null;
+}
+
+export interface SavedLocation {
+  id: string;
+  slot: "home" | "work" | null;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+}
+
+export interface SavedLocationCreate {
+  slot?: "home" | "work" | null;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
 }
 
 export interface PendingAction {

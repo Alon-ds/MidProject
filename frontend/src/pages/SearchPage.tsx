@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
-import { lotsApi, marketplaceApi, routinesApi } from "../api/services";
+import { lotsApi, marketplaceApi, routinesApi, savedLocationsApi } from "../api/services";
 import { AddressInput } from "../components/AddressInput";
 import { ArrivalTimeField } from "../components/ArrivalTimeField";
 import { ListingCard } from "../components/ListingCard";
@@ -10,23 +10,23 @@ import { OriginSelector } from "../components/OriginSelector";
 import type { OriginCoords } from "../components/OriginSelector";
 import { Map, MARKER_COLORS } from "../components/Map";
 import type { MapMarker } from "../components/Map";
+import { useAuth } from "../auth/AuthProvider";
 import { he } from "../i18n/he";
-import { PLACES, TEL_AVIV_CENTER } from "../lib/places";
+import { TEL_AVIV_CENTER } from "../lib/places";
 import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
-import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState, VehicleType } from "../types";
-
-function loadDisabledRoutineIds(): Set<string> {
-  try {
-    const raw = localStorage.getItem("j4p_disabled_routines");
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
+import type {
+  ListingSearchItem,
+  Lot,
+  ParkingKind,
+  Routine,
+  SavedLocation,
+  SearchFormState,
+  VehicleType,
+} from "../types";
 
 interface Results {
-  lots: Lot[] | null; // null = that request failed
+  lots: Lot[] | null;
   listings: ListingSearchItem[] | null;
   startAt: string;
   endAt: string;
@@ -53,10 +53,10 @@ function initialFormState(): SearchFormState {
   };
 }
 
-/** True when the map click came from a user tap outside the origin flow */
 type MapPinTarget = "origin" | "destination";
 
 export function SearchPage() {
+  const { user } = useAuth();
   const [form, setForm] = useState<SearchFormState>(initialFormState);
   const [origin, setOrigin] = useState<OriginCoords | null>(null);
   const [mapPinTarget, setMapPinTarget] = useState<MapPinTarget>("destination");
@@ -66,67 +66,107 @@ export function SearchPage() {
   const [results, setResults] = useState<Results | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
+  const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
+  const [dismissedSuggestionId, setDismissedSuggestionId] = useState<string | null>(null);
+  const searchSeq = useRef(0);
 
-  // Proactive suggestion: needs the saved routines as soon as the page opens.
   useEffect(() => {
     let cancelled = false;
     routinesApi
       .list()
       .then((r) => !cancelled && setRoutines(r))
-      .catch(() => { /* suggestion silently absent on error; routines managed on /routines */ });
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
-  const suggestion = useMemo(() => {
-    const disabled = loadDisabledRoutineIds();
-    return todaySuggestion(routines.filter((r) => !disabled.has(r.id)));
-  }, [routines]);
 
-  const dest = useMemo(() => {
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    savedLocationsApi
+      .list()
+      .then((r) => !cancelled && setSavedLocations(r))
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user]);
+
+  // FIX-006: use server-side enabled flag; filter disabled routines
+  const suggestion = useMemo(() => {
+    const enabled = routines.filter((r) => r.enabled);
+    const s = todaySuggestion(enabled);
+    if (!s || s.routine.id === dismissedSuggestionId) return null;
+    return s;
+  }, [routines, dismissedSuggestionId]);
+
+  // FIX-011: destination is confirmed only when coords are set
+  const confirmedDest = useMemo(() => {
     if (form.destinationLat !== null && form.destinationLon !== null) {
       return { lat: form.destinationLat, lon: form.destinationLon };
     }
     if (picked) return picked;
-    // Default to first known place (Tel Aviv center) so the form is always usable
-    return { lat: PLACES[0].lat, lon: PLACES[0].lon };
+    return null;
   }, [form.destinationLat, form.destinationLon, picked]);
+
+  // Map center falls back to Tel Aviv but is NOT used as a search destination
+  const mapCenter: [number, number] = confirmedDest
+    ? [confirmedDest.lat, confirmedDest.lon]
+    : TEL_AVIV_CENTER;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!confirmedDest) {
+      setError(he.search.chooseSuggestedDestination);
+      return;
+    }
     if (form.destinationLabel.trim() && (form.destinationLat === null || form.destinationLon === null)) {
       setError(he.search.chooseSuggestedDestination);
       return;
     }
-    void runSearch(dest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
+    void runSearch(confirmedDest, form.arrivalAt, form.exitAt, form.vehicleType, form.parkingKind);
   }
 
+  // FIX-007: properly populate origin + destination from suggestion; FIX-009: preserve parking duration
   function applySuggestion() {
     if (!suggestion || busy) return;
-    const target = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
-    setPicked(target);
-    // Preserve the existing parking duration; bump exitAt if the suggestion arrival falls
-    // at or after the current exit time (stale-closure guard: compute new exitAt here rather
-    // than relying on the form state read inside runSearch's closure).
-    const oldDurationMs = Math.max(
-      new Date(localInputToUtcIso(form.exitAt)).getTime() -
-        new Date(localInputToUtcIso(form.departureAt)).getTime(),
-      2 * 3600_000,
-    );
-    const newExitAt = toLocalInput(
-      new Date(new Date(localInputToUtcIso(suggestion.when)).getTime() + oldDurationMs),
-    );
+    const dest = { lat: suggestion.routine.destination_lat, lon: suggestion.routine.destination_lon };
+    setPicked(dest);
+
+    // Parking duration = exit_at - parking_arrival_at (not exit - departure)
+    // Use routine's duration_minutes if present; otherwise keep the current form duration
+    let durationMs: number;
+    if (suggestion.routine.duration_minutes) {
+      durationMs = suggestion.routine.duration_minutes * 60_000;
+    } else {
+      const currentArrivalMs = new Date(localInputToUtcIso(form.arrivalAt)).getTime();
+      const currentExitMs = new Date(localInputToUtcIso(form.exitAt)).getTime();
+      durationMs = Math.max(currentExitMs - currentArrivalMs, 60 * 60_000);
+    }
+
+    // departure time from routine; arrival = departure (ETA not yet known, manual override allowed)
+    const departureWhen = suggestion.when;
+    const arrivalWhen = departureWhen; // placeholder until ETA is resolved
+    const exitAt = toLocalInput(new Date(new Date(localInputToUtcIso(arrivalWhen)).getTime() + durationMs));
+
+    // Set origin from routine if it has an explicit origin
+    if (suggestion.routine.origin_lat !== null && suggestion.routine.origin_lon !== null) {
+      setOrigin({
+        lat: suggestion.routine.origin_lat,
+        lon: suggestion.routine.origin_lon,
+        label: suggestion.routine.label || he.origin.notGps,
+      });
+    }
+
     setForm((f) => ({
       ...f,
       destinationLabel: suggestion.destinationName,
-      destinationLat: target.lat,
-      destinationLon: target.lon,
-      departureAt: suggestion.when,
-      arrivalAt: suggestion.when,
+      destinationLat: dest.lat,
+      destinationLon: dest.lon,
+      departureAt: departureWhen,
+      arrivalAt: arrivalWhen,
       arrivalIsManual: false,
-      exitAt: newExitAt,
+      exitAt,
+      ...(suggestion.routine.radius_m ? { radiusM: suggestion.routine.radius_m } : {}),
+      ...(suggestion.routine.parking_kind ? { parkingKind: suggestion.routine.parking_kind as ParkingKind } : {}),
     }));
-    void runSearch(target, suggestion.when, newExitAt, form.vehicleType, form.parkingKind);
   }
 
   async function runSearch(
@@ -136,7 +176,6 @@ export function SearchPage() {
     vehicleType: VehicleType,
     parkingKind: ParkingKind,
   ) {
-    // Validate exit time is after arrival time
     if (!arrivalLocal || !exitLocal) {
       setError(he.search.invalidRange);
       return;
@@ -147,6 +186,9 @@ export function SearchPage() {
       setError(he.search.exitTimeBeforeArrival);
       return;
     }
+
+    // FIX-015: stale-response guard
+    const seq = ++searchSeq.current;
 
     setBusy(true);
     setError(null);
@@ -176,11 +218,20 @@ export function SearchPage() {
           })
         : Promise.resolve(null as ListingSearchItem[] | null),
     ]);
+
+    // Discard stale response
+    if (seq !== searchSeq.current) return;
+
     setBusy(false);
     const lotsFailed = shouldSearchLots && lotsRes.status === "rejected";
     const listingsFailed = shouldSearchListings && listingsRes.status === "rejected";
     if ((!shouldSearchLots || lotsFailed) && (!shouldSearchListings || listingsFailed)) {
-      const reason = lotsRes.status === "rejected" ? lotsRes.reason : listingsRes.status === "rejected" ? listingsRes.reason : undefined;
+      const reason =
+        lotsRes.status === "rejected"
+          ? lotsRes.reason
+          : listingsRes.status === "rejected"
+            ? listingsRes.reason
+            : undefined;
       setError(`${he.search.bothFailed} ${errorMessage(reason)}`);
       setResults(null);
       return;
@@ -219,139 +270,163 @@ export function SearchPage() {
   return (
     <div className="search-layout">
       <div className="stack">
-      {suggestion && (
-        <div className="card suggestion" data-testid="suggestion">
-          <p>{he.search.suggestion.leavingToday(suggestion.time, suggestion.destinationName)}</p>
-          <button type="button" onClick={applySuggestion} disabled={busy}>
-            {he.search.suggestion.action}
-          </button>
-        </div>
-      )}
-      <form className="card stack search-form" onSubmit={onSubmit}>
-        <h1>{he.search.title}</h1>
-        {/* Field 2: Origin */}
-        <OriginSelector
-          value={origin}
-          onChange={(o) => {
-            setOrigin(o);
-            if (mapPinTarget === "origin" && o) setMapPinTarget("destination");
-          }}
-          mapPinOffer={mapPinTarget === "origin" ? picked : null}
-          onMapPinAccepted={() => { setPicked(null); setMapPinTarget("destination"); }}
-        />
-        {/* Field 3: Destination */}
-        <label>
-          {he.search.destination}
-          <AddressInput
-            value={form.destinationLabel}
-            onChange={(label, coords) => {
+        {suggestion && (
+          <div className="card suggestion" data-testid="suggestion">
+            <p>{he.search.suggestion.leavingToday(suggestion.time, suggestion.destinationName)}</p>
+            <div className="booking-actions">
+              <button type="button" onClick={applySuggestion} disabled={busy}>
+                {he.search.suggestion.action}
+              </button>
+              <button
+                type="button"
+                className="link small"
+                onClick={() => setDismissedSuggestionId(suggestion.routine.id)}
+                aria-label={he.search.suggestion.dismiss}
+              >
+                {he.search.suggestion.dismiss}
+              </button>
+            </div>
+          </div>
+        )}
+        <form className="card stack search-form" onSubmit={onSubmit}>
+          <h1>{he.search.title}</h1>
+          {/* Origin */}
+          <OriginSelector
+            value={origin}
+            onChange={(o) => {
+              setOrigin(o);
+              if (mapPinTarget === "origin" && o) setMapPinTarget("destination");
+            }}
+            mapPinOffer={mapPinTarget === "origin" ? picked : null}
+            onMapPinAccepted={() => { setPicked(null); setMapPinTarget("destination"); }}
+            savedLocations={savedLocations}
+          />
+          {/* Origin map-pin mode selector */}
+          <div className="map-pin-controls">
+            <button
+              type="button"
+              className={`secondary small ${mapPinTarget === "origin" ? "active" : ""}`}
+              onClick={() => setMapPinTarget(mapPinTarget === "origin" ? "destination" : "origin")}
+            >
+              {mapPinTarget === "origin" ? he.search.pinOriginActive : he.search.pinOrigin}
+            </button>
+          </div>
+          {/* Destination */}
+          <label>
+            {he.search.destination}
+            <AddressInput
+              value={form.destinationLabel}
+              onChange={(label, coords) => {
+                setForm((f) => ({
+                  ...f,
+                  destinationLabel: label,
+                  destinationLat: coords?.lat ?? null,
+                  destinationLon: coords?.lon ?? null,
+                }));
+                if (coords) setPicked(coords);
+              }}
+              placeholder={he.search.addressPlaceholder}
+            />
+          </label>
+          {/* Departure/Arrival/Exit */}
+          <ArrivalTimeField
+            departureAt={form.departureAt}
+            arrivalAt={form.arrivalAt}
+            arrivalIsManual={form.arrivalIsManual}
+            exitAt={form.exitAt}
+            onDepartureChange={(v) =>
               setForm((f) => ({
                 ...f,
-                destinationLabel: label,
-                destinationLat: coords?.lat ?? null,
-                destinationLon: coords?.lon ?? null,
-              }));
-              if (coords) setPicked(coords);
-            }}
-            placeholder={he.search.addressPlaceholder}
+                departureAt: v,
+                arrivalAt: f.arrivalIsManual ? f.arrivalAt : v,
+              }))
+            }
+            onArrivalChange={(v, isManual) =>
+              setForm((f) => ({
+                ...f,
+                arrivalAt: isManual ? v : f.departureAt,
+                arrivalIsManual: isManual,
+              }))
+            }
+            onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
           />
-        </label>
-        {/* Fields 4–6: Departure, Arrival, Exit */}
-        <ArrivalTimeField
-          departureAt={form.departureAt}
-          arrivalAt={form.arrivalAt}
-          arrivalIsManual={form.arrivalIsManual}
-          exitAt={form.exitAt}
-          onDepartureChange={(v) =>
-            setForm((f) => ({
-              ...f,
-              departureAt: v,
-              arrivalAt: f.arrivalIsManual ? f.arrivalAt : v,
-            }))
-          }
-          onArrivalChange={(v, isManual) =>
-            setForm((f) => ({
-              ...f,
-              arrivalAt: isManual ? v : f.departureAt,
-              arrivalIsManual: isManual,
-            }))
-          }
-          onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
-        />
-        {/* Fields 7–9: Radius, Budget, Parking type */}
-        <fieldset>
-          <legend>{he.search.parkingKind}</legend>
-          {(["public", "private", "both"] as ParkingKind[]).map((kind) => (
-            <label key={kind}>
-              <input
-                type="radio"
-                name="parkingKind"
-                value={kind}
-                checked={form.parkingKind === kind}
-                onChange={() => setForm((f) => ({ ...f, parkingKind: kind }))}
-              />
-              {he.parkingKind[kind]}
-            </label>
-          ))}
-        </fieldset>
-        {/* Field 7: Radius — slider + numeric */}
-        <div className="radius-field">
-          <div className="radius-header">
-            <span className="label">{he.search.radius}</span>
-            <span className="radius-value" dir="ltr">{form.radiusM} {he.common.meters}</span>
+          {/* Parking type */}
+          <fieldset>
+            <legend>{he.search.parkingKind}</legend>
+            {(["public", "private", "both"] as ParkingKind[]).map((kind) => (
+              <label key={kind}>
+                <input
+                  type="radio"
+                  name="parkingKind"
+                  value={kind}
+                  checked={form.parkingKind === kind}
+                  onChange={() => setForm((f) => ({ ...f, parkingKind: kind }))}
+                />
+                {he.parkingKind[kind]}
+              </label>
+            ))}
+          </fieldset>
+          {/* Radius */}
+          <div className="radius-field">
+            <div className="radius-header">
+              <span className="label">{he.search.radius}</span>
+              <span className="radius-value" dir="ltr">{form.radiusM} {he.common.meters}</span>
+            </div>
+            <input
+              type="range"
+              min="100"
+              max="5000"
+              step="100"
+              value={form.radiusM}
+              aria-label={he.search.radius}
+              onChange={(e) => setForm((f) => ({ ...f, radiusM: Number(e.target.value) }))}
+            />
+            <input
+              type="number"
+              min="100"
+              max="5000"
+              step="100"
+              required
+              value={form.radiusM}
+              aria-label={he.search.radius}
+              onChange={(e) => {
+                const v = Math.max(100, Math.min(5000, Number(e.target.value) || 800));
+                setForm((f) => ({ ...f, radiusM: v }));
+              }}
+            />
           </div>
-          <input
-            type="range"
-            min="100"
-            max="5000"
-            step="100"
-            value={form.radiusM}
-            aria-label={he.search.radius}
-            onChange={(e) => setForm((f) => ({ ...f, radiusM: Number(e.target.value) }))}
-          />
-          <input
-            type="number"
-            min="100"
-            max="5000"
-            step="100"
-            required
-            value={form.radiusM}
-            aria-label={he.search.radius}
-            onChange={(e) => {
-              const v = Math.max(100, Math.min(5000, Number(e.target.value) || 800));
-              setForm((f) => ({ ...f, radiusM: v }));
-            }}
-          />
-        </div>
-        {/* Field 8: Maximum budget */}
-        <label>
-          {he.search.maxPrice}
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={form.maxPrice}
-            placeholder="ללא הגבלה"
-            onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
-          />
-        </label>
-        <button type="submit" disabled={busy}>
-          {busy ? he.search.searching : he.search.submit}
-        </button>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <p className="muted small">{he.search.mapHint}</p>
-      </form>
+          {/* Budget */}
+          <label>
+            {he.search.maxPrice}
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.maxPrice}
+              placeholder="ללא הגבלה"
+              onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
+            />
+          </label>
+          <button type="submit" disabled={busy || !confirmedDest}>
+            {busy ? he.search.searching : he.search.submit}
+          </button>
+          {!confirmedDest && !busy && (
+            <p className="muted small">{he.search.destinationRequired}</p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="muted small">{he.search.mapHint}</p>
+        </form>
       </div>
 
       <div className="map-col" role="region" aria-label={he.search.mapRegionLabel}>
         <Map
-          center={dest ? [dest.lat, dest.lon] : TEL_AVIV_CENTER}
+          center={mapCenter}
           markers={markers}
-          pin={dest}
+          pin={confirmedDest}
           selectedId={selected}
           onMarkerClick={setSelected}
           onMapClick={(lat, lon) => {
@@ -361,7 +436,7 @@ export function SearchPage() {
             }
           }}
         />
-        <ul className="legend" aria-label="\u05de\u05e7\u05e8\u05d0">
+        <ul className="legend" aria-label={he.search.mapRegionLabel}>
           {(
             [
               ["AVAILABLE", he.search.legend.available],

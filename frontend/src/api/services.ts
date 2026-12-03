@@ -19,6 +19,8 @@ import type {
   Quote,
   Routine,
   RoutineCreate,
+  SavedLocation,
+  SavedLocationCreate,
   TokenResponse,
   User,
   VehicleType,
@@ -55,6 +57,16 @@ export const routinesApi = {
   update: (id: string, body: RoutineCreate) =>
     http.put<Routine>(`${API.users}/v1/routines/${id}`, body).then((r) => r.data),
   remove: (id: string) => http.delete(`${API.users}/v1/routines/${id}`).then(() => undefined),
+};
+
+export const savedLocationsApi = {
+  list: () => http.get<SavedLocation[]>(`${API.users}/v1/saved-locations`).then((r) => r.data),
+  create: (body: SavedLocationCreate) =>
+    http.post<SavedLocation>(`${API.users}/v1/saved-locations`, body).then((r) => r.data),
+  update: (id: string, body: SavedLocationCreate) =>
+    http.put<SavedLocation>(`${API.users}/v1/saved-locations/${id}`, body).then((r) => r.data),
+  remove: (id: string) =>
+    http.delete(`${API.users}/v1/saved-locations/${id}`).then(() => undefined),
 };
 
 export const lotsApi = {

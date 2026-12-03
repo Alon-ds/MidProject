@@ -1,55 +1,98 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../auth/AuthProvider";
+import { savedLocationsApi } from "../api/services";
+import { errorMessage } from "../api/client";
 import { he } from "../i18n/he";
 import { filterPlaces } from "../lib/places";
 import {
-  deleteSavedLocation,
-  listSavedLocations,
-  newLocationKey,
-  upsertSavedLocation,
+  deleteSavedLocation as lsDelete,
+  listSavedLocations as lsList,
 } from "../lib/savedLocations";
-import type { SavedLocation } from "../lib/savedLocations";
+import type { SavedLocation } from "../types";
 
 const t = he.savedLocations;
 
 interface EditState {
-  key: string;
+  id: string | null; // null = creating new
+  slot: "home" | "work" | null;
   name: string;
   address: string;
   lat: number | null;
   lon: number | null;
 }
 
-function emptyEdit(key: string, name: string): EditState {
-  return { key, name, address: "", lat: null, lon: null };
+function emptyEdit(slot: "home" | "work" | null): EditState {
+  return { id: null, slot, name: "", address: "", lat: null, lon: null };
 }
 
 interface Props {
-  /** If provided, used to seed the address when creating a new location from a map point */
   mapPinOffer?: { lat: number; lon: number } | null;
   onMapPinAccepted?: () => void;
   onChange?: () => void;
 }
 
 export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }: Props) {
-  const [locations, setLocations] = useState<SavedLocation[]>(() => listSavedLocations());
+  const { user } = useAuth();
+  const [locations, setLocations] = useState<SavedLocation[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
-  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<ReturnType<typeof filterPlaces>>([]);
+  const [migrationItems, setMigrationItems] = useState<ReturnType<typeof lsList>>([]);
+  const [migrating, setMigrating] = useState(false);
 
-  function reload() {
-    setLocations(listSavedLocations());
-    onChange?.();
+  const reload = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setLocations(await savedLocationsApi.list());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  // Detect localStorage locations that haven't been migrated
+  useEffect(() => {
+    if (!user) return;
+    const local = lsList();
+    if (local.length > 0) setMigrationItems(local);
+  }, [user]);
+
+  async function migrateLocalStorage() {
+    setMigrating(true);
+    setError(null);
+    try {
+      for (const loc of migrationItems) {
+        await savedLocationsApi.create({
+          slot: loc.key === "home" || loc.key === "work" ? loc.key : null,
+          name: loc.name,
+          address: loc.address,
+          lat: loc.lat,
+          lon: loc.lon,
+        });
+        lsDelete(loc.key);
+      }
+      setMigrationItems([]);
+      await reload();
+      onChange?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setMigrating(false);
+    }
   }
 
-  function startEdit(loc: SavedLocation) {
-    setEditing({ key: loc.key, name: loc.name, address: loc.address, lat: loc.lat, lon: loc.lon });
-    setConfirmDeleteKey(null);
-    setSuggestions([]);
-  }
-
-  function startAdd() {
-    setEditing(emptyEdit(newLocationKey(), ""));
-    setSuggestions([]);
+  function dismissMigration() {
+    for (const loc of migrationItems) lsDelete(loc.key);
+    setMigrationItems([]);
   }
 
   function handleAddressChange(text: string) {
@@ -76,37 +119,70 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
     setSuggestions([]);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     if (!editing || editing.lat === null || editing.lon === null) return;
-    upsertSavedLocation({
-      key: editing.key,
-      name: editing.name.trim() || editing.address,
-      lat: editing.lat,
-      lon: editing.lon,
-      address: editing.address,
-    });
-    setEditing(null);
-    reload();
+    setError(null);
+    try {
+      const payload = {
+        slot: editing.slot,
+        name: editing.name.trim() || editing.address,
+        address: editing.address,
+        lat: editing.lat,
+        lon: editing.lon,
+      };
+      if (editing.id) {
+        await savedLocationsApi.update(editing.id, payload);
+      } else {
+        await savedLocationsApi.create(payload);
+      }
+      setEditing(null);
+      await reload();
+      onChange?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   }
 
-  function confirmAndDelete(key: string) {
-    deleteSavedLocation(key);
-    setConfirmDeleteKey(null);
-    if (editing?.key === key) setEditing(null);
-    reload();
+  async function confirmAndDelete(id: string) {
+    setConfirmDeleteId(null);
+    setError(null);
+    try {
+      await savedLocationsApi.remove(id);
+      await reload();
+      onChange?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   }
 
-  const isAddingHome = !locations.some((l) => l.key === "home");
-  const isAddingWork = !locations.some((l) => l.key === "work");
+  if (!user) return null;
+
+  const hasHome = locations.some((l) => l.slot === "home");
+  const hasWork = locations.some((l) => l.slot === "work");
 
   return (
     <section className="card stack" aria-labelledby="saved-locations-heading">
       <h2 id="saved-locations-heading">{t.title}</h2>
-      <p className="caption muted">{t.storedLocally}</p>
+
+      {migrationItems.length > 0 && (
+        <div className="card stack" role="alert">
+          <p className="small">{t.migratePrompt(migrationItems.length)}</p>
+          <div className="booking-actions">
+            <button type="button" onClick={() => void migrateLocalStorage()} disabled={migrating}>
+              {t.migrateConfirm}
+            </button>
+            <button type="button" className="secondary" onClick={dismissMigration}>
+              {t.migrateDismiss}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading && <p className="muted small">{t.loading}</p>}
 
       <ul className="plain" aria-label={t.title}>
         {locations.map((loc) => (
-          <li key={loc.key} className="routine-row" data-testid={`saved-location-${loc.key}`}>
+          <li key={loc.id} className="routine-row" data-testid={`saved-location-${loc.slot ?? loc.id}`}>
             <span>
               <strong>{loc.name}</strong>
               {loc.address && loc.address !== loc.name && (
@@ -114,19 +190,36 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
               )}
             </span>
             <div className="booking-actions">
-              <button type="button" className="link" onClick={() => startEdit(loc)}>
+              <button
+                type="button"
+                className="link"
+                onClick={() =>
+                  setEditing({
+                    id: loc.id,
+                    slot: loc.slot,
+                    name: loc.name,
+                    address: loc.address,
+                    lat: loc.lat,
+                    lon: loc.lon,
+                  })
+                }
+              >
                 {t.editAddress}
               </button>
-              {confirmDeleteKey === loc.key ? (
+              {confirmDeleteId === loc.id ? (
                 <>
                   <button
                     type="button"
                     className="danger"
-                    onClick={() => confirmAndDelete(loc.key)}
+                    onClick={() => void confirmAndDelete(loc.id)}
                   >
                     {t.confirmDelete}
                   </button>
-                  <button type="button" className="secondary" onClick={() => setConfirmDeleteKey(null)}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
                     {t.cancel}
                   </button>
                 </>
@@ -134,7 +227,7 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
                 <button
                   type="button"
                   className="link"
-                  onClick={() => setConfirmDeleteKey(loc.key)}
+                  onClick={() => setConfirmDeleteId(loc.id)}
                 >
                   {t.deletePlace}
                 </button>
@@ -145,32 +238,40 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
       </ul>
 
       <div className="booking-actions">
-        {isAddingHome && (
+        {!hasHome && (
           <button
             type="button"
             className="secondary"
-            onClick={() => setEditing({ key: "home", name: t.home, address: "", lat: null, lon: null })}
+            onClick={() => setEditing({ ...emptyEdit("home"), name: t.home })}
           >
             + {t.home}
           </button>
         )}
-        {isAddingWork && (
+        {!hasWork && (
           <button
             type="button"
             className="secondary"
-            onClick={() => setEditing({ key: "work", name: t.work, address: "", lat: null, lon: null })}
+            onClick={() => setEditing({ ...emptyEdit("work"), name: t.work })}
           >
             + {t.work}
           </button>
         )}
-        <button type="button" className="secondary" onClick={startAdd}>
+        <button type="button" className="secondary" onClick={() => setEditing(emptyEdit(null))}>
           {t.addPlace}
         </button>
       </div>
 
       {editing && (
         <div className="card stack" role="form" aria-label={t.editAddress}>
-          <h3>{editing.key === "home" ? t.home : editing.key === "work" ? t.work : t.addPlace}</h3>
+          <h3>
+            {editing.slot === "home"
+              ? t.home
+              : editing.slot === "work"
+                ? t.work
+                : editing.id
+                  ? t.editAddress
+                  : t.addPlace}
+          </h3>
           <label>
             {t.nameLabel}
             <input
@@ -210,13 +311,13 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
             </button>
           )}
           {editing.lat === null && editing.address.length > 0 && (
-            <p className="error-inline">{t.addressLabel} — {he.search.chooseSuggestedDestination}</p>
+            <p className="error-inline">{he.search.chooseSuggestedDestination}</p>
           )}
           <div className="booking-actions">
             <button
               type="button"
               disabled={editing.lat === null || !editing.address}
-              onClick={saveEdit}
+              onClick={() => void saveEdit()}
             >
               {t.saveChanges}
             </button>
@@ -225,6 +326,12 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
             </button>
           </div>
         </div>
+      )}
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
       )}
     </section>
   );

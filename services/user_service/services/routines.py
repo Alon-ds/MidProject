@@ -18,6 +18,14 @@ def to_out(r: Routine) -> RoutineOut:
         day_of_week=r.day_of_week,
         departure_time=f"{r.hour:02d}:{r.minute:02d}",
         city=r.city,
+        enabled=r.enabled,
+        origin_lat=r.origin_lat,
+        origin_lon=r.origin_lon,
+        days_of_week=r.days_of_week,
+        duration_minutes=r.duration_minutes,
+        max_budget_agorot=r.max_budget_agorot,
+        radius_m=r.radius_m,
+        parking_kind=r.parking_kind,
     )
 
 
@@ -28,6 +36,14 @@ def _apply(r: Routine, data: RoutineCreate) -> None:
     r.day_of_week = data.day_of_week
     r.hour = int(data.departure_time[:2])
     r.minute = int(data.departure_time[3:])
+    r.enabled = data.enabled
+    r.origin_lat = data.origin_lat
+    r.origin_lon = data.origin_lon
+    r.days_of_week = data.days_of_week
+    r.duration_minutes = data.duration_minutes
+    r.max_budget_agorot = data.max_budget_agorot
+    r.radius_m = data.radius_m
+    r.parking_kind = data.parking_kind
 
 
 async def _owned(session: AsyncSession, user: User, routine_id: uuid.UUID) -> Routine:
