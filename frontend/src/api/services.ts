@@ -5,6 +5,7 @@ import type {
   AppealSummary,
   AutofillPackage,
   AssistantResponse,
+  AvailabilityWindowCreate,
   Booking,
   CvRun,
   CvVideo,
