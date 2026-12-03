@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.marketplace_service.services import clock
 from services.marketplace_service.services.quotes import (
     covering_window,
     overlapping_bookings_stmt,
@@ -12,7 +13,14 @@ from services.marketplace_service.services.quotes import (
 )
 from services.shared.errors import FORBIDDEN, NOT_FOUND, AppError
 from services.shared.geo import EARTH_RADIUS_M, haversine_m
-from services.shared.models import AvailabilityWindow, Listing, ListingState, PackageType
+from services.shared.models import (
+    AvailabilityWindow,
+    Booking,
+    BookingStatus,
+    Listing,
+    ListingState,
+    PackageType,
+)
 from services.shared.schemas.listing import (
     AvailabilityWindowCreate,
     AvailabilityWindowOut,
@@ -136,6 +144,28 @@ async def update_listing(
     if "vehicle_limits" in data.model_fields_set:
         listing.vehicle_limits = data.vehicle_limits
     if data.availability_windows is not None:
+        proposed = data.availability_windows
+        reservations = (
+            await session.execute(
+                select(Booking)
+                .where(
+                    Booking.listing_id == listing_id,
+                    Booking.status.in_((BookingStatus.CONFIRMED, BookingStatus.IN_USE)),
+                    Booking.end_at > clock.utcnow(),
+                )
+                .with_for_update()
+            )
+        ).scalars()
+        if any(
+            covering_window(proposed, booking.start_at, booking.end_at) is None
+            for booking in reservations
+        ):
+            await session.rollback()
+            raise AppError(
+                "AVAILABILITY_CONFLICT",
+                "Availability changes must preserve confirmed reservations",
+                409,
+            )
         old = await session.execute(
             select(AvailabilityWindow).where(AvailabilityWindow.listing_id == listing_id)
         )
