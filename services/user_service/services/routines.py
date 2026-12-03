@@ -29,21 +29,26 @@ def to_out(r: Routine) -> RoutineOut:
     )
 
 
-def _apply(r: Routine, data: RoutineCreate) -> None:
+def _apply(r: Routine, data: RoutineCreate, *, preserve_omitted: bool = False) -> None:
     r.label = data.label
     r.dest_lat = data.destination_lat
     r.dest_lon = data.destination_lon
     r.day_of_week = data.day_of_week
     r.hour = int(data.departure_time[:2])
     r.minute = int(data.departure_time[3:])
-    r.enabled = data.enabled
-    r.origin_lat = data.origin_lat
-    r.origin_lon = data.origin_lon
-    r.days_of_week = data.days_of_week
-    r.duration_minutes = data.duration_minutes
-    r.max_budget_agorot = data.max_budget_agorot
-    r.radius_m = data.radius_m
-    r.parking_kind = data.parking_kind
+    optional_fields = (
+        "enabled",
+        "origin_lat",
+        "origin_lon",
+        "days_of_week",
+        "duration_minutes",
+        "max_budget_agorot",
+        "radius_m",
+        "parking_kind",
+    )
+    for field in optional_fields:
+        if not preserve_omitted or field in data.model_fields_set:
+            setattr(r, field, getattr(data, field))
 
 
 async def _owned(session: AsyncSession, user: User, routine_id: uuid.UUID) -> Routine:
@@ -76,7 +81,7 @@ async def update_routine(
     session: AsyncSession, user: User, routine_id: uuid.UUID, data: RoutineCreate
 ) -> Routine:
     routine = await _owned(session, user, routine_id)
-    _apply(routine, data)
+    _apply(routine, data, preserve_omitted=True)
     await session.commit()
     return routine
 

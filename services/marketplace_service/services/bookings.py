@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import clock
+from services.marketplace_service.services.listings import BLOCKED_PARKING_RIGHTS, ELIGIBLE_RENTAL
 from services.marketplace_service.services.quotes import (
     NOT_AVAILABLE,
     covering_window,
@@ -27,6 +28,8 @@ from services.shared.schemas.booking import BookingOut
 
 PAYMENT_PROVIDER = "mock"
 IDEMPOTENCY_CONSTRAINT = "bookings_idempotency_key_key"
+INSTANT_IDEMPOTENCY_PREFIX = "instant:"
+REQUEST_IDEMPOTENCY_PREFIX = "request:"
 
 
 def _constraint_name(exc: IntegrityError) -> str | None:
@@ -138,7 +141,9 @@ async def create_booking(
         )
     ).scalar_one()
 
-    replay = await _replay(session, idempotency_key, driver_id, quote_id)
+    replay = await _replay(
+        session, f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}", driver_id, quote_id
+    )
     if replay is not None:
         await session.rollback()  # release the listing lock
         return replay, False
@@ -177,7 +182,7 @@ async def create_booking(
         start_at=quote.start_at,
         end_at=quote.end_at,
         status=BookingStatus.CONFIRMED,
-        idempotency_key=idempotency_key,
+        idempotency_key=f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}",
         quote_id=quote_id,
     )
     session.add(booking)
@@ -213,7 +218,9 @@ async def create_booking_request(
             select(Listing).where(Listing.id == quote.listing_id).with_for_update()
         )
     ).scalar_one()
-    replay = await _replay(session, idempotency_key, driver_id, quote_id)
+    replay = await _replay(
+        session, f"{REQUEST_IDEMPOTENCY_PREFIX}{idempotency_key}", driver_id, quote_id
+    )
     if replay is not None:
         await session.rollback()
         return replay, False
@@ -243,7 +250,7 @@ async def create_booking_request(
         start_at=quote.start_at,
         end_at=quote.end_at,
         status=BookingStatus.PENDING,
-        idempotency_key=idempotency_key,
+        idempotency_key=f"{REQUEST_IDEMPOTENCY_PREFIX}{idempotency_key}",
         quote_id=quote_id,
     )
     session.add(booking)
@@ -288,12 +295,43 @@ async def approve_booking_request(
         current = booking.status.value
         await session.rollback()
         raise AppError(CONFLICT, f"Cannot approve a {current} request", 409)
-    if booking.end_at <= clock.utcnow():
+    if booking.end_at <= clock.utcnow() or booking.start_at <= clock.utcnow():
         booking.status = BookingStatus.DECLINED
+        payment = (
+            await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+        ).scalar_one()
+        payment.status = PaymentStatus.FAILED
         await session.commit()
         raise AppError(EXPIRED, "Booking request has expired", 410)
     # Serialize approvals for one listing before checking the active interval.
-    await session.execute(select(Listing).where(Listing.id == booking.listing_id).with_for_update())
+    listing = (
+        await session.execute(
+            select(Listing).where(Listing.id == booking.listing_id).with_for_update()
+        )
+    ).scalar_one()
+    if (
+        listing.state is not ListingState.ACTIVE
+        or listing.parking_right_type in BLOCKED_PARKING_RIGHTS
+        or listing.rental_eligibility != ELIGIBLE_RENTAL
+    ):
+        await session.rollback()
+        raise AppError(NOT_AVAILABLE, "Listing is no longer available for booking", 422)
+    windows = list(
+        (
+            await session.execute(
+                select(AvailabilityWindow).where(
+                    AvailabilityWindow.listing_id == booking.listing_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if covering_window(windows, booking.start_at, booking.end_at) is None:
+        await session.rollback()
+        raise AppError(
+            NOT_AVAILABLE, "Requested time is no longer within the listing's availability", 422
+        )
     if (
         await session.execute(
             overlapping_bookings_stmt([booking.listing_id], booking.start_at, booking.end_at)
@@ -323,6 +361,10 @@ async def decline_booking_request(
         await session.rollback()
         raise AppError(CONFLICT, f"Cannot decline a {current} request", 409)
     booking.status = BookingStatus.DECLINED
+    payment = (
+        await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+    ).scalar_one()
+    payment.status = PaymentStatus.FAILED
     await session.commit()
     return await _booking_out(session, booking)
 

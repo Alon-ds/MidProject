@@ -71,7 +71,7 @@ async def test_booking_request_owner_isolation_and_decline(
     declined = await authed_host_client.post(f"/v1/bookings/{booking_id}/decline")
     assert declined.status_code == 200
     assert declined.json()["status"] == "declined"
-    assert declined.json()["payment_status"] == "pending"
+    assert declined.json()["payment_status"] == "failed"
 
 
 async def test_pending_request_can_be_cancelled_without_charge(
