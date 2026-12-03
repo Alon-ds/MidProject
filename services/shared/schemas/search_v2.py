@@ -84,6 +84,12 @@ class SearchRequestV2(BaseModel):
 
     @model_validator(mode="after")
     def _validate_time_window(self) -> SearchRequestV2:
+        """The stay ends either at a fixed ``exit_at`` or ``duration_minutes`` after arrival.
+
+        Both may be sent only with ``arrival_at``, where they can be checked for agreement.
+        """
+        if self.duration_minutes is not None and self.exit_at and not self.arrival_at:
+            raise ValueError("send either exit_at or duration_minutes when arrival_at is absent")
         times = {
             "departure_at": self.departure_at,
             "arrival_at": self.arrival_at,

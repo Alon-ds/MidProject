@@ -1,12 +1,16 @@
-from datetime import UTC, datetime, timedelta
+import uuid
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 from services.public_lots_service.main import app
-from services.public_lots_service.services.navigation_provider import driving_eta
+from services.public_lots_service.services.navigation_provider import driving_seconds
+from services.public_lots_service.services.routing_policy import routing_policy
 from services.shared.auth import get_current_user
+from services.shared.config import settings
 from services.shared.errors import AppError
+from services.shared.models import User
 
 
 class RoutesClient:
@@ -21,11 +25,10 @@ class RoutesClient:
         return self.response
 
 
-@pytest.mark.asyncio
-async def test_aws_route_uses_selected_departure_and_traffic() -> None:
+def test_aws_route_uses_selected_departure_and_traffic() -> None:
     client = RoutesClient()
     departure = datetime(2026, 12, 2, 16, 0, tzinfo=UTC)
-    duration, arrival = await driving_eta(client, (31.9, 34.8), (32.1, 34.8), departure)
+    duration = driving_seconds(client, (31.9, 34.8), (32.1, 34.8), departure)
     assert client.request == {
         "Origin": [34.8, 31.9],
         "Destination": [34.8, 32.1],
@@ -34,15 +37,11 @@ async def test_aws_route_uses_selected_departure_and_traffic() -> None:
         "Traffic": {"Usage": "UseTrafficData"},
     }
     assert duration == 1860
-    assert arrival == departure + timedelta(minutes=31)
 
 
-@pytest.mark.asyncio
-async def test_missing_duration_is_unavailable() -> None:
+def test_missing_duration_is_unavailable() -> None:
     with pytest.raises(AppError) as error:
-        await driving_eta(
-            RoutesClient({"Routes": []}), (31.9, 34.8), (32.1, 34.8), datetime.now(UTC)
-        )
+        driving_seconds(RoutesClient({"Routes": []}), (31.9, 34.8), (32.1, 34.8), datetime.now(UTC))
     assert error.value.status == 502
 
 
@@ -51,16 +50,10 @@ async def test_authenticated_route_endpoint_uses_aws(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = RoutesClient()
-    monkeypatch.setattr(
-        "services.public_lots_service.routes.navigation.settings.SEARCH_V2_ROUTING_ENABLED",
-        True,
-    )
-    monkeypatch.setattr(
-        "services.public_lots_service.routes.navigation.boto3.client",
-        lambda *args, **kwargs: client,
-    )
+    monkeypatch.setattr(settings, "SEARCH_V2_ROUTING_ENABLED", True)
+    monkeypatch.setattr(routing_policy, "_client_factory", lambda: client)
     departure = "2026-12-02T16:00:00Z"
-    app.dependency_overrides[get_current_user] = lambda: object()
+    app.dependency_overrides[get_current_user] = lambda: User(id=uuid.uuid4())
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -82,7 +75,7 @@ async def test_authenticated_route_endpoint_uses_aws(
 
 @pytest.mark.asyncio
 async def test_authenticated_route_endpoint_is_disabled_by_server_policy() -> None:
-    app.dependency_overrides[get_current_user] = lambda: object()
+    app.dependency_overrides[get_current_user] = lambda: User(id=uuid.uuid4())
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"

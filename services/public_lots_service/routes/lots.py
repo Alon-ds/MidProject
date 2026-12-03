@@ -1,11 +1,11 @@
 import asyncio
 import hmac
 import math as _math
+from collections.abc import Awaitable
+from dataclasses import replace
 from datetime import UTC, datetime
 from datetime import timedelta as _td
 
-import boto3
-from botocore.config import Config as _BotoConfig
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import AwareDatetime
 from sqlalchemy import select
@@ -15,10 +15,6 @@ from services.public_lots_service.services import ranking, ranking_v2
 from services.public_lots_service.services.geo_query import distance_m
 from services.public_lots_service.services.gis_client import fetch_layer_970
 from services.public_lots_service.services.ingestion import ingest_lots
-from services.public_lots_service.services.navigation_provider import (
-    driving_eta,
-    walking_eta,
-)
 from services.public_lots_service.services.occupancy_provider import (
     OccupancyReading,
     get_occupancies,
@@ -26,10 +22,15 @@ from services.public_lots_service.services.occupancy_provider import (
 )
 from services.public_lots_service.services.pricing import Tariff, calculate_price
 from services.public_lots_service.services.ranking_v2 import CandidateV2 as _CandidateV2
+from services.public_lots_service.services.routing_policy import (
+    ROUTES_BUDGET_EXHAUSTED,
+    ROUTES_RATE_LIMITED,
+    routing_policy,
+)
 from services.shared.auth import UNAUTHENTICATED, get_current_user
 from services.shared.config import settings
 from services.shared.database import get_session
-from services.shared.errors import NOT_FOUND, AppError
+from services.shared.errors import NOT_FOUND, VALIDATION, AppError
 from services.shared.geo import bounding_box
 from services.shared.models import LotStatus, PublicLot, User
 from services.shared.models.user import DEFAULT_CITY
@@ -196,12 +197,14 @@ def _availability_source(source: str) -> AvailabilitySource:
 @router.post("/search/v2", response_model=SearchResponseV2)
 async def search_v2(
     body: SearchRequestV2,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> SearchResponseV2:
     now = datetime.now(UTC)
     departure = body.departure_at or now
     arrival_time = body.arrival_at or departure
+    if body.exit_at is not None and body.exit_at <= arrival_time:
+        raise AppError(VALIDATION, "exit_at must be after departure and arrival", 422)
 
     constraint_messages: list[str] = []
     degradation_messages: list[str] = []
@@ -270,76 +273,59 @@ async def search_v2(
     shortlist = sorted(constrained.passed, key=lambda c: c.distance_m)[:SHORTLIST_CAP]
     lot_lookup: dict[str, PublicLot] = {lot.id: lot for lot, _ in db_candidates}
 
-    # 6. Routing — per-lot driving and walking ETAs from Amazon Location Routes V2.
+    # 6. Routing — per-lot driving and walking ETAs, limited by routing_policy.
     #    Routing happens BEFORE pricing so each lot's parking_arrival_at informs
     #    the candidate-specific price window (INT-013).
-    #    Bounded concurrency: at most 4 simultaneous AWS calls (INT-015).
     routing_active = False
     routed: list[_CandidateV2] = list(shortlist)
 
     if body.routing_enabled and body.origin and settings.SEARCH_V2_ROUTING_ENABLED:
         routing_active = True
-        origin = body.origin  # narrowed: CoordV2 | None -> CoordV2
+        origin = (body.origin.lat, body.origin.lon)
+        destination = (body.destination.lat, body.destination.lon)
 
-        aws_client = None
-        try:
-            aws_client = boto3.client(
-                "geo-routes",
-                region_name=settings.AWS_REGION,
-                config=_BotoConfig(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
+        async def _estimate(call: Awaitable[int], unavailable: str) -> int | None:
+            # INT-016: any provider failure or policy refusal degrades, never crashes.
+            try:
+                return await call
+            except AppError as exc:
+                if exc.code in (ROUTES_RATE_LIMITED, ROUTES_BUDGET_EXHAUSTED):
+                    degradation_messages.append(exc.message)
+                else:
+                    degradation_messages.append(unavailable)
+                return None
+
+        async def _route_lot(c: _CandidateV2) -> _CandidateV2:
+            lot = lot_lookup[c.lot_id]
+            drive_s, walk_s = await asyncio.gather(
+                _estimate(
+                    routing_policy.drive(user.id, origin, (lot.lat, lot.lon), departure),
+                    f"driving ETA unavailable for lot {c.lot_id}",
+                ),
+                _estimate(
+                    routing_policy.walk(user.id, (lot.lat, lot.lon), destination),
+                    f"walking ETA unavailable for lot {c.lot_id}",
+                ),
             )
-        except Exception:
-            # INT-016: provider init failure — degrade gracefully, don't crash.
-            degradation_messages.append("routing provider unavailable")
+            return replace(c, drive_seconds=drive_s, walk_seconds=walk_s)
 
-        if aws_client is not None:
-            _sem = asyncio.Semaphore(settings.SEARCH_V2_ROUTE_CONCURRENCY)
-
-            async def _route_lot(c: _CandidateV2) -> _CandidateV2:
-                lot = lot_lookup[c.lot_id]
-                drive_s: int | None = None
-                walk_s: int | None = None
-                async with _sem:
-                    try:
-                        drive_s, _ = await asyncio.wait_for(
-                            driving_eta(
-                                aws_client,
-                                (origin.lat, origin.lon),
-                                (lot.lat, lot.lon),
-                                departure,
-                            ),
-                            timeout=settings.SEARCH_V2_ROUTE_TIMEOUT_SECONDS,
-                        )
-                    except Exception:
-                        degradation_messages.append(f"driving ETA unavailable for lot {c.lot_id}")
-                    try:
-                        walk_res = await asyncio.wait_for(
-                            walking_eta(
-                                aws_client,
-                                (lot.lat, lot.lon),
-                                (body.destination.lat, body.destination.lon),
-                            ),
-                            timeout=settings.SEARCH_V2_ROUTE_TIMEOUT_SECONDS,
-                        )
-                        walk_s = walk_res.duration_seconds
-                    except Exception:
-                        degradation_messages.append(f"walking ETA unavailable for lot {c.lot_id}")
-                return _CandidateV2(
-                    lot_id=c.lot_id,
-                    status=c.status,
-                    confidence=c.confidence,
-                    is_stale=c.is_stale,
-                    source=c.source,
-                    freshness_minutes=c.freshness_minutes,
-                    distance_m=c.distance_m,
-                    drive_seconds=drive_s,
-                    walk_seconds=walk_s,
-                )
-
-            routed = list(await asyncio.gather(*[_route_lot(c) for c in shortlist]))
+        routed = list(await asyncio.gather(*[_route_lot(c) for c in shortlist]))
 
     elif body.routing_enabled and body.origin:
         degradation_messages.append("routing disabled by server policy")
+
+    # A fixed exit that the driver cannot reach in time leaves no parking interval.
+    if body.exit_at is not None and body.arrival_at is None:
+        reachable: list[_CandidateV2] = []
+        for c in routed:
+            if (
+                c.drive_seconds is not None
+                and departure + _td(seconds=c.drive_seconds) >= body.exit_at
+            ):
+                constraint_messages.append("driver would arrive after the requested exit time")
+            else:
+                reachable.append(c)
+        routed = reachable
 
     # 7. Pricing — uses candidate-specific parking_arrival_at when routing succeeded (INT-013).
     #    GIS tariffs are unverified; pricing always returns "unavailable" until a verified
