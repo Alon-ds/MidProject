@@ -24,10 +24,9 @@ test.describe("App smoke", () => {
   });
 });
 
-test.describe("Search form", () => {
-  test("submit is disabled when no destination is selected", async ({ page }) => {
+test.describe("Authentication", () => {
+  test("unauthenticated / redirects to login", async ({ page }) => {
     await page.goto("/");
-    const submit = page.getByRole("button", { name: /חפש חנייה|search/i });
-    await expect(submit).toBeDisabled();
+    await expect(page).toHaveURL(/login/);
   });
 });
