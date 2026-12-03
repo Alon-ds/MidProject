@@ -374,7 +374,7 @@ async def search_v2(
             # Tariff is unverified (GIS source) — calculate_price returns unavailable.
             calc = calculate_price(
                 duration_minutes=dur_minutes,
-                tariff=Tariff(hourly_agorot=hourly_agorot),
+                tariff=Tariff(hourly_agorot=hourly_agorot, verified=False),
             )
         else:
 
