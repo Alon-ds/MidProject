@@ -251,11 +251,12 @@ async def search_v2(
         candidates.append(
             _CandidateV2(
                 lot_id=lot.id,
-                status=reading.status,
-                confidence=reading.confidence,
+                # Forecast/sample evidence is not validated for production ranking.
+                status=reading.status if reading.source == "live" else LotStatus.UNKNOWN,
+                confidence=reading.confidence if reading.source == "live" else 0.0,
                 is_stale=reading.is_stale,
-                source=reading.source,
-                freshness_minutes=reading.freshness_minutes,
+                source=reading.source if reading.source == "live" else "none",
+                freshness_minutes=reading.freshness_minutes if reading.source == "live" else None,
                 distance_m=dist,
             )
         )
@@ -276,7 +277,7 @@ async def search_v2(
     routing_active = False
     routed: list[_CandidateV2] = list(shortlist)
 
-    if body.routing_enabled and body.origin:
+    if body.routing_enabled and body.origin and settings.SEARCH_V2_ROUTING_ENABLED:
         routing_active = True
         origin = body.origin  # narrowed: CoordV2 | None -> CoordV2
 
@@ -287,12 +288,12 @@ async def search_v2(
                 region_name=settings.AWS_REGION,
                 config=_BotoConfig(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
             )
-        except Exception as exc:
+        except Exception:
             # INT-016: provider init failure — degrade gracefully, don't crash.
-            degradation_messages.append(f"routing provider unavailable: {str(exc)[:80]}")
+            degradation_messages.append("routing provider unavailable")
 
         if aws_client is not None:
-            _sem = asyncio.Semaphore(4)
+            _sem = asyncio.Semaphore(settings.SEARCH_V2_ROUTE_CONCURRENCY)
 
             async def _route_lot(c: _CandidateV2) -> _CandidateV2:
                 lot = lot_lookup[c.lot_id]
@@ -300,19 +301,25 @@ async def search_v2(
                 walk_s: int | None = None
                 async with _sem:
                     try:
-                        drive_s, _ = await driving_eta(
-                            aws_client,
-                            (origin.lat, origin.lon),
-                            (lot.lat, lot.lon),
-                            departure,
+                        drive_s, _ = await asyncio.wait_for(
+                            driving_eta(
+                                aws_client,
+                                (origin.lat, origin.lon),
+                                (lot.lat, lot.lon),
+                                departure,
+                            ),
+                            timeout=settings.SEARCH_V2_ROUTE_TIMEOUT_SECONDS,
                         )
                     except Exception:
                         degradation_messages.append(f"driving ETA unavailable for lot {c.lot_id}")
                     try:
-                        walk_res = await walking_eta(
-                            aws_client,
-                            (lot.lat, lot.lon),
-                            (body.destination.lat, body.destination.lon),
+                        walk_res = await asyncio.wait_for(
+                            walking_eta(
+                                aws_client,
+                                (lot.lat, lot.lon),
+                                (body.destination.lat, body.destination.lon),
+                            ),
+                            timeout=settings.SEARCH_V2_ROUTE_TIMEOUT_SECONDS,
                         )
                         walk_s = walk_res.duration_seconds
                     except Exception:
@@ -331,6 +338,9 @@ async def search_v2(
 
             routed = list(await asyncio.gather(*[_route_lot(c) for c in shortlist]))
 
+    elif body.routing_enabled and body.origin:
+        degradation_messages.append("routing disabled by server policy")
+
     # 7. Pricing — uses candidate-specific parking_arrival_at when routing succeeded (INT-013).
     #    GIS tariffs are unverified; pricing always returns "unavailable" until a verified
     #    tariff registry is integrated.
@@ -338,15 +348,15 @@ async def search_v2(
     for c in routed:
         lot = lot_lookup[c.lot_id]
 
-        # Candidate-specific parking arrival: departure + driving duration if known.
-        if c.drive_seconds is not None:
+        # Explicit manual arrival wins. Without it, a route is required to know
+        # when the vehicle reaches the lot; never use departure as a fake arrival.
+        lot_arrival: datetime | None = body.arrival_at
+        if lot_arrival is None and c.drive_seconds is not None:
             lot_arrival = departure + _td(seconds=c.drive_seconds)
-        else:
-            lot_arrival = arrival_time
 
         lot_exit = body.exit_at
         dur_minutes: int | None = body.duration_minutes
-        if dur_minutes is None and lot_exit is not None:
+        if dur_minutes is None and lot_exit is not None and lot_arrival is not None:
             dur_minutes = _math.ceil((lot_exit - lot_arrival).total_seconds() / 60)
             if dur_minutes <= 0:
                 dur_minutes = None
@@ -360,7 +370,7 @@ async def search_v2(
             except (TypeError, ValueError):
                 pass
 
-        if dur_minutes and hourly_agorot is not None:
+        if lot_arrival is not None and dur_minutes and hourly_agorot is not None:
             # Tariff is unverified (GIS source) — calculate_price returns unavailable.
             calc = calculate_price(
                 duration_minutes=dur_minutes,
@@ -411,9 +421,9 @@ async def search_v2(
         c = sc.candidate
         lot = lot_lookup[c.lot_id]
 
-        drive_arrival: datetime | None = None
+        drive_arrival: datetime | None = body.arrival_at
         dest_arrival: datetime | None = None
-        if c.drive_seconds is not None:
+        if drive_arrival is None and c.drive_seconds is not None:
             drive_arrival = departure + _td(seconds=c.drive_seconds)
         if drive_arrival is not None and c.walk_seconds is not None:
             dest_arrival = drive_arrival + _td(seconds=c.walk_seconds)

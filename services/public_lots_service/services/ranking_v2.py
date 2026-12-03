@@ -113,8 +113,7 @@ def apply_hard_constraints(
 ) -> HardConstraintResult:
     """Remove candidates that violate hard user constraints.
 
-    Unknown pricing is never treated as within budget — it passes through
-    with a warning to be surfaced in the explanation.
+    A hard budget is fail-closed: only exact, non-negative prices may pass.
     """
     passed: list[CandidateV2] = []
     removed: list[tuple[CandidateV2, str]] = []
@@ -122,7 +121,10 @@ def apply_hard_constraints(
         if exclude_closed and c.status == LotStatus.CLOSED:
             removed.append((c, "lot is closed"))
             continue
-        if max_total_agorot is not None and c.total_cost_agorot is not None:
+        if max_total_agorot is not None:
+            if c.cost_status != "exact" or c.total_cost_agorot is None or c.total_cost_agorot < 0:
+                removed.append((c, "verified total price unavailable for budget constraint"))
+                continue
             if c.total_cost_agorot > max_total_agorot:
                 removed.append((c, f"exceeds budget ({c.total_cost_agorot} > {max_total_agorot})"))
                 continue

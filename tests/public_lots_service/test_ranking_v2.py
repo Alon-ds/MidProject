@@ -61,14 +61,28 @@ def test_budget_removes_too_expensive_candidate() -> None:
     assert any("exceeds budget" in r for _, r in result.removed)
 
 
-def test_unknown_price_is_not_removed_by_budget_constraint() -> None:
-    # An unverified price must NOT be treated as within budget.
-    # Unknown candidates pass the hard constraint but surface in `missing`.
+def test_unknown_price_is_removed_by_budget_constraint() -> None:
     no_price = make("no_price", total_cost_agorot=None, cost_status="unavailable")
 
     result = apply_hard_constraints([no_price], max_total_agorot=500)
 
-    assert no_price in result.passed
+    assert no_price not in result.passed
+    assert "verified total price unavailable" in result.removed[0][1]
+
+
+def test_zero_budget_requires_exact_free_price() -> None:
+    free = make("free", total_cost_agorot=0, cost_status="exact")
+    unknown = make("unknown", total_cost_agorot=None, cost_status="unavailable")
+    result = apply_hard_constraints([free, unknown], max_total_agorot=0)
+    assert [c.lot_id for c in result.passed] == ["free"]
+
+
+def test_negative_price_is_removed_by_budget_constraint() -> None:
+    result = apply_hard_constraints(
+        [make("negative", total_cost_agorot=-1, cost_status="exact")],
+        max_total_agorot=100,
+    )
+    assert not result.passed
 
 
 # ---------------------------------------------------------------------------
