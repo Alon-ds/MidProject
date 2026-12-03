@@ -1,0 +1,381 @@
+{
+  "input": {
+    "file_name": "occupancy_live.csv.gz",
+    "sha256": "58ea2eaa190002b9fcea9c5e05d0464d486584af5fad3424bd7d46da483c7c8d",
+    "rows": 90334
+  },
+  "issue_stride_minutes": 15,
+  "environment": {
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "scikit_learn": "1.9.1"
+  },
+  "horizons": [
+    {
+      "provenance": "real",
+      "synthetic_only": false,
+      "horizon_minutes": 15,
+      "dataset_sha256": "08bd54154861d07b2be97ad409f3fb21bc99e338cd361bf2c24493cfcbd00b36",
+      "feature_schema_sha256": "1de34f01c029b3dd1c706241d9fa7ebd9d6e0741c75006d5acc2ff3f39ab7456",
+      "calibration_verified": false,
+      "independent_review": false,
+      "error": "insufficient history for four partitions"
+    },
+    {
+      "provenance": "real",
+      "synthetic_only": false,
+      "horizon_minutes": 30,
+      "dataset_sha256": "08bd54154861d07b2be97ad409f3fb21bc99e338cd361bf2c24493cfcbd00b36",
+      "feature_schema_sha256": "1de34f01c029b3dd1c706241d9fa7ebd9d6e0741c75006d5acc2ff3f39ab7456",
+      "calibration_verified": false,
+      "independent_review": false,
+      "best_model": "markov",
+      "best_baseline": "markov",
+      "validation_scores": {
+        "persistence": 0.04938271604938271,
+        "seasonal_mean": 0.05815958788800734,
+        "markov": 0.03348122469932289,
+        "logistic_regression": 0.0621428489789416,
+        "random_forest": 0.04138121098289594,
+        "hgb": 0.03379928194192061
+      },
+      "calibration_method": "sigmoid",
+      "calibrators": {
+        "persistence": [
+          0.16794598604347952,
+          1.513782819746677
+        ],
+        "seasonal_mean": [
+          1.0478378914333104,
+          0.5475038771646372
+        ],
+        "markov": [
+          1.3004835433304214,
+          0.014017845341260233
+        ],
+        "logistic_regression": [
+          1.0811274155228436,
+          1.5488832660257033
+        ],
+        "random_forest": [
+          1.3566522548394118,
+          -0.12367708777360226
+        ],
+        "hgb": [
+          0.6956861342761834,
+          -0.16918300403201883
+        ]
+      },
+      "results": {
+        "persistence": {
+          "name": "persistence",
+          "brier_score": 0.04482634945602647,
+          "log_loss": 0.17464189509560804,
+          "pr_auc": 0.9707227867937147,
+          "pr_auc_full": 0.612030562030562,
+          "calibration_error": 0.01154067207408329,
+          "false_availability_rate": 0.026615969581749048,
+          "baseline_improvement": -0.2126684436046653,
+          "n_test": 594,
+          "raw_brier_score": 0.05218855218855219,
+          "inference_ms_per_1000": 0.09918688311984744
+        },
+        "seasonal_mean": {
+          "name": "seasonal_mean",
+          "brier_score": 0.07509636912300328,
+          "log_loss": 0.3103361396238618,
+          "pr_auc": 0.9351426517406186,
+          "pr_auc_full": 0.4811364182023863,
+          "calibration_error": 0.05865442747439571,
+          "false_availability_rate": 0.07517482517482517,
+          "baseline_improvement": -1.0315505984730766,
+          "n_test": 594,
+          "raw_brier_score": 0.07692049888257992,
+          "inference_ms_per_1000": 1.3317895423297956
+        },
+        "markov": {
+          "name": "markov",
+          "brier_score": 0.0369650498389979,
+          "log_loss": 0.1419824020474977,
+          "pr_auc": 0.9920950425626396,
+          "pr_auc_full": 0.8426082261785894,
+          "calibration_error": 0.022363651377529478,
+          "false_availability_rate": 0.040293040293040296,
+          "baseline_improvement": 0.0,
+          "n_test": 594,
+          "raw_brier_score": 0.0384970663378125,
+          "inference_ms_per_1000": 0.9114057308153848
+        },
+        "logistic_regression": {
+          "name": "logistic_regression",
+          "brier_score": 0.0456870035047827,
+          "log_loss": 0.16843709087033198,
+          "pr_auc": 0.986102027574004,
+          "pr_auc_full": 0.720679558502652,
+          "calibration_error": 0.03923149907673226,
+          "false_availability_rate": 0.03065134099616858,
+          "baseline_improvement": -0.23595135685663804,
+          "n_test": 594,
+          "raw_brier_score": 0.0691335454205582,
+          "inference_ms_per_1000": 0.6332760774734295
+        },
+        "random_forest": {
+          "name": "random_forest",
+          "brier_score": 0.04305994702147297,
+          "log_loss": 0.15782633257797385,
+          "pr_auc": 0.9809107968640471,
+          "pr_auc_full": 0.7467540017910415,
+          "calibration_error": 0.020339035742669383,
+          "false_availability_rate": 0.03207547169811321,
+          "baseline_improvement": -0.1648826989013008,
+          "n_test": 594,
+          "raw_brier_score": 0.044480967220002166,
+          "inference_ms_per_1000": 5.699144785099597
+        },
+        "hgb": {
+          "name": "hgb",
+          "brier_score": 0.057064976054637284,
+          "log_loss": 0.2186945874195252,
+          "pr_auc": 0.9744098729406044,
+          "pr_auc_full": 0.5963548871621851,
+          "calibration_error": 0.03234646645094215,
+          "false_availability_rate": 0.045454545454545456,
+          "baseline_improvement": -0.5437548793572595,
+          "n_test": 594,
+          "raw_brier_score": 0.06016686585938459,
+          "inference_ms_per_1000": 5.996281126089181
+        }
+      },
+      "baseline_brier": 0.0369650498389979,
+      "baseline_improvement": 0.0,
+      "ablation": [
+        {
+          "feature_set": "temporal_only",
+          "partition": "validation",
+          "brier_score": 0.04047647622840031
+        },
+        {
+          "feature_set": "full",
+          "partition": "validation",
+          "brier_score": 0.03379928194192061
+        }
+      ],
+      "artifact_sha256": "1ccb604bb6a07cc11cab57728e4c3ddcbeb4df522f897dab4c6070e2fd609a6d",
+      "periods": {
+        "train": {
+          "start": "2026-11-30T09:55:01.950158+00:00",
+          "end": "2026-12-01T18:04:42.507378+00:00",
+          "rows": 1117
+        },
+        "validation": {
+          "start": "2026-12-01T20:34:20.760848+00:00",
+          "end": "2026-12-01T21:04:40.439973+00:00",
+          "rows": 162
+        },
+        "calibration": {
+          "start": "2026-12-02T08:34:14.445512+00:00",
+          "end": "2026-12-02T17:24:11.741155+00:00",
+          "rows": 1026
+        },
+        "holdout": {
+          "start": "2026-12-02T19:24:40.251293+00:00",
+          "end": "2026-12-03T06:54:24.761260+00:00",
+          "rows": 594
+        }
+      },
+      "n_train": 1117,
+      "n_test": 594,
+      "chronological_holdout": true,
+      "examples": 3325,
+      "coverage": 0.23578215855906964,
+      "target_coverage": 0.4298086866597725,
+      "training_days_covered": 2,
+      "training_weekdays_covered": 2,
+      "hourly_coverage_fraction": 0.03368794326241135
+    },
+    {
+      "provenance": "real",
+      "synthetic_only": false,
+      "horizon_minutes": 60,
+      "dataset_sha256": "08bd54154861d07b2be97ad409f3fb21bc99e338cd361bf2c24493cfcbd00b36",
+      "feature_schema_sha256": "1de34f01c029b3dd1c706241d9fa7ebd9d6e0741c75006d5acc2ff3f39ab7456",
+      "calibration_verified": false,
+      "independent_review": false,
+      "best_model": "markov",
+      "best_baseline": "markov",
+      "validation_scores": {
+        "persistence": 0.07407407407407407,
+        "seasonal_mean": 0.05338452134253811,
+        "markov": 0.03162250473470118,
+        "logistic_regression": 0.12694596078797568,
+        "random_forest": 0.047639851817798416,
+        "hgb": 0.07939523326081685
+      },
+      "calibration_method": "sigmoid",
+      "calibrators": {
+        "persistence": [
+          0.16103648643624355,
+          1.512638883678848
+        ],
+        "seasonal_mean": [
+          1.0953945779152925,
+          0.4170249149774726
+        ],
+        "markov": [
+          1.23258927450769,
+          0.1422813477142504
+        ],
+        "logistic_regression": [
+          1.130845089107439,
+          1.5847328261454847
+        ],
+        "random_forest": [
+          1.7040463397854244,
+          -0.4626903561206272
+        ],
+        "hgb": [
+          0.6724800671164709,
+          0.6663369444944626
+        ]
+      },
+      "results": {
+        "persistence": {
+          "name": "persistence",
+          "brier_score": 0.042061496424353674,
+          "log_loss": 0.15873231138739213,
+          "pr_auc": 0.9765056300322659,
+          "pr_auc_full": 0.5484330484330483,
+          "calibration_error": 0.0026921051632789014,
+          "false_availability_rate": 0.020752269779507133,
+          "baseline_improvement": -0.1206125604292776,
+          "n_test": 864,
+          "raw_brier_score": 0.05439814814814815,
+          "inference_ms_per_1000": 0.17023495712675396
+        },
+        "seasonal_mean": {
+          "name": "seasonal_mean",
+          "brier_score": 0.056568521846419445,
+          "log_loss": 0.24123318847785538,
+          "pr_auc": 0.9574666640075223,
+          "pr_auc_full": 0.5237446581196581,
+          "calibration_error": 0.048908318506444975,
+          "false_availability_rate": 0.055288461538461536,
+          "baseline_improvement": -0.5071122402890045,
+          "n_test": 864,
+          "raw_brier_score": 0.05949924142022032,
+          "inference_ms_per_1000": 0.9071666648163011
+        },
+        "markov": {
+          "name": "markov",
+          "brier_score": 0.03753437888313603,
+          "log_loss": 0.13920045571455328,
+          "pr_auc": 0.9931902586305734,
+          "pr_auc_full": 0.7884403084652638,
+          "calibration_error": 0.02979019704288154,
+          "false_availability_rate": 0.03109452736318408,
+          "baseline_improvement": 0.0,
+          "n_test": 864,
+          "raw_brier_score": 0.03889995045378269,
+          "inference_ms_per_1000": 0.6351273171916276
+        },
+        "logistic_regression": {
+          "name": "logistic_regression",
+          "brier_score": 0.0651841823428102,
+          "log_loss": 0.27173622672331266,
+          "pr_auc": 0.9829590035889821,
+          "pr_auc_full": 0.6936967408484517,
+          "calibration_error": 0.14653990272056114,
+          "false_availability_rate": 0.01837270341207349,
+          "baseline_improvement": -0.7366527509556595,
+          "n_test": 864,
+          "raw_brier_score": 0.22387713259819575,
+          "inference_ms_per_1000": 0.44420255141664744
+        },
+        "random_forest": {
+          "name": "random_forest",
+          "brier_score": 0.036715494367704,
+          "log_loss": 0.1395882296839616,
+          "pr_auc": 0.9821853967638674,
+          "pr_auc_full": 0.7221315538349761,
+          "calibration_error": 0.0253253317061395,
+          "false_availability_rate": 0.02929936305732484,
+          "baseline_improvement": 0.02181691930967189,
+          "n_test": 864,
+          "raw_brier_score": 0.042216263321093093,
+          "inference_ms_per_1000": 4.235049766942177
+        },
+        "hgb": {
+          "name": "hgb",
+          "brier_score": 0.04531399665381158,
+          "log_loss": 0.1615946361619022,
+          "pr_auc": 0.9863218479096341,
+          "pr_auc_full": 0.6560874455065192,
+          "calibration_error": 0.03292741628110223,
+          "false_availability_rate": 0.0592503022974607,
+          "baseline_improvement": -0.20726645816885703,
+          "n_test": 864,
+          "raw_brier_score": 0.04413103635168577,
+          "inference_ms_per_1000": 3.631606482991224
+        }
+      },
+      "baseline_brier": 0.03753437888313603,
+      "baseline_improvement": 0.0,
+      "ablation": [
+        {
+          "feature_set": "temporal_only",
+          "partition": "validation",
+          "brier_score": 0.04755716441842167
+        },
+        {
+          "feature_set": "full",
+          "partition": "validation",
+          "brier_score": 0.07939523326081685
+        }
+      ],
+      "artifact_sha256": "a95d8982c8bd42ca7581f8a217fe183bfc971d6534cba0525e759a3f14b5831b",
+      "periods": {
+        "train": {
+          "start": "2026-11-30T09:55:01.950158+00:00",
+          "end": "2026-12-01T18:04:42.507378+00:00",
+          "rows": 953
+        },
+        "validation": {
+          "start": "2026-12-01T20:34:20.760848+00:00",
+          "end": "2026-12-01T20:34:20.760848+00:00",
+          "rows": 54
+        },
+        "calibration": {
+          "start": "2026-12-02T08:34:14.445512+00:00",
+          "end": "2026-12-02T17:24:11.741155+00:00",
+          "rows": 1025
+        },
+        "holdout": {
+          "start": "2026-12-02T19:24:40.251293+00:00",
+          "end": "2026-12-03T06:54:24.761260+00:00",
+          "rows": 864
+        }
+      },
+      "n_train": 953,
+      "n_test": 864,
+      "chronological_holdout": true,
+      "examples": 3322,
+      "coverage": 0.23556942277691106,
+      "target_coverage": 0.42942088934850053,
+      "training_days_covered": 2,
+      "training_weekdays_covered": 2,
+      "hourly_coverage_fraction": 0.02976190476190476
+    },
+    {
+      "provenance": "real",
+      "synthetic_only": false,
+      "horizon_minutes": 120,
+      "dataset_sha256": "08bd54154861d07b2be97ad409f3fb21bc99e338cd361bf2c24493cfcbd00b36",
+      "feature_schema_sha256": "1de34f01c029b3dd1c706241d9fa7ebd9d6e0741c75006d5acc2ff3f39ab7456",
+      "calibration_verified": false,
+      "independent_review": false,
+      "error": "insufficient history for four partitions"
+    }
+  ],
+  "production_activation": false
+}

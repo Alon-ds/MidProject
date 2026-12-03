@@ -1,0 +1,213 @@
+{
+  "real": {
+    "rows": 90334,
+    "rows_without_observation": 0,
+    "unique_observations": 21426,
+    "duplicate_rows": 68908,
+    "conflicting_keys": 0,
+    "period": {
+      "observed_min": "2026-11-30T09:43:32.637000+00:00",
+      "observed_max": "2026-12-03T13:39:29.992094+00:00",
+      "local_dates": 4
+    },
+    "polls": {
+      "observed": 958,
+      "expected": 2278,
+      "missing": 1320,
+      "max_gap_minutes": 988.0
+    },
+    "status_share_of_unique": {
+      "AVAILABLE": 0.4363,
+      "CLOSED": 0.0104,
+      "FULL": 0.0566,
+      "LIMITED": 0.0334,
+      "UNKNOWN": 0.4633
+    },
+    "lots": 94,
+    "lots_without_known_status": 39,
+    "eligible_lots": 55,
+    "known_observations_per_lot": {
+      "min": 202,
+      "median": 210.0,
+      "max": 210
+    },
+    "known_by_local_hour": {
+      "0": 275,
+      "1": 165,
+      "3": 55,
+      "4": 165,
+      "5": 110,
+      "6": 165,
+      "7": 330,
+      "8": 330,
+      "9": 550,
+      "10": 660,
+      "11": 757,
+      "12": 952,
+      "13": 770,
+      "14": 715,
+      "15": 715,
+      "16": 660,
+      "17": 550,
+      "18": 495,
+      "19": 660,
+      "20": 660,
+      "21": 605,
+      "22": 605,
+      "23": 550
+    },
+    "observations_by_weekday": {
+      "Monday": 3848,
+      "Tuesday": 5352,
+      "Wednesday": 8514,
+      "Thursday": 3712
+    },
+    "weekdays_missing": [
+      "Friday",
+      "Saturday",
+      "Sunday"
+    ],
+    "transitions": {
+      "AVAILABLE>CLOSED": 2,
+      "AVAILABLE>FULL": 44,
+      "AVAILABLE>LIMITED": 81,
+      "CLOSED>AVAILABLE": 1,
+      "CLOSED>FULL": 1,
+      "FULL>AVAILABLE": 40,
+      "FULL>LIMITED": 140,
+      "LIMITED>AVAILABLE": 86,
+      "LIMITED>FULL": 136
+    },
+    "state_unchanged_after": {
+      "15": {
+        "pairs": 0,
+        "share": null
+      },
+      "30": {
+        "pairs": 9681,
+        "share": 0.9189
+      },
+      "60": {
+        "pairs": 9023,
+        "share": 0.8969
+      },
+      "120": {
+        "pairs": 7484,
+        "share": 0.862
+      }
+    },
+    "age_at_fetch_seconds": {
+      "median": 325.098432,
+      "p90": 573.955416,
+      "max": 1180.928935
+    },
+    "observed_after_fetched": 0
+  },
+  "synthetic": {
+    "rows": 2428867,
+    "rows_without_observation": 6485,
+    "unique_observations": 2428867,
+    "duplicate_rows": 0,
+    "conflicting_keys": 0,
+    "period": {
+      "observed_min": "2025-12-31T22:00:00+00:00",
+      "observed_max": "2026-03-31T20:55:00+00:00",
+      "local_dates": 90
+    },
+    "polls": {
+      "observed": 25890,
+      "expected": 25908,
+      "missing": 18,
+      "max_gap_minutes": 95.0
+    },
+    "status_share_of_unique": {
+      "AVAILABLE": 0.4741,
+      "CLOSED": 0.0099,
+      "FULL": 0.0532,
+      "LIMITED": 0.0404,
+      "UNKNOWN": 0.4224
+    },
+    "lots": 94,
+    "lots_without_known_status": 39,
+    "eligible_lots": 55,
+    "known_observations_per_lot": {
+      "min": 25473,
+      "median": 25510.0,
+      "max": 25556
+    },
+    "known_by_local_hour": {
+      "0": 58539,
+      "1": 58524,
+      "2": 57894,
+      "3": 58496,
+      "4": 58530,
+      "5": 58530,
+      "6": 58511,
+      "7": 58528,
+      "8": 58516,
+      "9": 58550,
+      "10": 58578,
+      "11": 58501,
+      "12": 58552,
+      "13": 57884,
+      "14": 58176,
+      "15": 58519,
+      "16": 58510,
+      "17": 58494,
+      "18": 58529,
+      "19": 58527,
+      "20": 58518,
+      "21": 58530,
+      "22": 58516,
+      "23": 58555
+    },
+    "observations_by_weekday": {
+      "Monday": 351292,
+      "Tuesday": 349520,
+      "Wednesday": 324210,
+      "Thursday": 351248,
+      "Friday": 350133,
+      "Saturday": 351224,
+      "Sunday": 351240
+    },
+    "weekdays_missing": [],
+    "transitions": {
+      "AVAILABLE>CLOSED": 3267,
+      "AVAILABLE>FULL": 14338,
+      "AVAILABLE>LIMITED": 12723,
+      "CLOSED>AVAILABLE": 3247,
+      "CLOSED>FULL": 545,
+      "CLOSED>LIMITED": 366,
+      "FULL>AVAILABLE": 14339,
+      "FULL>CLOSED": 515,
+      "FULL>LIMITED": 2724,
+      "LIMITED>AVAILABLE": 12759,
+      "LIMITED>CLOSED": 369,
+      "LIMITED>FULL": 2720
+    },
+    "state_unchanged_after": {
+      "15": {
+        "pairs": 1382081,
+        "share": 0.8774
+      },
+      "30": {
+        "pairs": 1381724,
+        "share": 0.809
+      },
+      "60": {
+        "pairs": 1381081,
+        "share": 0.7491
+      },
+      "120": {
+        "pairs": 1380124,
+        "share": 0.7215
+      }
+    },
+    "age_at_fetch_seconds": {
+      "median": 20.0,
+      "p90": 20.0,
+      "max": 20.0
+    },
+    "observed_after_fetched": 0
+  }
+}
