@@ -3,7 +3,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { savedLocationsApi } from "../api/services";
 import { errorMessage } from "../api/client";
 import { he } from "../i18n/he";
-import { filterPlaces } from "../lib/places";
+import { AddressInput } from "./AddressInput";
 import {
   deleteSavedLocation as lsDelete,
   listSavedLocations as lsList,
@@ -38,7 +38,6 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<ReturnType<typeof filterPlaces>>([]);
   const [migrationItems, setMigrationItems] = useState<ReturnType<typeof lsList>>([]);
   const [migrating, setMigrating] = useState(false);
 
@@ -95,18 +94,6 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
     setMigrationItems([]);
   }
 
-  function handleAddressChange(text: string) {
-    if (!editing) return;
-    setEditing({ ...editing, address: text, lat: null, lon: null });
-    setSuggestions(filterPlaces(text));
-  }
-
-  function handleSelectSuggestion(name: string, lat: number, lon: number) {
-    if (!editing) return;
-    setEditing({ ...editing, address: name, lat, lon });
-    setSuggestions([]);
-  }
-
   function acceptMapPin() {
     if (!editing || !mapPinOffer) return;
     setEditing({
@@ -116,7 +103,6 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
       lon: mapPinOffer.lon,
     });
     onMapPinAccepted?.();
-    setSuggestions([]);
   }
 
   async function saveEdit() {
@@ -281,29 +267,17 @@ export function SavedLocationsPanel({ mapPinOffer, onMapPinAccepted, onChange }:
           </label>
           <label>
             {t.addressLabel}
-            <div className="address-input">
-              <input
-                value={editing.address}
-                onChange={(e) => handleAddressChange(e.target.value)}
-                placeholder={t.addressLabel}
-                aria-autocomplete="list"
-                aria-label={t.addressLabel}
-              />
-              {suggestions.length > 0 && (
-                <ul className="address-suggestions" role="listbox">
-                  {suggestions.map((p) => (
-                    <li
-                      key={p.id}
-                      role="option"
-                      aria-selected={false}
-                      onMouseDown={() => handleSelectSuggestion(p.name, p.lat, p.lon)}
-                    >
-                      {p.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <AddressInput
+              value={editing.address}
+              ariaLabel={t.addressLabel}
+              placeholder={t.addressLabel}
+              onChange={(address, coords) => setEditing({
+                ...editing,
+                address,
+                lat: coords?.lat ?? null,
+                lon: coords?.lon ?? null,
+              })}
+            />
           </label>
           {mapPinOffer && (
             <button type="button" className="secondary" onClick={acceptMapPin}>

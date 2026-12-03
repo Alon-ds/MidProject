@@ -6,18 +6,22 @@ export interface AddressInputProps {
   value: string;
   onChange: (label: string, coords: { lat: number; lon: number } | null) => void;
   placeholder?: string;
+  ariaLabel?: string;
+  autoFocus?: boolean;
 }
 
 // Free-text destination field with a suggestion dropdown built from the curated PLACES list.
 // Coordinates are only reported when the user picks a suggestion; typing or clearing reports null.
-export function AddressInput({ value, onChange, placeholder }: AddressInputProps) {
+export function AddressInput({ value, onChange, placeholder, ariaLabel, autoFocus }: AddressInputProps) {
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const listId = useId();
 
   // Follow external changes to the value prop (e.g. the parent resets the field).
   useEffect(() => {
     setText(value);
+    setActiveIndex(-1);
   }, [value]);
 
   const suggestions = open ? filterPlaces(text) : [];
@@ -26,12 +30,14 @@ export function AddressInput({ value, onChange, placeholder }: AddressInputProps
   function handleChange(next: string) {
     setText(next);
     setOpen(true);
+    setActiveIndex(-1);
     onChange(next, null);
   }
 
   function handleSelect(name: string, lat: number, lon: number) {
     setText(name);
     setOpen(false);
+    setActiveIndex(-1);
     onChange(name, { lat, lon });
   }
 
@@ -42,23 +48,43 @@ export function AddressInput({ value, onChange, placeholder }: AddressInputProps
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={expanded}
-        aria-controls={listId}
+        aria-controls={expanded ? listId : undefined}
+        aria-activedescendant={expanded && suggestions[activeIndex] ? `${listId}-${suggestions[activeIndex].id}` : undefined}
+        aria-label={ariaLabel}
+        autoFocus={autoFocus}
         placeholder={placeholder ?? he.search.addressPlaceholder}
         value={text}
         onChange={(e) => handleChange(e.target.value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onFocus={() => { setOpen(true); setActiveIndex(-1); }}
+        onBlur={() => { setOpen(false); setActiveIndex(-1); }}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false);
+          if (e.key === "Escape") {
+            setOpen(false);
+            setActiveIndex(-1);
+          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            const options = filterPlaces(text);
+            if (options.length === 0) return;
+            e.preventDefault();
+            setOpen(true);
+            setActiveIndex((i) => e.key === "ArrowDown"
+              ? Math.min(i + 1, options.length - 1)
+              : i < 0 ? options.length - 1 : Math.max(i - 1, 0));
+          } else if (e.key === "Enter" && expanded) {
+            e.preventDefault();
+            const active = suggestions[activeIndex];
+            if (active) handleSelect(active.name, active.lat, active.lon);
+          }
         }}
       />
       {expanded && (
         <ul id={listId} role="listbox" className="address-input__options">
-          {suggestions.map((place) => (
+          {suggestions.map((place, index) => (
             <li
               key={place.id}
+              id={`${listId}-${place.id}`}
               role="option"
-              aria-selected={false}
+              aria-selected={index === activeIndex}
+              style={index === activeIndex ? { background: "var(--primary-soft)" } : undefined}
               // Keep focus in the input so the blur handler does not close the list first.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleSelect(place.name, place.lat, place.lon)}
