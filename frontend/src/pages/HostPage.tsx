@@ -282,26 +282,37 @@ export function HostPage() {
               <p className="muted small" dir="ltr">
                 {l.lat.toFixed(5)}, {l.lon.toFixed(5)}
               </p>
-              <ul className="plain">
-                {l.availability_windows.map((w) => (
-                  <li key={w.id} className="window-row-compact">
-                    <span>
-                      {formatDateTime(w.start_at)} – {formatDateTime(w.end_at)} · {he.listing.package[w.package_type]} ·{" "}
-                      {he.common.shekel}{Number(w.price).toFixed(2)}
-                    </span>
-                    {l.availability_windows.length > 1 && (
-                      <button
-                        type="button"
-                        className="link small"
-                        aria-label={he.host.removeWindow}
-                        onClick={() => void deleteWindow(l, w.id)}
-                      >
-                        {he.host.removeWindow}
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              {(["daily", "nightly", "hourly"] as const).map((pkg) => {
+                const ws = l.availability_windows.filter((w) => w.package_type === pkg);
+                if (ws.length === 0) return null;
+                return (
+                  <div key={pkg} className="window-group">
+                    <h5 className="muted small" style={{ margin: "0.5rem 0 0.25rem" }}>
+                      {he.listing.package[pkg]}
+                    </h5>
+                    <ul className="plain">
+                      {ws.map((w) => (
+                        <li key={w.id} className="window-row-compact">
+                          <span>
+                            {formatDateTime(w.start_at)} – {formatDateTime(w.end_at)} ·{" "}
+                            {he.common.shekel}{Number(w.price).toFixed(2)}
+                          </span>
+                          {l.availability_windows.length > 1 && (
+                            <button
+                              type="button"
+                              className="link small"
+                              aria-label={he.host.removeWindow}
+                              onClick={() => void deleteWindow(l, w.id)}
+                            >
+                              {he.host.removeWindow}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
               <h4>{he.host.bookings}</h4>
               {(bookings[l.id] ?? []).length === 0 ? (
                 <p className="muted small">{he.host.noBookings}</p>
