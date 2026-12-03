@@ -9,11 +9,11 @@ const listing: ListingSearchItem = {
   id: "l1",
   lat: 32.07,
   lon: 34.77,
+  city: "tel_aviv",
+  access_type: "gate_code",
   total: "15.50",
   distance_m: 350,
   package_type: "hourly",
-  nav_lat: 32.07,
-  nav_lon: 34.77,
 };
 
 describe("ListingCard", () => {
