@@ -319,3 +319,13 @@ progress { width: 100%; }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
 
+/* Loading spinner for Suspense fallback */
+.loading-spinner {
+  display: flex; justify-content: center; align-items: center; min-height: 200px;
+}
+.loading-spinner::after {
+  content: ""; width: 32px; height: 32px; border: 3px solid var(--border);
+  border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
