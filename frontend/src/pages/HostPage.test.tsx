@@ -19,6 +19,8 @@ vi.mock("../api/client", async (orig) => ({
   setUnauthorizedHandler: vi.fn(),
 }));
 const updateListingWindows = vi.fn();
+const approveBooking = vi.fn();
+const declineBooking = vi.fn();
 vi.mock("../api/services", () => ({
   usersApi: { me: () => me(), becomeHost: () => becomeHost() },
   marketplaceApi: {
@@ -27,6 +29,8 @@ vi.mock("../api/services", () => ({
     createListing: vi.fn(),
     setListingState: vi.fn(),
     updateListingWindows: (id: string, windows: unknown) => updateListingWindows(id, windows),
+    approveBooking: (id: string) => approveBooking(id),
+    declineBooking: (id: string) => declineBooking(id),
   },
 }));
 vi.mock("../components/Map", () => ({ Map: () => <div data-testid="map" /> }));
@@ -106,6 +110,37 @@ describe("HostPage", () => {
     expect(await screen.findByText(he.host.pauseConfirm)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: he.common.yes })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: he.common.no })).toBeInTheDocument();
+  });
+
+  it("shows approve and decline buttons for pending booking requests", async () => {
+    const pendingBooking: Booking = { ...booking, id: "b-pending", status: "pending", payment_status: "pending" };
+    me.mockResolvedValue(host);
+    listingBookings.mockResolvedValue([pendingBooking]);
+    renderPage();
+    expect(await screen.findByRole("button", { name: he.host.requestApprove })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.host.requestReject })).toBeInTheDocument();
+  });
+
+  it("calls approveBooking API when approve button is clicked", async () => {
+    const pendingBooking: Booking = { ...booking, id: "b-pending", status: "pending", payment_status: "pending" };
+    me.mockResolvedValue(host);
+    listingBookings.mockResolvedValue([pendingBooking]);
+    approveBooking.mockResolvedValue({ ...pendingBooking, status: "confirmed" });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: he.host.requestApprove }));
+    expect(approveBooking).toHaveBeenCalledWith("b-pending");
+  });
+
+  it("calls declineBooking API when decline button is clicked", async () => {
+    const pendingBooking: Booking = { ...booking, id: "b-pending", status: "pending", payment_status: "pending" };
+    me.mockResolvedValue(host);
+    listingBookings.mockResolvedValue([pendingBooking]);
+    declineBooking.mockResolvedValue({ ...pendingBooking, status: "declined" });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: he.host.requestReject }));
+    expect(declineBooking).toHaveBeenCalledWith("b-pending");
   });
 
   it("shows delete button on availability windows when listing has multiple", async () => {

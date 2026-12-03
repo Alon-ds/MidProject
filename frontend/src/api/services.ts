@@ -234,6 +234,14 @@ export const marketplaceApi = {
     http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/cancel`).then((r) => r.data),
   updateListingWindows: (id: string, windows: AvailabilityWindowCreate[]) =>
     http.put<Listing>(`${API.marketplace}/v1/listings/${id}`, { availability_windows: windows }).then((r) => r.data),
+  requestBooking: (quote_id: string, idempotency_key: string) =>
+    http
+      .post<Booking>(`${API.marketplace}/v1/bookings/requests`, { quote_id, idempotency_key })
+      .then((r) => r.data),
+  approveBooking: (id: string) =>
+    http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/approve`).then((r) => r.data),
+  declineBooking: (id: string) =>
+    http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/decline`).then((r) => r.data),
 };
 
 export const assistantApi = {

@@ -46,6 +46,34 @@ export function HostPage() {
 
   const isHost = hasRole("host");
 
+  const pendingRequests = Object.values(bookings)
+    .flat()
+    .filter((b) => b.status === "pending");
+
+  async function handleApprove(bookingId: string) {
+    setBusy(true);
+    try {
+      await marketplaceApi.approveBooking(bookingId);
+      await load();
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDecline(bookingId: string) {
+    setBusy(true);
+    try {
+      await marketplaceApi.declineBooking(bookingId);
+      await load();
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const load = useCallback(async () => {
     try {
       const mine = await marketplaceApi.myListings();
@@ -276,31 +304,33 @@ export function HostPage() {
         </button>
       </form>
 
-      {/* Host booking-request management — approve/reject disabled until backend is available (NEXT-017) */}
       <section>
         <h2>{he.host.requests}</h2>
-        <p className="muted small">{he.host.noRequests}</p>
-        {/* Test fixture: demonstrates the pending-request UI shape awaiting NEXT-017 backend */}
-        {([] as Array<{ id: string; driver: string; start_at: string; end_at: string }>).map((req) => (
+        {pendingRequests.length === 0 && (
+          <p className="muted small">{he.host.noRequests}</p>
+        )}
+        {pendingRequests.map((req) => (
           <article key={req.id} className="card" data-testid="booking-request">
             <header className="card-head">
               <span className="badge status-UNKNOWN">{he.host.requestPending}</span>
-              <span className="muted small">{he.host.requestDriver}: {req.driver}</span>
             </header>
-            <p className="muted small">{he.host.requestInterval}: {formatDateTime(req.start_at)} – {formatDateTime(req.end_at)}</p>
+            <p className="muted small">
+              {he.host.requestInterval}: {formatDateTime(req.start_at)} – {formatDateTime(req.end_at)}
+              {" · "}{he.common.shekel}{Number(req.total).toFixed(2)}
+            </p>
             <div className="booking-actions">
               <button
                 type="button"
-                disabled
-                title={he.host.requestComingSoon}
+                disabled={busy}
+                onClick={() => void handleApprove(req.id)}
               >
                 {he.host.requestApprove}
               </button>
               <button
                 type="button"
                 className="secondary"
-                disabled
-                title={he.host.requestComingSoon}
+                disabled={busy}
+                onClick={() => void handleDecline(req.id)}
               >
                 {he.host.requestReject}
               </button>
