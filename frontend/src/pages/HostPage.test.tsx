@@ -96,6 +96,18 @@ describe("HostPage", () => {
     expect(item).toHaveTextContent("20.00");
   });
 
+  it("shows confirmation when pausing a listing with active bookings", async () => {
+    me.mockResolvedValue(host);
+    renderPage();
+    await waitFor(() => expect(listingBookings).toHaveBeenCalled());
+    const pauseBtn = await screen.findByRole("button", { name: he.host.pause });
+    const user = userEvent.setup();
+    await user.click(pauseBtn);
+    expect(await screen.findByText(he.host.pauseConfirm)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.common.yes })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.common.no })).toBeInTheDocument();
+  });
+
   it("shows delete button on availability windows when listing has multiple", async () => {
     const window1: AvailabilityWindow = { id: "w1", start_at: "2026-12-05T08:00:00Z", end_at: "2026-12-05T18:00:00Z", package_type: "hourly", price: "10.00" };
     const window2: AvailabilityWindow = { id: "w2", start_at: "2026-12-06T08:00:00Z", end_at: "2026-12-06T18:00:00Z", package_type: "hourly", price: "10.00" };

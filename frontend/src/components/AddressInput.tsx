@@ -76,8 +76,11 @@ export function AddressInput({ value, onChange, placeholder, ariaLabel, autoFocu
           }
         }}
       />
+      {open && text.length >= 2 && suggestions.length === 0 && (
+        <p className="muted small" style={{ margin: "0.25rem 0" }}>{he.search.noSuggestions}</p>
+      )}
       {expanded && (
-        <ul id={listId} role="listbox" className="address-input__options">
+        <ul id={listId} role="listbox" className="address-suggestions">
           {suggestions.map((place, index) => (
             <li
               key={place.id}
@@ -85,7 +88,6 @@ export function AddressInput({ value, onChange, placeholder, ariaLabel, autoFocu
               role="option"
               aria-selected={index === activeIndex}
               style={index === activeIndex ? { background: "var(--primary-soft)" } : undefined}
-              // Keep focus in the input so the blur handler does not close the list first.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleSelect(place.name, place.lat, place.lon)}
             >
