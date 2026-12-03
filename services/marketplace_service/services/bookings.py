@@ -110,7 +110,11 @@ async def list_listing_bookings(
 
 
 async def _replay(
-    session: AsyncSession, key: str, driver_id: uuid.UUID, quote_id: uuid.UUID
+    session: AsyncSession,
+    key: str,
+    driver_id: uuid.UUID,
+    quote_id: uuid.UUID,
+    expected_status: BookingStatus | None = None,
 ) -> BookingOut | None:
     """Idempotent replay of ``key``; a key bound to another driver or quote is a conflict."""
     existing = (
@@ -120,6 +124,8 @@ async def _replay(
         return None
     if existing.driver_id != driver_id or existing.quote_id != quote_id:
         raise AppError(CONFLICT, "Idempotency key already used for a different request", 409)
+    if expected_status is not None and existing.status is not expected_status:
+        raise AppError(CONFLICT, "Idempotency key already used for a different booking mode", 409)
     return await _booking_out(session, existing)
 
 
@@ -142,13 +148,19 @@ async def create_booking(
     ).scalar_one()
 
     replay = await _replay(
-        session, f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}", driver_id, quote_id
+        session,
+        f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}",
+        driver_id,
+        quote_id,
+        BookingStatus.CONFIRMED,
     )
     # Instant bookings created before keys were namespaced are stored under the raw key.
     if replay is None and not idempotency_key.startswith(
         (INSTANT_IDEMPOTENCY_PREFIX, REQUEST_IDEMPOTENCY_PREFIX)
     ):
-        replay = await _replay(session, idempotency_key, driver_id, quote_id)
+        replay = await _replay(
+            session, idempotency_key, driver_id, quote_id, BookingStatus.CONFIRMED
+        )
     if replay is not None:
         await session.rollback()  # release the listing lock
         return replay, False

@@ -132,12 +132,13 @@ async def test_identical_concurrent_requests_share_one_provider_call(
     policy: RoutingPolicy, provider: FakeProvider
 ) -> None:
     provider.release.clear()
-    tasks = [asyncio.create_task(drive(policy, user=u)) for u in (USER, USER, OTHER)]
-    await until(lambda: provider.active == 1)
+    tasks = [asyncio.create_task(drive(policy, user=u)) for u in (USER, USER)]
+    tasks.append(asyncio.create_task(drive(policy, user=OTHER)))
+    await until(lambda: provider.active == 2)
     provider.release.set()
     assert await asyncio.gather(*tasks) == [600] * 3
-    assert provider.calls == 1
-    assert policy.usage()["deduplicated"] == 2
+    assert provider.calls == 2
+    assert policy.usage()["deduplicated"] == 1
 
 
 async def test_completed_results_are_not_cached(
@@ -223,7 +224,7 @@ async def test_cancelling_one_waiter_keeps_the_shared_call_for_the_other(
 ) -> None:
     provider.release.clear()
     leader = asyncio.create_task(drive(policy))
-    follower = asyncio.create_task(drive(policy, user=OTHER))
+    follower = asyncio.create_task(drive(policy))
     await until(lambda: provider.active == 1)
     leader.cancel()
     await asyncio.sleep(0.05)

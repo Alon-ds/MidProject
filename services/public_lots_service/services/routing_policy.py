@@ -149,12 +149,15 @@ class RoutingPolicy:
     ) -> int:
         if not settings.SEARCH_V2_ROUTING_ENABLED:
             raise AppError(ROUTES_DISABLED, "Route estimation is disabled by server policy", 503)
-        shared = self._inflight.get(key)
+        # Coalescing is intentionally per user: cross-user coalescing would let a
+        # caller bypass the authenticated per-user admission limit.
+        inflight_key = (user_id, *key)
+        shared = self._inflight.get(inflight_key)
         if shared is None or shared.task.done():
             stamp = self._admit(user_id)
             shared = _Shared(asyncio.create_task(self._execute(call, stamp)))
-            self._inflight[key] = shared
-            shared.task.add_done_callback(partial(self._forget, key))
+            self._inflight[inflight_key] = shared
+            shared.task.add_done_callback(partial(self._forget, inflight_key))
         else:
             self._metrics["deduplicated"] += 1
         shared.waiters += 1
