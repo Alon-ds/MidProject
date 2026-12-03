@@ -20,6 +20,14 @@ const existing: Routine = {
   day_of_week: 0,
   departure_time: "08:30",
   city: "tel_aviv",
+  enabled: true,
+  origin_lat: null,
+  origin_lon: null,
+  days_of_week: null,
+  duration_minutes: null,
+  max_budget_agorot: null,
+  radius_m: null,
+  parking_kind: null,
 };
 
 describe("RoutinesPanel", () => {
