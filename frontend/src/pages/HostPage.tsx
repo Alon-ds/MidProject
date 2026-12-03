@@ -262,6 +262,39 @@ export function HostPage() {
         </button>
       </form>
 
+      {/* Host booking-request management — approve/reject disabled until backend is available (NEXT-017) */}
+      <section>
+        <h2>{he.host.requests}</h2>
+        <p className="muted small">{he.host.noRequests}</p>
+        {/* Test fixture: demonstrates the pending-request UI shape awaiting NEXT-017 backend */}
+        {([] as Array<{ id: string; driver: string; start_at: string; end_at: string }>).map((req) => (
+          <article key={req.id} className="card" data-testid="booking-request">
+            <header className="card-head">
+              <span className="badge status-UNKNOWN">{he.host.requestPending}</span>
+              <span className="muted small">{he.host.requestDriver}: {req.driver}</span>
+            </header>
+            <p className="muted small">{he.host.requestInterval}: {formatDateTime(req.start_at)} – {formatDateTime(req.end_at)}</p>
+            <div className="booking-actions">
+              <button
+                type="button"
+                disabled
+                title={he.host.requestComingSoon}
+              >
+                {he.host.requestApprove}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled
+                title={he.host.requestComingSoon}
+              >
+                {he.host.requestReject}
+              </button>
+            </div>
+          </article>
+        ))}
+      </section>
+
       <section>
         <h2>{he.host.mine}</h2>
         {loadError && (

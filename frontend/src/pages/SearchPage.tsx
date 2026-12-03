@@ -567,7 +567,7 @@ export function SearchPage() {
                 <p className="muted">{he.search.noRecommendations}</p>
               )}
               <div className="cards">
-                {results.recommendations.map((r, i) => (
+                {results.recommendations.slice(0, 3).map((r, i) => (
                   <RecommendedLotCard
                     key={r.lot_id}
                     lot={r}

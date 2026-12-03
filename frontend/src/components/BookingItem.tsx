@@ -18,7 +18,12 @@ export function BookingItem({ booking, testId, onCancel, busy }: Props) {
         <h3>
           {formatDateTime(booking.start_at)} - {formatDateTime(booking.end_at)}
         </h3>
-        <span className={`badge ${booking.status === "confirmed" ? "status-AVAILABLE" : "status-UNKNOWN"}`}>
+        <span className={`badge ${
+          booking.status === "confirmed" || booking.status === "in_use" ? "status-AVAILABLE" :
+          booking.status === "cancelled" ? "status-FULL" :
+          booking.status === "completed" ? "status-LIMITED" :
+          "status-UNKNOWN"
+        }`}>
           {he.booking.statusValues[booking.status] ?? booking.status}
         </span>
       </header>
