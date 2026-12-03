@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider";
 import { he } from "../i18n/he";
-import type { Booking, Listing, User } from "../types";
+import type { AvailabilityWindow, Booking, Listing, User } from "../types";
 import { HostPage } from "./HostPage";
 
 const me = vi.fn();
@@ -18,6 +18,7 @@ vi.mock("../api/client", async (orig) => ({
   setToken: vi.fn(),
   setUnauthorizedHandler: vi.fn(),
 }));
+const updateListingWindows = vi.fn();
 vi.mock("../api/services", () => ({
   usersApi: { me: () => me(), becomeHost: () => becomeHost() },
   marketplaceApi: {
@@ -25,6 +26,7 @@ vi.mock("../api/services", () => ({
     listingBookings: (id: string) => listingBookings(id),
     createListing: vi.fn(),
     setListingState: vi.fn(),
+    updateListingWindows: (id: string, windows: unknown) => updateListingWindows(id, windows),
   },
 }));
 vi.mock("../components/Map", () => ({ Map: () => <div data-testid="map" /> }));
@@ -92,5 +94,16 @@ describe("HostPage", () => {
     const item = await screen.findByTestId("listing-booking");
     expect(item).toHaveTextContent(he.booking.statusValues.confirmed);
     expect(item).toHaveTextContent("20.00");
+  });
+
+  it("shows delete button on availability windows when listing has multiple", async () => {
+    const window1: AvailabilityWindow = { id: "w1", start_at: "2026-12-05T08:00:00Z", end_at: "2026-12-05T18:00:00Z", package_type: "hourly", price: "10.00" };
+    const window2: AvailabilityWindow = { id: "w2", start_at: "2026-12-06T08:00:00Z", end_at: "2026-12-06T18:00:00Z", package_type: "hourly", price: "10.00" };
+    const listingWithWindows: Listing = { ...listing, availability_windows: [window1, window2] };
+    me.mockResolvedValue(host);
+    myListings.mockResolvedValue([listingWithWindows]);
+    updateListingWindows.mockResolvedValue(listingWithWindows);
+    renderPage();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: he.host.removeWindow })).toHaveLength(2));
   });
 });

@@ -145,6 +145,28 @@ export function HostPage() {
     }
   }
 
+  async function deleteWindow(listing: Listing, windowId: string) {
+    const remaining = listing.availability_windows.filter((w) => w.id !== windowId);
+    if (remaining.length === 0) {
+      setLoadError(he.host.cannotDeleteLastWindow);
+      return;
+    }
+    try {
+      await marketplaceApi.updateListingWindows(
+        listing.id,
+        remaining.map((w) => ({
+          start_at: w.start_at,
+          end_at: w.end_at,
+          package_type: w.package_type,
+          price: Number(w.price),
+        })),
+      );
+      await load();
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    }
+  }
+
   return (
     <div className="stack">
       <form className="card stack" onSubmit={onSubmit}>
@@ -262,10 +284,21 @@ export function HostPage() {
               </p>
               <ul className="plain">
                 {l.availability_windows.map((w) => (
-                  <li key={w.id}>
-                    {formatDateTime(w.start_at)} - {formatDateTime(w.end_at)} · {he.listing.package[w.package_type]} ·{" "}
-                    {he.common.shekel}
-                    {Number(w.price).toFixed(2)}
+                  <li key={w.id} className="window-row-compact">
+                    <span>
+                      {formatDateTime(w.start_at)} – {formatDateTime(w.end_at)} · {he.listing.package[w.package_type]} ·{" "}
+                      {he.common.shekel}{Number(w.price).toFixed(2)}
+                    </span>
+                    {l.availability_windows.length > 1 && (
+                      <button
+                        type="button"
+                        className="link small"
+                        aria-label={he.host.removeWindow}
+                        onClick={() => void deleteWindow(l, w.id)}
+                      >
+                        {he.host.removeWindow}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

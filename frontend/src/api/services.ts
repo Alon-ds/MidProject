@@ -144,6 +144,8 @@ export const marketplaceApi = {
       .then((r) => r.data),
   cancelBooking: (id: string) =>
     http.post<Booking>(`${API.marketplace}/v1/bookings/${id}/cancel`).then((r) => r.data),
+  updateListingWindows: (id: string, windows: AvailabilityWindowCreate[]) =>
+    http.put<Listing>(`${API.marketplace}/v1/listings/${id}`, { availability_windows: windows }).then((r) => r.data),
 };
 
 export const assistantApi = {
