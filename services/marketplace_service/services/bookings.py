@@ -144,6 +144,11 @@ async def create_booking(
     replay = await _replay(
         session, f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}", driver_id, quote_id
     )
+    # Instant bookings created before keys were namespaced are stored under the raw key.
+    if replay is None and not idempotency_key.startswith(
+        (INSTANT_IDEMPOTENCY_PREFIX, REQUEST_IDEMPOTENCY_PREFIX)
+    ):
+        replay = await _replay(session, idempotency_key, driver_id, quote_id)
     if replay is not None:
         await session.rollback()  # release the listing lock
         return replay, False

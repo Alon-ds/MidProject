@@ -143,6 +143,20 @@ describe("HostPage", () => {
     expect(declineBooking).toHaveBeenCalledWith("b-pending");
   });
 
+  it("reloads requests and keeps the error visible when approval fails", async () => {
+    const pendingBooking: Booking = { ...booking, id: "b-pending", status: "pending", payment_status: "pending" };
+    me.mockResolvedValue(host);
+    listingBookings
+      .mockResolvedValueOnce([pendingBooking])
+      .mockResolvedValue([{ ...pendingBooking, status: "declined", payment_status: "failed" }]);
+    approveBooking.mockRejectedValue(new Error("Booking request has expired"));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: he.host.requestApprove }));
+    await waitFor(() => expect(screen.queryByTestId("booking-request")).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
   it("shows delete button on availability windows when listing has multiple", async () => {
     const window1: AvailabilityWindow = { id: "w1", start_at: "2026-12-05T08:00:00Z", end_at: "2026-12-05T18:00:00Z", package_type: "hourly", price: "10.00" };
     const window2: AvailabilityWindow = { id: "w2", start_at: "2026-12-06T08:00:00Z", end_at: "2026-12-06T18:00:00Z", package_type: "hourly", price: "10.00" };

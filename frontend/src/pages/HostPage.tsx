@@ -50,28 +50,19 @@ export function HostPage() {
     .flat()
     .filter((b) => b.status === "pending");
 
-  async function handleApprove(bookingId: string) {
+  async function resolveRequest(action: () => Promise<unknown>) {
     setBusy(true);
+    let failure: string | null = null;
     try {
-      await marketplaceApi.approveBooking(bookingId);
-      await load();
+      await action();
     } catch (err) {
-      setLoadError(errorMessage(err));
-    } finally {
-      setBusy(false);
+      failure = errorMessage(err);
     }
-  }
-
-  async function handleDecline(bookingId: string) {
-    setBusy(true);
-    try {
-      await marketplaceApi.declineBooking(bookingId);
-      await load();
-    } catch (err) {
-      setLoadError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    // Reload either way: a failed call can still change server state (an expired request
+    // is declined), and load() clears the error, so the failure is shown afterwards.
+    await load();
+    if (failure !== null) setLoadError(failure);
+    setBusy(false);
   }
 
   const load = useCallback(async () => {
@@ -322,7 +313,7 @@ export function HostPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleApprove(req.id)}
+                onClick={() => void resolveRequest(() => marketplaceApi.approveBooking(req.id))}
               >
                 {he.host.requestApprove}
               </button>
@@ -330,7 +321,7 @@ export function HostPage() {
                 type="button"
                 className="secondary"
                 disabled={busy}
-                onClick={() => void handleDecline(req.id)}
+                onClick={() => void resolveRequest(() => marketplaceApi.declineBooking(req.id))}
               >
                 {he.host.requestReject}
               </button>
