@@ -27,12 +27,14 @@ class FakeProvider:
         self.release = threading.Event()
         self.release.set()
         self.error: Exception | None = None
+        self.departures: list[str] = []
         self._lock = threading.Lock()
 
-    def calculate_routes(self, **_: object) -> dict:
+    def calculate_routes(self, **kwargs: object) -> dict:
         with self._lock:
             self.calls += 1
             self.active += 1
+            self.departures.append(str(kwargs.get("DepartureTime", "")))
             self.max_active = max(self.max_active, self.active)
         try:
             self.release.wait(timeout=5)
@@ -139,6 +141,22 @@ async def test_identical_concurrent_requests_share_one_provider_call(
     assert await asyncio.gather(*tasks) == [600] * 3
     assert provider.calls == 2
     assert policy.usage()["deduplicated"] == 1
+
+
+async def test_departure_seconds_are_part_of_coalescing_key(
+    policy: RoutingPolicy, provider: FakeProvider
+) -> None:
+    first = DEPARTURE.replace(second=1)
+    second = DEPARTURE.replace(second=59)
+    await asyncio.gather(
+        policy.drive(USER, ORIGIN, (32.0, 34.8), first),
+        policy.drive(USER, ORIGIN, (32.0, 34.8), second),
+    )
+    assert provider.calls == 2
+    assert sorted(provider.departures) == [
+        "2030-01-01T08:00:01Z",
+        "2030-01-01T08:00:59Z",
+    ]
 
 
 async def test_completed_results_are_not_cached(

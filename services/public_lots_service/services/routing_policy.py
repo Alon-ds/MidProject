@@ -85,10 +85,10 @@ class RoutingPolicy:
         self, user_id: uuid.UUID, origin: Point, destination: Point, departure: datetime
     ) -> int:
         """Driving duration in seconds with traffic for ``departure``."""
-        minute = departure.astimezone(UTC).replace(second=0, microsecond=0)
+        exact_departure = departure.astimezone(UTC)
         return await self._run(
             user_id,
-            ("car", origin, destination, minute),
+            ("car", origin, destination, exact_departure),
             lambda client: driving_seconds(client, origin, destination, departure),
         )
 
@@ -127,8 +127,11 @@ class RoutingPolicy:
 
     def _admit(self, user_id: uuid.UUID) -> float:
         """Charge one provider call to the user and the shared budget, or refuse it."""
+        for idle_user, calls in list(self._user_calls.items()):
+            self._expire(calls, USER_WINDOW_SECONDS)
+            if not calls:
+                del self._user_calls[idle_user]
         user_calls = self._user_calls.setdefault(user_id, deque())
-        self._expire(user_calls, USER_WINDOW_SECONDS)
         if len(user_calls) >= settings.SEARCH_V2_ROUTE_CALLS_PER_USER_PER_MINUTE:
             self._metrics["rejected_rate"] += 1
             raise AppError(ROUTES_RATE_LIMITED, "Too many route requests; retry shortly", 429)
