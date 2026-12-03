@@ -19,7 +19,7 @@ vi.mock("../api/services", () => ({
 const existing: Routine = {
   id: "r1",
   user_id: "u1",
-  label: "עבודה",
+  label: "\u05e2\u05d1\u05d5\u05d3\u05d4",
   destination_lat: 32.0853,
   destination_lon: 34.7818,
   day_of_week: 0,
@@ -110,5 +110,41 @@ describe("RoutinesPanel", () => {
   it("shows empty state when no routines exist", () => {
     render(<RoutinesPanel routines={[]} onChange={vi.fn()} picked={null} />);
     expect(screen.getByText(he.routines.none)).toBeInTheDocument();
+  });
+
+  const withOrigin: Routine = { ...existing, origin_lat: 32.07, origin_lon: 34.77, max_budget_agorot: 1050 };
+
+  async function editAndSave(routine: Routine, change?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+    update.mockImplementation(async (id, b) => ({ ...routine, id, ...b }));
+    const user = userEvent.setup();
+    render(<RoutinesPanel routines={[routine]} onChange={vi.fn()} picked={null} />);
+    await user.click(screen.getByRole("button", { name: he.routines.edit }));
+    await change?.(user);
+    await user.click(screen.getByRole("button", { name: he.routines.saveChanges }));
+    expect(update).toHaveBeenCalledOnce();
+    return update.mock.calls[0][1] as Record<string, unknown>;
+  }
+
+  it("saves an edit without touching a stored origin or an exact agorot budget", async () => {
+    const payload = await editAndSave(withOrigin);
+    expect(payload).not.toHaveProperty("origin_lat");
+    expect(payload).not.toHaveProperty("origin_lon");
+    expect(payload.max_budget_agorot).toBe(1050);
+  });
+
+  it("clears the stored origin when the origin box is unchecked", async () => {
+    const payload = await editAndSave(withOrigin, async (user) => {
+      const boxes = screen.getAllByLabelText(he.routines.originLabel);
+      await user.click(boxes[0]); // the edit form precedes the add form
+    });
+    expect(payload).toMatchObject({ origin_lat: null, origin_lon: null });
+  });
+
+  it("keeps the origin when duplicating a routine", async () => {
+    create.mockImplementation(async (b) => ({ ...withOrigin, ...b, id: "r-dup" }));
+    const user = userEvent.setup();
+    render(<RoutinesPanel routines={[withOrigin]} onChange={vi.fn()} picked={null} />);
+    await user.click(screen.getByRole("button", { name: he.routines.duplicate }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ origin_lat: 32.07, origin_lon: 34.77 }));
   });
 });

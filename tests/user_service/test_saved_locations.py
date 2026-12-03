@@ -1,10 +1,20 @@
+import asyncio
 import uuid
 from collections.abc import Callable
 
 import httpx
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from services.shared.models import SavedLocation, User
+from services.shared.schemas.user import SavedLocationCreate
+from services.user_service.services import saved_locations as svc
+from tests.conftest import TEST_DATABASE_URL
 
 PAYLOAD = {
     "slot": "home",
@@ -158,3 +168,75 @@ async def test_saved_locations_require_auth(
     async with async_client(app) as client:
         resp = await client.get("/v1/saved-locations")
     assert resp.status_code == 401
+
+
+async def _independent_sessions() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
+    engine = create_async_engine(TEST_DATABASE_URL)
+    return engine, async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def test_losing_a_concurrent_slot_insert_updates_the_winning_row(
+    db_session: AsyncSession, user_a: User
+) -> None:
+    """Another session inserts the slot after our lookup and before our insert commits."""
+    engine, factory = await _independent_sessions()
+    try:
+        async with factory() as winner, factory() as loser:
+            winning = SavedLocation(user_id=user_a.id, slot="home", name="First", lat=32, lon=34)
+            winner.add(winning)
+            await winner.flush()  # holds the unique index entry, still invisible to others
+
+            # The request-scoped session loads the user, exactly as get_current_user does.
+            loser_user = await loser.get(User, user_a.id)
+            assert loser_user is not None
+            pending = asyncio.create_task(
+                svc.upsert_saved_location(loser, loser_user, SavedLocationCreate(**PAYLOAD))
+            )
+            await asyncio.sleep(0.5)
+            assert not pending.done(), "expected the second insert to wait on the first"
+            await winner.commit()
+            result = await pending
+
+            assert result.id == winning.id
+            assert result.address == PAYLOAD["address"]
+        rows = (await db_session.execute(select(SavedLocation))).scalars().all()
+        assert len(rows) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_concurrent_slot_writes_from_two_accounts_stay_isolated(
+    db_session: AsyncSession, user_a: User, user_b: User
+) -> None:
+    engine, factory = await _independent_sessions()
+
+    async def write(user_id: uuid.UUID, address: str) -> uuid.UUID:
+        async with factory() as session:
+            user = await session.get(User, user_id)
+            assert user is not None
+            data = SavedLocationCreate(**{**PAYLOAD, "address": address})
+            return (await svc.upsert_saved_location(session, user, data)).id
+
+    try:
+        ids = await asyncio.gather(write(user_a.id, "A street"), write(user_b.id, "B street"))
+        assert ids[0] != ids[1]
+        rows = (await db_session.execute(select(SavedLocation))).scalars().all()
+        assert {(r.user_id, r.address) for r in rows} == {
+            (user_a.id, "A street"),
+            (user_b.id, "B street"),
+        }
+    finally:
+        await engine.dispose()
+
+
+async def test_saved_location_text_is_trimmed(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post(
+        "/v1/saved-locations", json={**PAYLOAD, "name": " Home ", "address": " Dizengoff 1 "}
+    )
+    assert resp.status_code == 201
+    assert (resp.json()["name"], resp.json()["address"]) == ("Home", "Dizengoff 1")
+
+
+async def test_blank_name_is_rejected(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/saved-locations", json={**PAYLOAD, "name": "   "})
+    assert resp.status_code == 422

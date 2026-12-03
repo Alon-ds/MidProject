@@ -1,11 +1,11 @@
 import { he } from "../i18n/he";
 import type { Routine } from "../types";
 import { PLACES } from "./places";
-import { jerusalemWeekday, toLocalInput } from "./time";
+import { jerusalemWeekday, localInputToUtcIso, toLocalInput } from "./time";
 
 export interface Suggestion {
   routine: Routine;
-  /** "YYYY-MM-DDTHH:mm" departure today, Jerusalem wall clock (datetime-local value). */
+  /** "YYYY-MM-DDTHH:mm" upcoming departure, Jerusalem wall clock (datetime-local value). */
   when: string;
   time: string;
   destinationName: string;
@@ -35,53 +35,46 @@ function matchesToday(r: Routine, today: number): boolean {
 
 const SUGGESTION_WINDOW_MINUTES = 120;
 
-function timeToMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
+/** "YYYY-MM-DD" plus one calendar day. Adding 24h to an instant is wrong around DST. */
+function nextCalendarDate(datePart: string): string {
+  const [y, m, d] = datePart.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
 /**
- * The next routine departing within 2 hours (Asia/Jerusalem).
- * Supports cross-midnight: a Saturday-night check at 23:30 can suggest
- * a Sunday routine departing at 00:15.
+ * The next enabled routine departing within two hours of elapsed time, on Asia/Jerusalem
+ * dates. Crosses midnight: Saturday 23:30 can suggest a Sunday 00:15 departure.
+ * Routines departing at the same instant are ordered by id.
  */
 export function todaySuggestion(routines: Routine[], now: Date = new Date()): Suggestion | null {
   const today = jerusalemWeekday(now);
-  const tomorrow = (today + 1) % 7;
-  const nowLocal = toLocalInput(now);
-  const [datePart, nowTime] = nowLocal.split("T");
-  const nowMins = timeToMinutes(nowTime);
+  const todayDate = toLocalInput(now).split("T")[0];
+  const days = [
+    { weekday: today, date: todayDate },
+    { weekday: (today + 1) % 7, date: nextCalendarDate(todayDate) },
+  ];
+  const nowMinute = Math.floor(now.getTime() / 60_000);
 
-  // Build candidates with their date parts
-  const candidates: { routine: Routine; datePart: string; time: string; minutesAway: number }[] = [];
+  const candidates = routines
+    .filter((r) => r.enabled)
+    .flatMap((routine) => {
+      const time = routine.departure_time.slice(0, 5);
+      return days
+        .filter((day) => matchesToday(routine, day.weekday))
+        .map((day) => {
+          const when = `${day.date}T${time}`;
+          const minutesAway = Date.parse(localInputToUtcIso(when)) / 60_000 - nowMinute;
+          return { routine, when, time, minutesAway };
+        });
+    })
+    .filter((c) => c.minutesAway > 0 && c.minutesAway <= SUGGESTION_WINDOW_MINUTES)
+    .sort((a, b) => a.minutesAway - b.minutesAway || a.routine.id.localeCompare(b.routine.id));
 
-  for (const r of routines) {
-    const time = r.departure_time.slice(0, 5);
-    const depMins = timeToMinutes(time);
-
-    if (matchesToday(r, today) && depMins > nowMins) {
-      const away = depMins - nowMins;
-      if (away <= SUGGESTION_WINDOW_MINUTES) {
-        candidates.push({ routine: r, datePart, time, minutesAway: away });
-      }
-    }
-
-    if (matchesToday(r, tomorrow)) {
-      const away = (1440 - nowMins) + depMins;
-      if (away <= SUGGESTION_WINDOW_MINUTES && away > 0) {
-        const tomorrowDate = new Date(now.getTime() + 86_400_000);
-        const tp = toLocalInput(tomorrowDate).split("T")[0];
-        candidates.push({ routine: r, datePart: tp, time, minutesAway: away });
-      }
-    }
-  }
-
-  candidates.sort((a, b) => a.minutesAway - b.minutesAway);
   const next = candidates[0];
   if (!next) return null;
   return {
     routine: next.routine,
-    when: `${next.datePart}T${next.time}`,
+    when: next.when,
     time: next.time,
     destinationName: routineDestinationName(next.routine),
   };

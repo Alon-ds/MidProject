@@ -106,3 +106,37 @@ describe("routineDestinationName", () => {
     expect(routineDestinationName(routine({}))).toBe("\u05dc\u05d9\u05e2\u05d3 \u05d4\u05e9\u05de\u05d5\u05e8");
   });
 });
+
+describe("todaySuggestion eligibility and ordering", () => {
+  it("never suggests a disabled routine", () => {
+    expect(todaySuggestion([routine({ enabled: false })], SUNDAY_0800)).toBeNull();
+  });
+
+  it("breaks ties by routine id, whatever the input order", () => {
+    const a = routine({ id: "a" });
+    const z = routine({ id: "z" });
+    expect(todaySuggestion([z, a], SUNDAY_0800)?.routine.id).toBe("a");
+    expect(todaySuggestion([a, z], SUNDAY_0800)?.routine.id).toBe("a");
+  });
+});
+
+// Israel 2026 fall back: Sunday 2026-10-25 02:00 -> 01:00.
+// Israel 2027 spring forward: Friday 2027-03-26 02:00 -> 03:00.
+describe("todaySuggestion across daylight-saving changes", () => {
+  it("dates a cross-midnight routine on the next calendar day before spring forward", () => {
+    const thursday2330 = new Date("2027-03-25T21:30:00Z");
+    const s = todaySuggestion([routine({ day_of_week: 5, departure_time: "00:15" })], thursday2330);
+    expect(s?.when).toBe("2027-03-26T00:15");
+  });
+
+  it("counts the two-hour window in elapsed time when clocks jump forward", () => {
+    const friday0100 = new Date("2027-03-25T23:00:00Z"); // 03:30 is 90 minutes away
+    const s = todaySuggestion([routine({ day_of_week: 5, departure_time: "03:30" })], friday0100);
+    expect(s?.time).toBe("03:30");
+  });
+
+  it("counts the two-hour window in elapsed time when clocks fall back", () => {
+    const sunday0030 = new Date("2026-10-24T21:30:00Z"); // 02:30 is 3 hours away
+    expect(todaySuggestion([routine({ departure_time: "02:30" })], sunday0030)).toBeNull();
+  });
+});

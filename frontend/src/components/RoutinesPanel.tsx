@@ -5,6 +5,7 @@ import { routinesApi } from "../api/services";
 import { he } from "../i18n/he";
 import { PLACES } from "../lib/places";
 import { routineDestinationName } from "../lib/suggestion";
+import { jerusalemWeekday } from "../lib/time";
 import type { Routine, RoutineCreate, ParkingKind, SavedLocation } from "../types";
 
 const t = he.routines;
@@ -90,7 +91,7 @@ function buildPayload(
           ? { lat: place.lat, lon: place.lon }
           : null;
   if (!dest) return null;
-  const days = state.daysOfWeek.length > 0 ? state.daysOfWeek : [new Date().getDay()];
+  const days = state.daysOfWeek.length > 0 ? state.daysOfWeek : [jerusalemWeekday(new Date())];
   const payload: RoutineCreate = {
     label: state.label.trim() || (place ? place.name : ""),
     destination_lat: dest.lat,
@@ -103,7 +104,11 @@ function buildPayload(
     radius_m: state.radiusM !== "" ? Number(state.radiusM) : null,
     parking_kind: state.parkingKind !== "" ? (state.parkingKind as ParkingKind) : null,
   };
-  if (state.hasOrigin && state.originLabel) {
+  if (!state.hasOrigin) {
+    payload.origin_lat = null;
+    payload.origin_lon = null;
+  } else {
+    // Without a new selection the pair is omitted, so the server keeps the stored origin.
     const loc = locations.find((l) => l.id === state.originLabel);
     if (loc) {
       payload.origin_lat = loc.lat;
@@ -212,6 +217,8 @@ export function RoutinesPanel({ routines, onChange, picked, loadError, savedLoca
         max_budget_agorot: r.max_budget_agorot,
         radius_m: r.radius_m,
         parking_kind: r.parking_kind,
+        origin_lat: r.origin_lat,
+        origin_lon: r.origin_lon,
       });
       onChange([...routines, created]);
     } catch (err) {
@@ -422,7 +429,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError, savedLoca
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="1"
                 value={editing.maxBudgetAgorot}
                 placeholder="-"
                 onChange={(e) => setEditing({ ...editing, maxBudgetAgorot: e.target.value })}
@@ -485,7 +492,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError, savedLoca
             <input
               type="number"
               min="0"
-              step="100"
+              step="1"
               value={add.maxBudgetAgorot}
               placeholder="-"
               onChange={(e) => setAdd({ ...add, maxBudgetAgorot: e.target.value })}

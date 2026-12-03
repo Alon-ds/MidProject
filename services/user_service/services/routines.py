@@ -30,6 +30,13 @@ def to_out(r: Routine) -> RoutineOut:
 
 
 def _apply(r: Routine, data: RoutineCreate, *, preserve_omitted: bool = False) -> None:
+    # A legacy client that moves the routine to another day means the whole schedule.
+    if (
+        preserve_omitted
+        and "days_of_week" not in data.model_fields_set
+        and data.day_of_week != r.day_of_week
+    ):
+        r.days_of_week = None
     r.label = data.label
     r.dest_lat = data.destination_lat
     r.dest_lon = data.destination_lon

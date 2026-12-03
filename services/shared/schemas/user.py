@@ -1,7 +1,15 @@
 import re
 import uuid
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _VALID_PARKING_KINDS = {"public", "private", "both"}
@@ -23,8 +31,8 @@ class UserOut(BaseModel):
 
 class SavedLocationCreate(BaseModel):
     slot: str | None = None  # "home" | "work" | None for custom
-    name: str = Field(min_length=1, max_length=120)
-    address: str = Field(default="", max_length=255)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
@@ -64,7 +72,7 @@ class RoutineCreate(BaseModel):
     days_of_week: list[int] | None = Field(default=None)
     duration_minutes: int | None = Field(default=None, ge=1, le=1440)
     max_budget_agorot: int | None = Field(default=None, ge=0)
-    radius_m: int | None = Field(default=None, ge=100, le=10000)
+    radius_m: int | None = Field(default=None, ge=100, le=5000)  # Search V2 limit
     parking_kind: str | None = Field(default=None)
     enabled: bool = True
 
@@ -93,6 +101,13 @@ class RoutineCreate(BaseModel):
         if v is not None and v not in _VALID_PARKING_KINDS:
             raise ValueError("parking_kind must be 'public', 'private' or 'both'")
         return v
+
+    @model_validator(mode="after")
+    def _check_origin_pair(self) -> Self:
+        sent = {"origin_lat", "origin_lon"} & self.model_fields_set
+        if len(sent) == 1 or (self.origin_lat is None) != (self.origin_lon is None):
+            raise ValueError("origin_lat and origin_lon must be provided together")
+        return self
 
 
 class RoutineOut(BaseModel):

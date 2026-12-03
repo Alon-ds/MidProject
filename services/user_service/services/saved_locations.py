@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.shared.errors import FORBIDDEN, NOT_FOUND, AppError
@@ -41,48 +41,25 @@ async def list_saved_locations(session: AsyncSession, user: User) -> list[SavedL
 async def upsert_saved_location(
     session: AsyncSession, user: User, data: SavedLocationCreate
 ) -> SavedLocation:
-    if data.slot is not None:
-        existing = await session.scalar(
-            select(SavedLocation).where(
-                SavedLocation.user_id == user.id, SavedLocation.slot == data.slot
-            )
-        )
-        if existing is not None:
-            existing.name = data.name.strip()
-            existing.address = data.address.strip()
-            existing.lat = data.lat
-            existing.lon = data.lon
-            await session.commit()
-            return existing
+    """Create a location; writing an occupied home/work slot updates that row in place.
 
-    loc = SavedLocation(
-        user_id=user.id,
-        slot=data.slot,
-        name=data.name.strip(),
-        address=data.address.strip(),
-        lat=data.lat,
-        lon=data.lon,
-    )
-    session.add(loc)
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        if data.slot is None:
-            raise
-        existing = await session.scalar(
-            select(SavedLocation).where(
-                SavedLocation.user_id == user.id, SavedLocation.slot == data.slot
-            )
+    The slot case is a single ``INSERT ... ON CONFLICT DO UPDATE`` so concurrent writers
+    cannot create duplicates, and the existing row keeps its id.
+    """
+    values = {"name": data.name, "address": data.address, "lat": data.lat, "lon": data.lon}
+    stmt = insert(SavedLocation).values(user_id=user.id, slot=data.slot, **values)
+    if data.slot is not None:
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[SavedLocation.user_id, SavedLocation.slot],
+            index_where=SavedLocation.slot.is_not(None),
+            set_=values,
         )
-        if existing is None:
-            raise
-        existing.name = data.name.strip()
-        existing.address = data.address.strip()
-        existing.lat = data.lat
-        existing.lon = data.lon
-        await session.commit()
-        return existing
+    loc = (
+        await session.execute(
+            stmt.returning(SavedLocation), execution_options={"populate_existing": True}
+        )
+    ).scalar_one()
+    await session.commit()
     return loc
 
 
@@ -90,8 +67,8 @@ async def update_saved_location(
     session: AsyncSession, user: User, loc_id: uuid.UUID, data: SavedLocationCreate
 ) -> SavedLocation:
     loc = await _owned(session, user, loc_id)
-    loc.name = data.name.strip()
-    loc.address = data.address.strip()
+    loc.name = data.name
+    loc.address = data.address
     loc.lat = data.lat
     loc.lon = data.lon
     # slot is immutable after creation
