@@ -16,6 +16,15 @@ import { todaySuggestion } from "../lib/suggestion";
 import { localInputToUtcIso, toLocalInput } from "../lib/time";
 import type { ListingSearchItem, Lot, ParkingKind, Routine, SearchFormState, VehicleType } from "../types";
 
+function loadDisabledRoutineIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem("j4p_disabled_routines");
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 interface Results {
   lots: Lot[] | null; // null = that request failed
   listings: ListingSearchItem[] | null;
@@ -69,7 +78,10 @@ export function SearchPage() {
       cancelled = true;
     };
   }, []);
-  const suggestion = useMemo(() => todaySuggestion(routines), [routines]);
+  const suggestion = useMemo(() => {
+    const disabled = loadDisabledRoutineIds();
+    return todaySuggestion(routines.filter((r) => !disabled.has(r.id)));
+  }, [routines]);
 
   const dest = useMemo(() => {
     if (form.destinationLat !== null && form.destinationLon !== null) {
