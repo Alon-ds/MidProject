@@ -292,6 +292,8 @@ async def approve_booking_request(
         booking.status = BookingStatus.DECLINED
         await session.commit()
         raise AppError(EXPIRED, "Booking request has expired", 410)
+    # Serialize approvals for one listing before checking the active interval.
+    await session.execute(select(Listing).where(Listing.id == booking.listing_id).with_for_update())
     if (
         await session.execute(
             overlapping_bookings_stmt([booking.listing_id], booking.start_at, booking.end_at)
@@ -304,7 +306,11 @@ async def approve_booking_request(
         await session.execute(select(Payment).where(Payment.booking_id == booking.id))
     ).scalar_one()
     payment.status = PaymentStatus.PAID
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise_for_integrity_error(exc)
     return await _booking_out(session, booking)
 
 
