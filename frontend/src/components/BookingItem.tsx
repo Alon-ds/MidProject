@@ -20,8 +20,9 @@ export function BookingItem({ booking, testId, onCancel, busy }: Props) {
         </h3>
         <span className={`badge ${
           booking.status === "confirmed" || booking.status === "in_use" ? "status-AVAILABLE" :
-          booking.status === "cancelled" ? "status-FULL" :
+          booking.status === "cancelled" || booking.status === "declined" ? "status-FULL" :
           booking.status === "completed" ? "status-LIMITED" :
+          booking.status === "pending" ? "status-UNKNOWN" :
           "status-UNKNOWN"
         }`}>
           {he.booking.statusValues[booking.status] ?? booking.status}
@@ -36,7 +37,7 @@ export function BookingItem({ booking, testId, onCancel, busy }: Props) {
           <a className="btn secondary" href={navigateUrl(booking.nav_lat, booking.nav_lon)} target="_blank" rel="noreferrer">
             {he.bookings.navigate}
           </a>
-          {booking.status === "confirmed" && (
+          {(booking.status === "confirmed" || booking.status === "pending") && (
             <button type="button" className="danger" disabled={busy} onClick={() => onCancel(booking)}>
               {he.bookings.cancel}
             </button>

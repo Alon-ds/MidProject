@@ -456,10 +456,33 @@ function QuestionsStep({ appeal, meta, busy, run }: Omit<FlowProps, "onClose">) 
 
 function DraftStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
   const draft = appeal.draft!;
-  const [body, setBody] = useState(draft.body);
+  const storageKey = `appeal-draft-${appeal.id}`;
+  const [body, setBody] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved && saved !== draft.body) return saved;
+    } catch { /* private mode */ }
+    return draft.body;
+  });
   const [copyMsg, setCopyMsg] = useState<string | null>(null);
+  const [autoSaved, setAutoSaved] = useState(false);
   useEffect(() => setBody(draft.body), [draft.id, draft.body]);
   const dirty = body !== draft.body;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const timer = setTimeout(() => {
+      try { localStorage.setItem(storageKey, body); setAutoSaved(true); } catch { /* ignore */ }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [body, dirty, storageKey]);
+
+  useEffect(() => {
+    if (!dirty) {
+      try { localStorage.removeItem(storageKey); } catch { /* ignore */ }
+      setAutoSaved(false);
+    }
+  }, [dirty, storageKey]);
 
   async function copyDraft() {
     try {
@@ -474,7 +497,7 @@ function DraftStep({ appeal, busy, run }: Omit<FlowProps, "onClose" | "meta">) {
   return (
     <div className="card stack">
       <h2>{t.stepDraft}</h2>
-      <p className="muted small">{t.draftHint}</p>
+      <p className="muted small">{t.draftHint}{autoSaved && <> · {t.autoSaved}</>}</p>
       <textarea
         aria-label={t.stepDraft}
         className="letter"
