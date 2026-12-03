@@ -4,28 +4,29 @@ export interface ArrivalTimeFieldProps {
   departureAt: string; // datetime-local value
   arrivalAt: string; // datetime-local value
   arrivalIsManual: boolean;
+  exitTimeFixed: boolean;
   exitAt: string; // datetime-local value
+  durationMinutes: number;
   onDepartureChange: (v: string) => void;
   onArrivalChange: (v: string, isManual: boolean) => void;
   onExitChange: (v: string) => void;
-  // Auto-ETA from NavigationEta; null = loading/unavailable. Intentionally NOT
-  // consumed here: the parent owns the auto-calculated arrivalAt value. While
-  // arrivalIsManual is true, the parent must not overwrite arrivalAt from this.
+  onDurationChange: (minutes: number) => void;
+  onExitTimeModeChange: (fixed: boolean) => void;
   etaSeconds?: number | null;
 }
 
-// Departure, arrival and exit times for the search form.
-// The arrival field is controlled by `arrivalAt`. Typing in it marks the value as
-// manual; "restore auto" clears the manual flag. This component never computes an
-// ETA itself, so an auto-ETA update cannot overwrite a manual arrival.
 export function ArrivalTimeField({
   departureAt,
   arrivalAt,
   arrivalIsManual,
+  exitTimeFixed,
   exitAt,
+  durationMinutes,
   onDepartureChange,
   onArrivalChange,
   onExitChange,
+  onDurationChange,
+  onExitTimeModeChange,
 }: ArrivalTimeFieldProps) {
   return (
     <div className="arrival-time-field">
@@ -57,10 +58,49 @@ export function ArrivalTimeField({
         <span data-testid="arrival-hint">{he.arrivalTime.autoHint}</span>
       )}
 
-      <label>
-        <span>{he.arrivalTime.exit}</span>
-        <input type="datetime-local" value={exitAt} onChange={(e) => onExitChange(e.target.value)} />
-      </label>
+      <div className="row" style={{ alignItems: "center", gap: "0.75rem" }}>
+        <label style={{ flex: "0 0 auto" }}>
+          <input
+            type="radio"
+            name="exitTimeMode"
+            checked={!exitTimeFixed}
+            onChange={() => onExitTimeModeChange(false)}
+          />
+          {" "}{he.search.useDuration}
+        </label>
+        <label style={{ flex: "0 0 auto" }}>
+          <input
+            type="radio"
+            name="exitTimeMode"
+            checked={exitTimeFixed}
+            onChange={() => onExitTimeModeChange(true)}
+          />
+          {" "}{he.search.useFixedExit}
+        </label>
+      </div>
+
+      {exitTimeFixed ? (
+        <label>
+          <span>{he.search.fixedExitTime}</span>
+          <input
+            type="datetime-local"
+            value={exitAt}
+            onChange={(e) => onExitChange(e.target.value)}
+          />
+        </label>
+      ) : (
+        <label>
+          <span>{he.search.parkingDuration}</span>
+          <input
+            type="number"
+            min="15"
+            max="1440"
+            step="15"
+            value={durationMinutes}
+            onChange={(e) => onDurationChange(Number(e.target.value))}
+          />
+        </label>
+      )}
     </div>
   );
 }

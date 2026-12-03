@@ -35,9 +35,17 @@ interface Results {
   listingsFailed: boolean;
 }
 
+const DEFAULT_DURATION_MINUTES = 120;
+
+function computeExitAt(arrivalAt: string, durationMinutes: number): string {
+  if (!arrivalAt) return "";
+  const ms = new Date(localInputToUtcIso(arrivalAt)).getTime() + durationMinutes * 60_000;
+  return toLocalInput(new Date(ms));
+}
+
 function initialFormState(): SearchFormState {
   const departureAt = toLocalInput(new Date(Date.now() + 30 * 60_000));
-  const exitAt = toLocalInput(new Date(Date.now() + 30 * 60_000 + 2 * 3600_000));
+  const exitAt = toLocalInput(new Date(Date.now() + 30 * 60_000 + DEFAULT_DURATION_MINUTES * 60_000));
   return {
     destinationLabel: "",
     destinationLat: null,
@@ -45,7 +53,9 @@ function initialFormState(): SearchFormState {
     departureAt,
     arrivalAt: departureAt,
     arrivalIsManual: false,
+    exitTimeFixed: false,
     exitAt,
+    durationMinutes: DEFAULT_DURATION_MINUTES,
     radiusM: 800,
     maxPrice: "",
     vehicleType: "car",
@@ -176,6 +186,7 @@ export function SearchPage() {
       });
     }
 
+    const durationMins = suggestion.routine.duration_minutes ?? Math.round(durationMs / 60_000);
     setForm((f) => ({
       ...f,
       destinationLabel: suggestion.destinationName,
@@ -184,9 +195,12 @@ export function SearchPage() {
       departureAt: departureWhen,
       arrivalAt: arrivalWhen,
       arrivalIsManual: false,
+      exitTimeFixed: false,
+      durationMinutes: durationMins,
       exitAt,
       ...(suggestion.routine.radius_m ? { radiusM: suggestion.routine.radius_m } : {}),
       ...(suggestion.routine.parking_kind ? { parkingKind: suggestion.routine.parking_kind as ParkingKind } : {}),
+      ...(suggestion.routine.max_budget_agorot ? { maxPrice: String(Math.round(suggestion.routine.max_budget_agorot / 100)) } : {}),
     }));
   }
 
@@ -347,12 +361,15 @@ export function SearchPage() {
             departureAt={form.departureAt}
             arrivalAt={form.arrivalAt}
             arrivalIsManual={form.arrivalIsManual}
+            exitTimeFixed={form.exitTimeFixed}
             exitAt={form.exitAt}
+            durationMinutes={form.durationMinutes}
             onDepartureChange={(v) =>
               setForm((f) => ({
                 ...f,
                 departureAt: v,
                 arrivalAt: f.arrivalIsManual ? f.arrivalAt : v,
+                exitAt: f.exitTimeFixed ? f.exitAt : computeExitAt(f.arrivalIsManual ? f.arrivalAt : v, f.durationMinutes),
               }))
             }
             onArrivalChange={(v, isManual) =>
@@ -360,9 +377,24 @@ export function SearchPage() {
                 ...f,
                 arrivalAt: isManual ? v : f.departureAt,
                 arrivalIsManual: isManual,
+                exitAt: f.exitTimeFixed ? f.exitAt : computeExitAt(isManual ? v : f.departureAt, f.durationMinutes),
               }))
             }
             onExitChange={(v) => setForm((f) => ({ ...f, exitAt: v }))}
+            onDurationChange={(mins) =>
+              setForm((f) => ({
+                ...f,
+                durationMinutes: mins,
+                exitAt: f.exitTimeFixed ? f.exitAt : computeExitAt(f.arrivalAt, mins),
+              }))
+            }
+            onExitTimeModeChange={(fixed) =>
+              setForm((f) => ({
+                ...f,
+                exitTimeFixed: fixed,
+                exitAt: fixed ? f.exitAt : computeExitAt(f.arrivalAt, f.durationMinutes),
+              }))
+            }
           />
           {/* Parking type */}
           <fieldset>

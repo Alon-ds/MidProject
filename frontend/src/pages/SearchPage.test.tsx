@@ -192,7 +192,12 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     renderSearchPage();
     await pickDestination(user);
-    const exitInput = screen.getByLabelText(new RegExp(he.arrivalTime.exit));
+    // Switch to fixed exit time mode so the exit datetime field is visible
+    await user.click(screen.getByRole("radio", { name: he.search.useFixedExit }));
+    // getByLabelText returns multiple (radio + datetime) — pick the datetime input
+    const exitInput = screen.getAllByLabelText(new RegExp(he.search.fixedExitTime)).find(
+      (el) => (el as HTMLInputElement).type === "datetime-local",
+    )!;
     await user.clear(exitInput);
     await user.type(exitInput, "2026-12-02T14:00");
     await user.click(screen.getByRole("button", { name: he.search.submit }));

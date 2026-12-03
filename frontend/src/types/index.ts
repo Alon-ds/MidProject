@@ -428,7 +428,10 @@ export interface SearchFormState {
   departureAt: string; // datetime-local value
   arrivalAt: string; // datetime-local value
   arrivalIsManual: boolean;
+  /** When true the user has set a fixed exit time; when false exitAt = arrivalAt + durationMinutes */
+  exitTimeFixed: boolean;
   exitAt: string; // datetime-local value
+  durationMinutes: number; // used when exitTimeFixed is false
   radiusM: number;
   maxPrice: string;
   vehicleType: VehicleType;

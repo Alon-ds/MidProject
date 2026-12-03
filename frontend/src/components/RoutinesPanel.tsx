@@ -5,28 +5,10 @@ import { routinesApi } from "../api/services";
 import { he } from "../i18n/he";
 import { PLACES } from "../lib/places";
 import { routineDestinationName } from "../lib/suggestion";
-import type { Routine } from "../types";
+import type { Routine, RoutineCreate, ParkingKind } from "../types";
 
 const t = he.routines;
 const CUSTOM = "custom";
-const DISABLED_KEY = "j4p_disabled_routines";
-
-function loadDisabled(): Set<string> {
-  try {
-    const raw = localStorage.getItem(DISABLED_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveDisabled(ids: Set<string>): void {
-  try {
-    localStorage.setItem(DISABLED_KEY, JSON.stringify([...ids]));
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 interface EditState {
   id: string;
@@ -34,64 +16,138 @@ interface EditState {
   placeId: string;
   customLat: number | null;
   customLon: number | null;
-  day: string;
+  daysOfWeek: number[];
   time: string;
+  hasOrigin: boolean;
+  originLabel: string;
+  durationMinutes: string;
+  maxBudgetAgorot: string;
+  radiusM: string;
+  parkingKind: "" | "public" | "private" | "both";
+}
+
+interface AddState {
+  label: string;
+  placeId: string;
+  daysOfWeek: number[];
+  time: string;
+  hasOrigin: boolean;
+  originLabel: string;
+  durationMinutes: string;
+  maxBudgetAgorot: string;
+  radiusM: string;
+  parkingKind: "" | "public" | "private" | "both";
+}
+
+function defaultAddState(): AddState {
+  return {
+    label: "",
+    placeId: PLACES[0].id,
+    daysOfWeek: [],
+    time: "08:30",
+    hasOrigin: false,
+    originLabel: "",
+    durationMinutes: "",
+    maxBudgetAgorot: "",
+    radiusM: "",
+    parkingKind: "",
+  };
+}
+
+function editingFromRoutine(r: Routine): EditState {
+  const knownPlace = PLACES.find(
+    (p) => Math.abs(p.lat - r.destination_lat) < 0.001 && Math.abs(p.lon - r.destination_lon) < 0.001,
+  );
+  return {
+    id: r.id,
+    label: r.label,
+    placeId: knownPlace ? knownPlace.id : CUSTOM,
+    customLat: knownPlace ? null : r.destination_lat,
+    customLon: knownPlace ? null : r.destination_lon,
+    daysOfWeek: r.days_of_week ?? [r.day_of_week],
+    time: r.departure_time.slice(0, 5),
+    hasOrigin: r.origin_lat !== null,
+    originLabel: "",
+    durationMinutes: r.duration_minutes !== null ? String(r.duration_minutes) : "",
+    maxBudgetAgorot: r.max_budget_agorot !== null ? String(r.max_budget_agorot) : "",
+    radiusM: r.radius_m !== null ? String(r.radius_m) : "",
+    parkingKind: r.parking_kind ?? "",
+  };
+}
+
+function buildPayload(
+  state: EditState | AddState,
+  picked: { lat: number; lon: number } | null,
+): RoutineCreate | null {
+  const place = PLACES.find((p) => p.id === state.placeId);
+  const dest =
+    state.placeId === CUSTOM && "customLat" in state && state.customLat !== null && state.customLon !== null
+      ? { lat: state.customLat, lon: state.customLon }
+      : state.placeId === CUSTOM && picked
+        ? picked
+        : place
+          ? { lat: place.lat, lon: place.lon }
+          : null;
+  if (!dest) return null;
+  const days = state.daysOfWeek.length > 0 ? state.daysOfWeek : [new Date().getDay()];
+  return {
+    label: state.label.trim() || (place ? place.name : ""),
+    destination_lat: dest.lat,
+    destination_lon: dest.lon,
+    day_of_week: days[0],
+    departure_time: state.time,
+    days_of_week: days,
+    duration_minutes: state.durationMinutes !== "" ? Number(state.durationMinutes) : null,
+    max_budget_agorot: state.maxBudgetAgorot !== "" ? Number(state.maxBudgetAgorot) : null,
+    radius_m: state.radiusM !== "" ? Number(state.radiusM) : null,
+    parking_kind: state.parkingKind !== "" ? (state.parkingKind as ParkingKind) : null,
+  };
 }
 
 interface Props {
   routines: Routine[];
   onChange: (routines: Routine[]) => void;
-  /** A point the user clicked on the search map, offered as a destination. */
   picked: { lat: number; lon: number } | null;
   loadError?: string | null;
 }
 
 export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) {
-  const [placeId, setPlaceId] = useState(PLACES[0].id);
-  const [day, setDay] = useState("0");
-  const [time, setTime] = useState("08:30");
-  const [label, setLabel] = useState("");
+  const [add, setAdd] = useState<AddState>(defaultAddState);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [disabled, setDisabled] = useState<Set<string>>(() => loadDisabled());
 
-  function toggleDisabled(id: string) {
-    const next = new Set(disabled);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setDisabled(next);
-    saveDisabled(next);
-  }
-
-  function startEdit(r: Routine) {
-    const knownPlace = PLACES.find(
-      (p) => Math.abs(p.lat - r.destination_lat) < 0.001 && Math.abs(p.lon - r.destination_lon) < 0.001,
-    );
-    setEditing({
-      id: r.id,
-      label: r.label,
-      placeId: knownPlace ? knownPlace.id : CUSTOM,
-      customLat: knownPlace ? null : r.destination_lat,
-      customLon: knownPlace ? null : r.destination_lon,
-      day: String(r.day_of_week),
-      time: r.departure_time.slice(0, 5),
-    });
+  async function toggleEnabled(r: Routine) {
+    setBusy(true);
     setError(null);
+    try {
+      const updated = await routinesApi.update(r.id, {
+        label: r.label,
+        destination_lat: r.destination_lat,
+        destination_lon: r.destination_lon,
+        day_of_week: r.day_of_week,
+        departure_time: r.departure_time,
+        enabled: !r.enabled,
+        days_of_week: r.days_of_week,
+        duration_minutes: r.duration_minutes,
+        max_budget_agorot: r.max_budget_agorot,
+        radius_m: r.radius_m,
+        parking_kind: r.parking_kind,
+      });
+      onChange(routines.map((x) => (x.id === updated.id ? updated : x)));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
     if (!editing) return;
-    const place = PLACES.find((p) => p.id === editing.placeId);
-    const dest =
-      editing.placeId === CUSTOM && editing.customLat !== null && editing.customLon !== null
-        ? { lat: editing.customLat, lon: editing.customLon }
-        : place
-          ? { lat: place.lat, lon: place.lon }
-          : null;
-    if (!dest) {
+    const payload = buildPayload(editing, picked);
+    if (!payload) {
       setError(he.search.chooseSuggestedDestination);
       return;
     }
@@ -99,11 +155,8 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
     setError(null);
     try {
       const updated = await routinesApi.update(editing.id, {
-        label: editing.label.trim() || (place ? place.name : ""),
-        destination_lat: dest.lat,
-        destination_lon: dest.lon,
-        day_of_week: Number(editing.day),
-        departure_time: editing.time,
+        ...payload,
+        enabled: routines.find((r) => r.id === editing.id)?.enabled ?? true,
       });
       onChange(routines.map((r) => (r.id === updated.id ? updated : r)));
       setEditing(null);
@@ -114,22 +167,19 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
     }
   }
 
-  async function add(e: FormEvent) {
+  async function addRoutine(e: FormEvent) {
     e.preventDefault();
-    const place = PLACES.find((p) => p.id === placeId) ?? PLACES[0];
-    const dest = placeId === CUSTOM && picked ? picked : { lat: place.lat, lon: place.lon };
+    const payload = buildPayload(add, picked);
+    if (!payload) {
+      setError(he.search.chooseSuggestedDestination);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const created = await routinesApi.create({
-        label: label.trim() || (placeId === CUSTOM ? "" : place.name),
-        destination_lat: dest.lat,
-        destination_lon: dest.lon,
-        day_of_week: Number(day),
-        departure_time: time,
-      });
+      const created = await routinesApi.create(payload);
       onChange([...routines, created]);
-      setLabel("");
+      setAdd(defaultAddState());
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -147,6 +197,11 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
         destination_lon: r.destination_lon,
         day_of_week: r.day_of_week,
         departure_time: r.departure_time.slice(0, 5),
+        days_of_week: r.days_of_week,
+        duration_minutes: r.duration_minutes,
+        max_budget_agorot: r.max_budget_agorot,
+        radius_m: r.radius_m,
+        parking_kind: r.parking_kind,
       });
       onChange([...routines, created]);
     } catch (err) {
@@ -171,6 +226,41 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
     (a, b) => a.day_of_week - b.day_of_week || a.departure_time.localeCompare(b.departure_time),
   );
 
+  function toggleDay(
+    current: number[],
+    day: number,
+    setState: (days: number[]) => void,
+  ) {
+    if (current.includes(day)) {
+      setState(current.filter((d) => d !== day));
+    } else {
+      setState([...current, day].sort((a, b) => a - b));
+    }
+  }
+
+  function renderDaysCheckboxes(
+    selected: number[],
+    onChange: (days: number[]) => void,
+  ) {
+    return (
+      <fieldset>
+        <legend>{t.daysLabel}</legend>
+        <div className="row" style={{ flexWrap: "wrap", gap: "0.4rem" }}>
+          {t.daysShort.map((d, i) => (
+            <label key={i} style={{ fontSize: "0.85rem" }}>
+              <input
+                type="checkbox"
+                checked={selected.includes(i)}
+                onChange={() => toggleDay(selected, i, onChange)}
+              />
+              {d}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
+
   return (
     <section className="card stack" aria-labelledby="routines-heading">
       <h2 id="routines-heading">{t.title}</h2>
@@ -178,32 +268,33 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
       {sorted.length === 0 && !loadError && <p className="muted small">{t.none}</p>}
       <ul className="plain">
         {sorted.map((r) => {
-          const isDisabled = disabled.has(r.id);
+          const days = r.days_of_week ?? [r.day_of_week];
+          const dayLabels = days.map((d) => t.daysShort[d]).join(", ");
           return (
             <li
               className="routine-row"
               key={r.id}
               data-testid="routine-item"
-              style={isDisabled ? { opacity: 0.5 } : undefined}
+              style={!r.enabled ? { opacity: 0.5 } : undefined}
             >
               <span>
                 <strong>{r.label || routineDestinationName(r).replace(/^ל/, "")}</strong>
                 {" · "}
-                {t.days[r.day_of_week]} {t.at}
+                {dayLabels} {t.at}
                 {r.departure_time.slice(0, 5)}
-                {isDisabled && (
+                {!r.enabled && (
                   <span className="badge sample" style={{ marginRight: "0.4rem" }}>{t.disabled}</span>
                 )}
               </span>
               <div className="booking-actions">
-                <button type="button" className="link" onClick={() => startEdit(r)}>
+                <button type="button" className="link" onClick={() => { setEditing(editingFromRoutine(r)); setError(null); }}>
                   {t.edit}
                 </button>
                 <button type="button" className="link" onClick={() => void duplicate(r)} disabled={busy}>
                   {t.duplicate}
                 </button>
-                <button type="button" className="link" onClick={() => toggleDisabled(r.id)}>
-                  {isDisabled ? t.enable : t.disable}
+                <button type="button" className="link" onClick={() => void toggleEnabled(r)} disabled={busy}>
+                  {r.enabled ? t.disable : t.enable}
                 </button>
                 {confirmDeleteId === r.id ? (
                   <>
@@ -243,92 +334,109 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
               onChange={(e) => setEditing({ ...editing, placeId: e.target.value })}
             >
               {PLACES.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
               {editing.placeId === CUSTOM && (
                 <option value={CUSTOM}>{he.search.pickOnMap}</option>
               )}
             </select>
           </label>
+          {renderDaysCheckboxes(
+            editing.daysOfWeek,
+            (days) => setEditing({ ...editing, daysOfWeek: days }),
+          )}
+          <label>
+            {t.time}
+            <input
+              type="time"
+              required
+              value={editing.time}
+              onChange={(e) => setEditing({ ...editing, time: e.target.value })}
+            />
+          </label>
           <div className="row">
             <label>
-              {t.day}
-              <select
-                value={editing.day}
-                onChange={(e) => setEditing({ ...editing, day: e.target.value })}
-              >
-                {t.days.map((d, i) => (
-                  <option key={d} value={i}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+              {t.durationLabel}
+              <input
+                type="number"
+                min="15"
+                max="1440"
+                step="15"
+                value={editing.durationMinutes}
+                placeholder="-"
+                onChange={(e) => setEditing({ ...editing, durationMinutes: e.target.value })}
+              />
             </label>
             <label>
-              {t.time}
+              {t.budgetLabel}
               <input
-                type="time"
-                required
-                value={editing.time}
-                onChange={(e) => setEditing({ ...editing, time: e.target.value })}
+                type="number"
+                min="0"
+                step="100"
+                value={editing.maxBudgetAgorot}
+                placeholder="-"
+                onChange={(e) => setEditing({ ...editing, maxBudgetAgorot: e.target.value })}
               />
             </label>
           </div>
           <div className="booking-actions">
-            <button type="submit" disabled={busy}>
-              {t.saveChanges}
-            </button>
-            <button type="button" className="secondary" onClick={() => setEditing(null)}>
-              {t.cancel}
-            </button>
+            <button type="submit" disabled={busy}>{t.saveChanges}</button>
+            <button type="button" className="secondary" onClick={() => setEditing(null)}>{t.cancel}</button>
           </div>
         </form>
       )}
 
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <p className="error" role="alert">{error}</p>}
 
-      <form className="stack" onSubmit={add}>
+      <form className="stack" onSubmit={addRoutine}>
         <h3>{t.add}</h3>
         <label>
           {t.label}
-          <input value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
+          <input value={add.label} maxLength={60} onChange={(e) => setAdd({ ...add, label: e.target.value })} />
         </label>
         <label>
           {t.destination}
-          <select value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
+          <select value={add.placeId} onChange={(e) => setAdd({ ...add, placeId: e.target.value })}>
             {PLACES.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+              <option key={p.id} value={p.id}>{p.name}</option>
             ))}
             {picked && <option value={CUSTOM}>{he.search.pickOnMap}</option>}
           </select>
         </label>
+        {renderDaysCheckboxes(
+          add.daysOfWeek,
+          (days) => setAdd({ ...add, daysOfWeek: days }),
+        )}
+        <label>
+          {t.time}
+          <input type="time" required value={add.time} onChange={(e) => setAdd({ ...add, time: e.target.value })} />
+        </label>
         <div className="row">
           <label>
-            {t.day}
-            <select value={day} onChange={(e) => setDay(e.target.value)}>
-              {t.days.map((d, i) => (
-                <option key={d} value={i}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            {t.durationLabel}
+            <input
+              type="number"
+              min="15"
+              max="1440"
+              step="15"
+              value={add.durationMinutes}
+              placeholder="-"
+              onChange={(e) => setAdd({ ...add, durationMinutes: e.target.value })}
+            />
           </label>
           <label>
-            {t.time}
-            <input type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
+            {t.budgetLabel}
+            <input
+              type="number"
+              min="0"
+              step="100"
+              value={add.maxBudgetAgorot}
+              placeholder="-"
+              onChange={(e) => setAdd({ ...add, maxBudgetAgorot: e.target.value })}
+            />
           </label>
         </div>
-        <button type="submit" className="secondary" disabled={busy}>
-          {t.add}
-        </button>
+        <button type="submit" className="secondary" disabled={busy}>{t.add}</button>
       </form>
     </section>
   );
