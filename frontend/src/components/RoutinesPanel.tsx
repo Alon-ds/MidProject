@@ -5,7 +5,7 @@ import { routinesApi } from "../api/services";
 import { he } from "../i18n/he";
 import { PLACES } from "../lib/places";
 import { routineDestinationName } from "../lib/suggestion";
-import type { Routine, RoutineCreate, ParkingKind } from "../types";
+import type { Routine, RoutineCreate, ParkingKind, SavedLocation } from "../types";
 
 const t = he.routines;
 const CUSTOM = "custom";
@@ -78,6 +78,7 @@ function editingFromRoutine(r: Routine): EditState {
 function buildPayload(
   state: EditState | AddState,
   picked: { lat: number; lon: number } | null,
+  locations: SavedLocation[] = [],
 ): RoutineCreate | null {
   const place = PLACES.find((p) => p.id === state.placeId);
   const dest =
@@ -90,7 +91,7 @@ function buildPayload(
           : null;
   if (!dest) return null;
   const days = state.daysOfWeek.length > 0 ? state.daysOfWeek : [new Date().getDay()];
-  return {
+  const payload: RoutineCreate = {
     label: state.label.trim() || (place ? place.name : ""),
     destination_lat: dest.lat,
     destination_lon: dest.lon,
@@ -102,6 +103,14 @@ function buildPayload(
     radius_m: state.radiusM !== "" ? Number(state.radiusM) : null,
     parking_kind: state.parkingKind !== "" ? (state.parkingKind as ParkingKind) : null,
   };
+  if (state.hasOrigin && state.originLabel) {
+    const loc = locations.find((l) => l.id === state.originLabel);
+    if (loc) {
+      payload.origin_lat = loc.lat;
+      payload.origin_lon = loc.lon;
+    }
+  }
+  return payload;
 }
 
 interface Props {
@@ -109,9 +118,10 @@ interface Props {
   onChange: (routines: Routine[]) => void;
   picked: { lat: number; lon: number } | null;
   loadError?: string | null;
+  savedLocations?: SavedLocation[];
 }
 
-export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) {
+export function RoutinesPanel({ routines, onChange, picked, loadError, savedLocations = [] }: Props) {
   const [add, setAdd] = useState<AddState>(defaultAddState);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +156,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
     if (!editing) return;
-    const payload = buildPayload(editing, picked);
+    const payload = buildPayload(editing, picked, savedLocations);
     if (!payload) {
       setError(he.search.chooseSuggestedDestination);
       return;
@@ -169,7 +179,7 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
 
   async function addRoutine(e: FormEvent) {
     e.preventDefault();
-    const payload = buildPayload(add, picked);
+    const payload = buildPayload(add, picked, savedLocations);
     if (!payload) {
       setError(he.search.chooseSuggestedDestination);
       return;
@@ -261,11 +271,45 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
     );
   }
 
+  function renderOriginSelector(
+    hasOrigin: boolean,
+    originLabel: string,
+    setHasOrigin: (v: boolean) => void,
+    setOriginLabel: (v: string) => void,
+  ) {
+    return (
+      <div className="stack" style={{ gap: "0.25rem" }}>
+        <label>
+          <input type="checkbox" checked={hasOrigin} onChange={(e) => setHasOrigin(e.target.checked)} />
+          {t.originLabel}
+        </label>
+        {hasOrigin && savedLocations.length > 0 && (
+          <select value={originLabel} onChange={(e) => setOriginLabel(e.target.value)}>
+            <option value="">{t.originNone}</option>
+            {savedLocations.map((loc) => (
+              <option key={loc.id} value={loc.id}>
+                {loc.slot ? (loc.slot === "home" ? he.origin.home : he.origin.work) : loc.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {hasOrigin && savedLocations.length === 0 && (
+          <p className="muted small">{he.savedLocations.storedLocally}</p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <section className="card stack" aria-labelledby="routines-heading">
       <h2 id="routines-heading">{t.title}</h2>
       {loadError && <p className="error">{loadError}</p>}
-      {sorted.length === 0 && !loadError && <p className="muted small">{t.none}</p>}
+      {sorted.length === 0 && !loadError && (
+        <div className="muted small" style={{ padding: "1rem 0" }}>
+          <p>{t.none}</p>
+          <p>{t.emptyGuide}</p>
+        </div>
+      )}
       <ul className="plain">
         {sorted.map((r) => {
           const days = r.days_of_week ?? [r.day_of_week];
@@ -354,6 +398,12 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
               onChange={(e) => setEditing({ ...editing, time: e.target.value })}
             />
           </label>
+          {renderOriginSelector(
+            editing.hasOrigin,
+            editing.originLabel,
+            (v) => setEditing({ ...editing, hasOrigin: v, originLabel: v ? editing.originLabel : "" }),
+            (v) => setEditing({ ...editing, originLabel: v }),
+          )}
           <div className="row">
             <label>
               {t.durationLabel}
@@ -411,6 +461,12 @@ export function RoutinesPanel({ routines, onChange, picked, loadError }: Props) 
           {t.time}
           <input type="time" required value={add.time} onChange={(e) => setAdd({ ...add, time: e.target.value })} />
         </label>
+        {renderOriginSelector(
+          add.hasOrigin,
+          add.originLabel,
+          (v) => setAdd({ ...add, hasOrigin: v, originLabel: v ? add.originLabel : "" }),
+          (v) => setAdd({ ...add, originLabel: v }),
+        )}
         <div className="row">
           <label>
             {t.durationLabel}

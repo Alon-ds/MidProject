@@ -55,16 +55,41 @@ describe("todaySuggestion", () => {
 
   it("uses the Jerusalem date, not UTC, around midnight", () => {
     const lateSaturdayUtc = new Date("2026-11-28T22:30:00Z"); // Sunday 00:30 local
-    const s = todaySuggestion([routine({ departure_time: "07:15" })], lateSaturdayUtc);
-    expect(s?.when).toBe("2026-11-29T07:15");
+    const s = todaySuggestion([routine({ departure_time: "01:30" })], lateSaturdayUtc);
+    expect(s?.when).toBe("2026-11-29T01:30");
+  });
+
+  it("ignores routines more than 2 hours away", () => {
+    expect(todaySuggestion([routine({ departure_time: "18:00" })], SUNDAY_0800)).toBeNull();
   });
 
   it("picks the earliest upcoming routine", () => {
     const s = todaySuggestion(
-      [routine({ id: "b", departure_time: "18:00" }), routine({ id: "a", departure_time: "09:00" })],
+      [routine({ id: "b", departure_time: "09:30" }), routine({ id: "a", departure_time: "09:00" })],
       SUNDAY_0800,
     );
     expect(s?.routine.id).toBe("a");
+  });
+
+  it("supports cross-midnight suggestion", () => {
+    // Saturday 23:30 local — a Sunday routine at 00:15 is 45 min away
+    const satNight = new Date("2026-11-28T21:30:00Z"); // 23:30 Jerusalem
+    const s = todaySuggestion(
+      [routine({ day_of_week: 0, departure_time: "00:15" })],
+      satNight,
+    );
+    expect(s).not.toBeNull();
+    expect(s?.time).toBe("00:15");
+    expect(s?.when).toBe("2026-11-29T00:15");
+  });
+
+  it("does not suggest cross-midnight when >2h away", () => {
+    const satNight = new Date("2026-11-28T19:30:00Z"); // 21:30 Jerusalem
+    const s = todaySuggestion(
+      [routine({ day_of_week: 0, departure_time: "00:15" })],
+      satNight,
+    );
+    expect(s).toBeNull();
   });
 
   it("returns null without routines", () => {

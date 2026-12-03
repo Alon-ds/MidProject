@@ -175,7 +175,7 @@ describe("SearchPage proactive suggestion", () => {
   });
 
   it("adjusts exitAt when suggestion arrival would fall after the current exit time", async () => {
-    listRoutines.mockResolvedValue([{ ...routine, departure_time: "11:00" }]);
+    listRoutines.mockResolvedValue([{ ...routine, departure_time: "09:30" }]);
     const user = userEvent.setup();
     renderSearchPage();
     await screen.findByTestId("suggestion");
@@ -188,7 +188,7 @@ describe("SearchPage proactive suggestion", () => {
       departure_at: string;
       exit_at: string;
     };
-    expect(arrival).toBe("2026-11-29T09:00:00.000Z"); // 11:00 Jerusalem UTC
+    expect(arrival).toBe("2026-11-29T07:30:00.000Z"); // 09:30 Jerusalem = 07:30 UTC
     const durationMs = new Date(exit).getTime() - new Date(arrival).getTime();
     expect(durationMs).toBeGreaterThanOrEqual(60 * 60_000);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -366,7 +366,8 @@ describe("SearchPage redesigned form", () => {
       expect(arrival).toHaveValue("2026-12-02T18:00");
       await user.click(screen.getByRole("button", { name: he.search.calculateArrival }));
       await waitFor(() => expect(drivingEta).toHaveBeenCalledTimes(2));
-      expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+      // After first GPS call, origin coords are cached — second click reuses them.
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       expect(arrival).toHaveValue("2026-12-02T18:00");
     } finally {
       Object.defineProperty(navigator, "geolocation", { configurable: true, value: original });

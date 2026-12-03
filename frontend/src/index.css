@@ -252,3 +252,17 @@ progress { width: 100%; }
   transition: background .1s;
 }
 .address-suggestions li:hover, .address-suggestions li:focus { background: var(--primary-soft); }
+
+/* Tabs */
+.tabs {
+  display: flex; gap: .5rem; flex-wrap: wrap;
+  border-bottom: 1px solid var(--border); padding-bottom: .25rem;
+}
+.tab {
+  background: none; border: none; padding: .5rem .75rem; cursor: pointer;
+  font-size: var(--text-label); color: var(--text-muted); border-radius: var(--radius-control) var(--radius-control) 0 0;
+  border-bottom: 2px solid transparent; transition: color .15s, border-color .15s;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+

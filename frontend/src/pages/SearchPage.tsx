@@ -77,6 +77,8 @@ export function SearchPage() {
   const [originCoords, setOriginCoords] = useState<{ lat: number; lon: number } | null>(null);
   // Stale-request guard: only the most recent search can update state.
   const searchSerialRef = useRef(0);
+  // Stale-request guard for ETA calculations.
+  const etaSerialRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,38 +146,101 @@ export function SearchPage() {
     ? [confirmedDest.lat, confirmedDest.lon]
     : TEL_AVIV_CENTER;
 
+  async function fetchEta(
+    loc: { lat: number; lon: number },
+    dest: { lat: number; lon: number },
+    departureLocal: string,
+  ) {
+    const serial = ++etaSerialRef.current;
+    setRouteBusy(true);
+    setRouteError(null);
+    try {
+      const route = await lotsApi.drivingEta(loc, dest, localInputToUtcIso(departureLocal));
+      if (etaSerialRef.current !== serial) return;
+      setForm((current) => {
+        if (current.arrivalIsManual) return current;
+        const newArrival = toLocalInput(new Date(route.arrival_at));
+        return {
+          ...current,
+          arrivalAt: newArrival,
+          exitAt: current.exitTimeFixed ? current.exitAt : computeExitAt(newArrival, current.durationMinutes),
+        };
+      });
+    } catch {
+      if (etaSerialRef.current !== serial) return;
+      setRouteError(he.search.routeUnavailable);
+    } finally {
+      if (etaSerialRef.current === serial) setRouteBusy(false);
+    }
+  }
+
   async function calculateArrival() {
     if (routeBusy) return;
-    // Only block if the user typed a destination text but hasn't confirmed it yet
     if (form.destinationLabel.trim() && confirmedDest === null) {
       setRouteError(he.search.chooseSuggestedDestination);
       return;
     }
+    // Use existing origin coords (from GPS, map pin, or saved location) if available
+    const loc = origin ? { lat: origin.lat, lon: origin.lon } : originCoords;
+    if (loc && confirmedDest) {
+      setOriginCoords(loc);
+      return fetchEta(loc, confirmedDest, form.departureAt);
+    }
+    // Fall back to GPS
     if (!navigator.geolocation) {
       setRouteError(he.search.locationUnavailable);
       return;
     }
     setRouteBusy(true);
     setRouteError(null);
-    let locationResolved = false;
     try {
       const position = await new Promise<GeolocationPosition>((resolve, reject) =>
         navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 0 }),
       );
-      locationResolved = true;
-      const loc = { lat: position.coords.latitude, lon: position.coords.longitude };
-      setOriginCoords(loc);
+      const gps = { lat: position.coords.latitude, lon: position.coords.longitude };
+      setOriginCoords(gps);
       if (confirmedDest) {
-        const route = await lotsApi.drivingEta(loc, confirmedDest, localInputToUtcIso(form.departureAt));
-        setForm((current) => current.arrivalIsManual ? current : {
-          ...current,
-          arrivalAt: toLocalInput(new Date(route.arrival_at)),
-        });
+        await fetchEta(gps, confirmedDest, form.departureAt);
+      } else {
+        setRouteBusy(false);
       }
     } catch {
-      setRouteError(locationResolved ? he.search.routeUnavailable : he.search.locationUnavailable);
-    } finally {
+      setRouteError(he.search.locationUnavailable);
       setRouteBusy(false);
+    }
+  }
+
+  // Auto-refresh ETA when origin, destination, or departure changes (Task 6/7)
+  useEffect(() => {
+    const loc = origin ? { lat: origin.lat, lon: origin.lon } : originCoords;
+    if (!loc || !confirmedDest || form.arrivalIsManual) return;
+    const timer = setTimeout(() => {
+      void fetchEta(loc, confirmedDest, form.departureAt);
+    }, 500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin?.lat, origin?.lon, confirmedDest?.lat, confirmedDest?.lon, form.departureAt]);
+
+  function swapOriginDest() {
+    if (!confirmedDest) return;
+    const prevOrigin = origin;
+    const prevDest = { lat: confirmedDest.lat, lon: confirmedDest.lon, label: form.destinationLabel };
+    setOrigin(prevDest);
+    setOriginCoords(prevDest);
+    if (prevOrigin) {
+      setForm((f) => ({
+        ...f,
+        destinationLabel: prevOrigin.label,
+        destinationLat: prevOrigin.lat,
+        destinationLon: prevOrigin.lon,
+      }));
+    } else {
+      setForm((f) => ({
+        ...f,
+        destinationLabel: "",
+        destinationLat: null,
+        destinationLon: null,
+      }));
     }
   }
 
@@ -398,9 +463,21 @@ export function SearchPage() {
               placeholder={he.search.addressPlaceholder}
             />
           </label>
-          <button type="button" className="secondary" onClick={() => startMapSelection("destination")}>
-            {he.search.chooseDestinationOnMap}
-          </button>
+          <div className="row">
+            <button type="button" className="secondary" onClick={() => startMapSelection("destination")}>
+              {he.search.chooseDestinationOnMap}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={swapOriginDest}
+              disabled={!confirmedDest}
+              aria-label={he.search.swapOriginDest}
+              title={he.search.swapOriginDest}
+            >
+              &#x21C5;
+            </button>
+          </div>
           {/* ETA calculation */}
           <div className="row">
             <button type="button" className="secondary" onClick={() => void calculateArrival()} disabled={routeBusy}>

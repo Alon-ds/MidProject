@@ -33,20 +33,56 @@ function matchesToday(r: Routine, today: number): boolean {
   return r.day_of_week === today;
 }
 
+const SUGGESTION_WINDOW_MINUTES = 120;
+
+function timeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+
 /**
- * The next routine departing later today (Asia/Jerusalem, Sunday = 0 like Routine.day_of_week).
- * Only enabled routines are considered — callers must pre-filter or pass server-side enabled state.
- * Returns null when no matching routine is found.
+ * The next routine departing within 2 hours (Asia/Jerusalem).
+ * Supports cross-midnight: a Saturday-night check at 23:30 can suggest
+ * a Sunday routine departing at 00:15.
  */
 export function todaySuggestion(routines: Routine[], now: Date = new Date()): Suggestion | null {
   const today = jerusalemWeekday(now);
-  const nowLocal = toLocalInput(now); // "YYYY-MM-DDTHH:mm"
+  const tomorrow = (today + 1) % 7;
+  const nowLocal = toLocalInput(now);
   const [datePart, nowTime] = nowLocal.split("T");
-  const upcoming = routines
-    .filter((r) => matchesToday(r, today) && r.departure_time.slice(0, 5) > nowTime)
-    .sort((a, b) => a.departure_time.localeCompare(b.departure_time));
-  const next = upcoming[0];
+  const nowMins = timeToMinutes(nowTime);
+
+  // Build candidates with their date parts
+  const candidates: { routine: Routine; datePart: string; time: string; minutesAway: number }[] = [];
+
+  for (const r of routines) {
+    const time = r.departure_time.slice(0, 5);
+    const depMins = timeToMinutes(time);
+
+    if (matchesToday(r, today) && depMins > nowMins) {
+      const away = depMins - nowMins;
+      if (away <= SUGGESTION_WINDOW_MINUTES) {
+        candidates.push({ routine: r, datePart, time, minutesAway: away });
+      }
+    }
+
+    if (matchesToday(r, tomorrow)) {
+      const away = (1440 - nowMins) + depMins;
+      if (away <= SUGGESTION_WINDOW_MINUTES && away > 0) {
+        const tomorrowDate = new Date(now.getTime() + 86_400_000);
+        const tp = toLocalInput(tomorrowDate).split("T")[0];
+        candidates.push({ routine: r, datePart: tp, time, minutesAway: away });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => a.minutesAway - b.minutesAway);
+  const next = candidates[0];
   if (!next) return null;
-  const time = next.departure_time.slice(0, 5);
-  return { routine: next, when: `${datePart}T${time}`, time, destinationName: routineDestinationName(next) };
+  return {
+    routine: next.routine,
+    when: `${next.datePart}T${next.time}`,
+    time: next.time,
+    destinationName: routineDestinationName(next.routine),
+  };
 }
