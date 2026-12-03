@@ -148,10 +148,14 @@ export const appealsApi = {
   meta: () => http.get<AppealsMeta>(`${appealsBase}/meta`).then((r) => r.data),
   list: () => http.get<AppealSummary[]>(appealsBase).then((r) => r.data),
   get: (id: string) => http.get<Appeal>(`${appealsBase}/${id}`).then((r) => r.data),
-  upload: (file: File) => {
+  upload: (file: File, onProgress?: (pct: number) => void) => {
     const form = new FormData();
     form.append("file", file);
-    return http.post<Appeal>(appealsBase, form).then((r) => r.data);
+    return http.post<Appeal>(appealsBase, form, {
+      onUploadProgress: onProgress
+        ? (e) => { if (e.total) onProgress(Math.round((e.loaded / e.total) * 100)); }
+        : undefined,
+    }).then((r) => r.data);
   },
   retryExtraction: (id: string) =>
     http.post<Appeal>(`${appealsBase}/${id}/extract`).then((r) => r.data),
