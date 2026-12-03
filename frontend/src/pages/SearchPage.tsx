@@ -75,8 +75,10 @@ export function SearchPage() {
   const [dismissedSuggestionId, setDismissedSuggestionId] = useState<string | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
-  // GPS origin stored after calculateArrival() — reused by searchV2 for server-side routing.
-  const [originCoords, setOriginCoords] = useState<{ lat: number; lon: number } | null>(null);
+  // GPS-only origin stored when user locates without OriginSelector — reused by searchV2.
+  const [gpsOrigin, setGpsOrigin] = useState<{ lat: number; lon: number } | null>(null);
+  // Effective origin: prefer OriginSelector state, fall back to GPS-only coords.
+  const originCoords = origin ? { lat: origin.lat, lon: origin.lon } : gpsOrigin;
   // Stale-request guard: only the most recent search can update state.
   const searchSerialRef = useRef(0);
   // Stale-request guard for ETA calculations.
@@ -182,11 +184,8 @@ export function SearchPage() {
       setRouteError(he.search.chooseSuggestedDestination);
       return;
     }
-    // Use existing origin coords (from GPS, map pin, or saved location) if available
-    const loc = origin ? { lat: origin.lat, lon: origin.lon } : originCoords;
-    if (loc && confirmedDest) {
-      setOriginCoords(loc);
-      return fetchEta(loc, confirmedDest, form.departureAt);
+    if (originCoords && confirmedDest) {
+      return fetchEta(originCoords, confirmedDest, form.departureAt);
     }
     // Fall back to GPS
     if (!navigator.geolocation) {
@@ -200,7 +199,7 @@ export function SearchPage() {
         navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 0 }),
       );
       const gps = { lat: position.coords.latitude, lon: position.coords.longitude };
-      setOriginCoords(gps);
+      setGpsOrigin(gps);
       if (confirmedDest) {
         await fetchEta(gps, confirmedDest, form.departureAt);
       } else {
@@ -212,23 +211,22 @@ export function SearchPage() {
     }
   }
 
-  // Auto-refresh ETA when origin, destination, or departure changes (Task 6/7)
+  // Auto-refresh ETA when origin, destination, or departure changes
   useEffect(() => {
-    const loc = origin ? { lat: origin.lat, lon: origin.lon } : originCoords;
-    if (!loc || !confirmedDest || form.arrivalIsManual) return;
+    if (!originCoords || !confirmedDest || form.arrivalIsManual) return;
     const timer = setTimeout(() => {
-      void fetchEta(loc, confirmedDest, form.departureAt);
+      void fetchEta(originCoords, confirmedDest, form.departureAt);
     }, 500);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin?.lat, origin?.lon, confirmedDest?.lat, confirmedDest?.lon, form.departureAt]);
+  }, [originCoords?.lat, originCoords?.lon, confirmedDest?.lat, confirmedDest?.lon, form.departureAt]);
 
   function swapOriginDest() {
     if (!confirmedDest) return;
     const prevOrigin = origin;
     const prevDest = { lat: confirmedDest.lat, lon: confirmedDest.lon, label: form.destinationLabel };
     setOrigin(prevDest);
-    setOriginCoords(prevDest);
+    setGpsOrigin(null);
     if (prevOrigin) {
       setForm((f) => ({
         ...f,
