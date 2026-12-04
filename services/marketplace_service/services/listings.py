@@ -144,7 +144,7 @@ async def update_listing(
     if "vehicle_limits" in data.model_fields_set:
         listing.vehicle_limits = data.vehicle_limits
     if data.availability_windows is not None:
-        proposed = data.availability_windows
+        proposed = _windows(listing_id, data.availability_windows)
         reservations = (
             await session.execute(
                 select(Booking)
@@ -171,7 +171,7 @@ async def update_listing(
         )
         for window in old.scalars():
             await session.delete(window)
-        session.add_all(_windows(listing_id, data.availability_windows))
+        session.add_all(proposed)
     await session.commit()
     return await _out(session, listing)
 
