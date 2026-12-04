@@ -51,6 +51,59 @@ export interface LotSearchResult {
   partial_error: string | null;
 }
 
+/** Mirrors services/shared/schemas/search_v2.py — RecommendedLotSchema */
+export interface JourneyLeg {
+  duration_seconds: number | null;
+  status: "exact" | "unavailable";
+  provider: string | null;
+}
+
+export interface PriceEstimate {
+  total_agorot: number | null;
+  status: "exact" | "unavailable";
+  currency: string;
+  breakdown_note: string | null;
+}
+
+export interface AvailabilityEvidence {
+  tier: LotStatus;
+  source: string;
+  freshness_minutes: number | null;
+  is_stale: boolean;
+  observed_at: string | null;
+}
+
+export interface RankingExplanation {
+  score: number;
+  reason: string | null;
+}
+
+export interface RecommendedLot {
+  lot_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  address: string | null;
+  parking_arrival_at: string | null;
+  destination_arrival_at: string | null;
+  driving: JourneyLeg;
+  walking: JourneyLeg;
+  price: PriceEstimate;
+  availability: AvailabilityEvidence;
+  distance_m: number;
+  ranking: RankingExplanation;
+}
+
+export interface SearchResponseV2 {
+  recommendations: RecommendedLot[];
+  total_candidates: number;
+  shortlisted: number;
+  routing_active: boolean;
+  generated_at: string;
+  constraint_messages: string[];
+  degradation_messages: string[];
+}
+
 export interface ListingSearchItem {
   id: string;
   lat: number;
@@ -132,6 +185,15 @@ export interface Routine {
   /** "HH:MM", Asia/Jerusalem */
   departure_time: string;
   city: string;
+  enabled: boolean;
+  origin_lat: number | null;
+  origin_lon: number | null;
+  /** Multiple matching days; null means use day_of_week (legacy) */
+  days_of_week: number[] | null;
+  duration_minutes: number | null;
+  max_budget_agorot: number | null;
+  radius_m: number | null;
+  parking_kind: "public" | "private" | "both" | null;
 }
 
 export interface RoutineCreate {
@@ -140,6 +202,31 @@ export interface RoutineCreate {
   destination_lon: number;
   day_of_week: number;
   departure_time: string;
+  enabled?: boolean;
+  origin_lat?: number | null;
+  origin_lon?: number | null;
+  days_of_week?: number[] | null;
+  duration_minutes?: number | null;
+  max_budget_agorot?: number | null;
+  radius_m?: number | null;
+  parking_kind?: "public" | "private" | "both" | null;
+}
+
+export interface SavedLocation {
+  id: string;
+  slot: "home" | "work" | null;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+}
+
+export interface SavedLocationCreate {
+  slot?: "home" | "work" | null;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
 }
 
 export interface PendingAction {
@@ -341,7 +428,10 @@ export interface SearchFormState {
   departureAt: string; // datetime-local value
   arrivalAt: string; // datetime-local value
   arrivalIsManual: boolean;
+  /** When true the user has set a fixed exit time; when false exitAt = arrivalAt + durationMinutes */
+  exitTimeFixed: boolean;
   exitAt: string; // datetime-local value
+  durationMinutes: number; // used when exitTimeFixed is false
   radiusM: number;
   maxPrice: string;
   parkingKind: ParkingKind;

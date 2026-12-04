@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import clock
+from services.marketplace_service.services.listings import is_rentable
 from services.marketplace_service.services.quotes import (
     NOT_AVAILABLE,
     covering_window,
@@ -27,6 +28,8 @@ from services.shared.schemas.booking import BookingOut
 
 PAYMENT_PROVIDER = "mock"
 IDEMPOTENCY_CONSTRAINT = "bookings_idempotency_key_key"
+INSTANT_IDEMPOTENCY_PREFIX = "instant:"
+REQUEST_IDEMPOTENCY_PREFIX = "request:"
 
 
 def _constraint_name(exc: IntegrityError) -> str | None:
@@ -90,18 +93,28 @@ async def list_driver_bookings(session: AsyncSession, driver_id: uuid.UUID) -> l
 
 
 async def list_listing_bookings(
-    session: AsyncSession, host_id: uuid.UUID, listing_id: uuid.UUID
+    session: AsyncSession,
+    host_id: uuid.UUID,
+    listing_id: uuid.UUID,
+    status: BookingStatus | None = None,
 ) -> list[BookingOut]:
     listing = await session.get(Listing, listing_id)
     if listing is None:
         raise AppError(NOT_FOUND, "Listing not found", 404)
     if listing.host_id != host_id:
         raise AppError(FORBIDDEN, "Not your listing", 403)
-    return await _list_out(session, Booking.listing_id == listing_id)
+    filters: list[ColumnElement[bool]] = [Booking.listing_id == listing_id]
+    if status is not None:
+        filters.append(Booking.status == status)
+    return await _list_out(session, *filters)
 
 
 async def _replay(
-    session: AsyncSession, key: str, driver_id: uuid.UUID, quote_id: uuid.UUID
+    session: AsyncSession,
+    key: str,
+    driver_id: uuid.UUID,
+    quote_id: uuid.UUID,
+    expected_status: BookingStatus | None = None,
 ) -> BookingOut | None:
     """Idempotent replay of ``key``; a key bound to another driver or quote is a conflict."""
     existing = (
@@ -111,6 +124,8 @@ async def _replay(
         return None
     if existing.driver_id != driver_id or existing.quote_id != quote_id:
         raise AppError(CONFLICT, "Idempotency key already used for a different request", 409)
+    if expected_status is not None and existing.status is not expected_status:
+        raise AppError(CONFLICT, "Idempotency key already used for a different booking mode", 409)
     return await _booking_out(session, existing)
 
 
@@ -132,7 +147,20 @@ async def create_booking(
         )
     ).scalar_one()
 
-    replay = await _replay(session, idempotency_key, driver_id, quote_id)
+    replay = await _replay(
+        session,
+        f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}",
+        driver_id,
+        quote_id,
+        BookingStatus.CONFIRMED,
+    )
+    # Instant bookings created before keys were namespaced are stored under the raw key.
+    if replay is None and not idempotency_key.startswith(
+        (INSTANT_IDEMPOTENCY_PREFIX, REQUEST_IDEMPOTENCY_PREFIX)
+    ):
+        replay = await _replay(
+            session, idempotency_key, driver_id, quote_id, BookingStatus.CONFIRMED
+        )
     if replay is not None:
         await session.rollback()  # release the listing lock
         return replay, False
@@ -171,7 +199,7 @@ async def create_booking(
         start_at=quote.start_at,
         end_at=quote.end_at,
         status=BookingStatus.CONFIRMED,
-        idempotency_key=idempotency_key,
+        idempotency_key=f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}",
         quote_id=quote_id,
     )
     session.add(booking)
@@ -193,6 +221,172 @@ async def create_booking(
     return await _booking_out(session, booking), True
 
 
+async def create_booking_request(
+    session: AsyncSession, driver_id: uuid.UUID, quote_id: uuid.UUID, idempotency_key: str
+) -> tuple[BookingOut, bool]:
+    """Create a host-approved request without reserving or charging the interval."""
+    quote = await session.get(Quote, quote_id)
+    if quote is None:
+        raise AppError(NOT_FOUND, "Quote not found", 404)
+    if quote.driver_id != driver_id:
+        raise AppError(FORBIDDEN, "Not your quote", 403)
+    listing = (
+        await session.execute(
+            select(Listing).where(Listing.id == quote.listing_id).with_for_update()
+        )
+    ).scalar_one()
+    replay = await _replay(
+        session, f"{REQUEST_IDEMPOTENCY_PREFIX}{idempotency_key}", driver_id, quote_id
+    )
+    if replay is not None:
+        await session.rollback()
+        return replay, False
+    if quote.expires_at <= clock.utcnow():
+        await session.rollback()
+        raise AppError(EXPIRED, "Quote has expired", 410)
+    # A request that approval would always refuse is refused now.
+    if listing.state is not ListingState.ACTIVE or not is_rentable(
+        listing.parking_right_type, listing.rental_eligibility
+    ):
+        await session.rollback()
+        raise AppError(NOT_AVAILABLE, "Listing is not available", 422)
+    windows = list(
+        (
+            await session.execute(
+                select(AvailabilityWindow).where(AvailabilityWindow.listing_id == quote.listing_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if covering_window(windows, quote.start_at, quote.end_at) is None:
+        await session.rollback()
+        raise AppError(
+            NOT_AVAILABLE, "Requested time is no longer within the listing's availability", 422
+        )
+    booking = Booking(
+        listing_id=quote.listing_id,
+        driver_id=driver_id,
+        start_at=quote.start_at,
+        end_at=quote.end_at,
+        status=BookingStatus.PENDING,
+        idempotency_key=f"{REQUEST_IDEMPOTENCY_PREFIX}{idempotency_key}",
+        quote_id=quote_id,
+    )
+    session.add(booking)
+    try:
+        await session.flush()
+        session.add(
+            Payment(
+                booking_id=booking.id,
+                amount=quote.total,
+                status=PaymentStatus.PENDING,
+                provider=PAYMENT_PROVIDER,
+            )
+        )
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise_for_integrity_error(exc)
+    return await _booking_out(session, booking), True
+
+
+async def _get_host_booking(
+    session: AsyncSession, host_id: uuid.UUID, booking_id: uuid.UUID
+) -> Booking:
+    booking = (
+        await session.execute(
+            select(Booking)
+            .join(Listing, Listing.id == Booking.listing_id)
+            .where(Booking.id == booking_id, Listing.host_id == host_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if booking is None:
+        raise AppError(NOT_FOUND, "Booking request not found", 404)
+    return booking
+
+
+async def approve_booking_request(
+    session: AsyncSession, host_id: uuid.UUID, booking_id: uuid.UUID
+) -> BookingOut:
+    booking = await _get_host_booking(session, host_id, booking_id)
+    if booking.status is not BookingStatus.PENDING:
+        current = booking.status.value
+        await session.rollback()
+        raise AppError(CONFLICT, f"Cannot approve a {current} request", 409)
+    if booking.end_at <= clock.utcnow() or booking.start_at <= clock.utcnow():
+        booking.status = BookingStatus.DECLINED
+        payment = (
+            await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+        ).scalar_one()
+        payment.status = PaymentStatus.FAILED
+        await session.commit()
+        raise AppError(EXPIRED, "Booking request has expired", 410)
+    # Serialize approvals for one listing before checking the active interval.
+    listing = (
+        await session.execute(
+            select(Listing).where(Listing.id == booking.listing_id).with_for_update()
+        )
+    ).scalar_one()
+    if listing.state is not ListingState.ACTIVE or not is_rentable(
+        listing.parking_right_type, listing.rental_eligibility
+    ):
+        await session.rollback()
+        raise AppError(NOT_AVAILABLE, "Listing is no longer available for booking", 422)
+    windows = list(
+        (
+            await session.execute(
+                select(AvailabilityWindow).where(
+                    AvailabilityWindow.listing_id == booking.listing_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if covering_window(windows, booking.start_at, booking.end_at) is None:
+        await session.rollback()
+        raise AppError(
+            NOT_AVAILABLE, "Requested time is no longer within the listing's availability", 422
+        )
+    if (
+        await session.execute(
+            overlapping_bookings_stmt([booking.listing_id], booking.start_at, booking.end_at)
+        )
+    ).first():
+        await session.rollback()
+        raise AppError(CONFLICT, "Requested time is already booked", 409)
+    booking.status = BookingStatus.CONFIRMED
+    payment = (
+        await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+    ).scalar_one()
+    payment.status = PaymentStatus.PAID
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise_for_integrity_error(exc)
+    return await _booking_out(session, booking)
+
+
+async def decline_booking_request(
+    session: AsyncSession, host_id: uuid.UUID, booking_id: uuid.UUID
+) -> BookingOut:
+    booking = await _get_host_booking(session, host_id, booking_id)
+    if booking.status is not BookingStatus.PENDING:
+        current = booking.status.value
+        await session.rollback()
+        raise AppError(CONFLICT, f"Cannot decline a {current} request", 409)
+    booking.status = BookingStatus.DECLINED
+    payment = (
+        await session.execute(select(Payment).where(Payment.booking_id == booking.id))
+    ).scalar_one()
+    payment.status = PaymentStatus.FAILED
+    await session.commit()
+    return await _booking_out(session, booking)
+
+
 async def cancel_booking(
     session: AsyncSession, user_id: uuid.UUID, booking_id: uuid.UUID
 ) -> BookingOut:
@@ -204,14 +398,15 @@ async def cancel_booking(
     if booking.driver_id != user_id:
         await session.rollback()
         raise AppError(FORBIDDEN, "Not your booking", 403)
-    if booking.status is not BookingStatus.CONFIRMED:
+    if booking.status not in (BookingStatus.PENDING, BookingStatus.CONFIRMED):
         current = booking.status.value
         await session.rollback()
         raise AppError(CONFLICT, f"Cannot cancel a {current} booking", 409)
+    was_confirmed = booking.status is BookingStatus.CONFIRMED
     booking.status = BookingStatus.CANCELLED
     payment = (
         await session.execute(select(Payment).where(Payment.booking_id == booking.id))
     ).scalar_one()
-    payment.status = PaymentStatus.REFUNDED
+    payment.status = PaymentStatus.REFUNDED if was_confirmed else PaymentStatus.FAILED
     await session.commit()
     return await _booking_out(session, booking)

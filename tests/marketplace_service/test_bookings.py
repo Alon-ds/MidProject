@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from datetime import datetime
 from decimal import Decimal
 
 import httpx
@@ -29,6 +30,211 @@ async def make_quote(client: httpx.AsyncClient, listing: Listing, s: int, e: int
     resp = await quote(client, listing.id, at(s), at(e))
     assert resp.status_code == 201, resp.text
     return str(resp.json()["id"])
+
+
+async def request_booking(client: httpx.AsyncClient, quote_id: str, key: str) -> httpx.Response:
+    return await client.post(
+        "/v1/bookings/requests", json={"quote_id": quote_id, "idempotency_key": key}
+    )
+
+
+async def test_booking_request_is_pending_and_host_approval_charges_once(
+    authed_client: httpx.AsyncClient,
+    authed_host_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    pending = await request_booking(authed_client, qid, "request-1")
+    assert pending.status_code == 201
+    assert pending.json()["status"] == "pending"
+    assert pending.json()["payment_status"] == "pending"
+    booking_id = pending.json()["id"]
+    assert (await authed_host_client.post(f"/v1/bookings/{booking_id}/approve")).status_code == 200
+    rows = (await db_session.execute(select(Payment))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].status.value == "paid"
+    assert (await authed_host_client.post(f"/v1/bookings/{booking_id}/approve")).status_code == 409
+
+
+async def test_booking_request_owner_isolation_and_decline(
+    authed_client: httpx.AsyncClient,
+    authed_host_client: httpx.AsyncClient,
+    authed_host_b_client: httpx.AsyncClient,
+    listing: Listing,
+) -> None:
+    qid = await make_quote(authed_client, listing, 13, 14)
+    pending = await request_booking(authed_client, qid, "request-2")
+    booking_id = pending.json()["id"]
+    assert (
+        await authed_host_b_client.post(f"/v1/bookings/{booking_id}/decline")
+    ).status_code == 404
+    declined = await authed_host_client.post(f"/v1/bookings/{booking_id}/decline")
+    assert declined.status_code == 200
+    assert declined.json()["status"] == "declined"
+    assert declined.json()["payment_status"] == "failed"
+
+
+async def test_pending_request_can_be_cancelled_without_charge(
+    authed_client: httpx.AsyncClient, listing: Listing
+) -> None:
+    qid = await make_quote(authed_client, listing, 15, 16)
+    pending = await request_booking(authed_client, qid, "request-3")
+    cancelled = await authed_client.post(f"/v1/bookings/{pending.json()['id']}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    assert cancelled.json()["payment_status"] == "failed"
+
+
+async def test_instant_replay_finds_booking_stored_with_legacy_unprefixed_key(
+    authed_client: httpx.AsyncClient, listing: Listing, db_session: AsyncSession
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    first = await book(authed_client, qid, "legacy-key")
+    stored = (await db_session.execute(select(Booking))).scalar_one()
+    stored.idempotency_key = "legacy-key"  # as written before keys were namespaced
+    await db_session.commit()
+
+    retry = await book(authed_client, qid, "legacy-key")
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+
+
+async def test_instant_key_cannot_replay_a_namespaced_request(
+    authed_client: httpx.AsyncClient, listing: Listing
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    pending = await request_booking(authed_client, qid, "shared")
+
+    instant = await book(authed_client, qid, "request:shared")
+
+    assert instant.status_code == 201, instant.text
+    assert instant.json()["id"] != pending.json()["id"]
+
+
+async def _concurrent_posts(
+    calls: list[tuple[User, str]], auth_headers: Callable[[User], dict[str, str]]
+) -> list[httpx.Response]:
+    """Run POSTs at the same time, each request on its own database session."""
+    engine = create_async_engine(TEST_DATABASE_URL, pool_size=len(calls))
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def per_request_session() -> AsyncGenerator[AsyncSession]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = per_request_session
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            return await asyncio.gather(
+                *(client.post(path, headers=auth_headers(user)) for user, path in calls)
+            )
+    finally:
+        app.dependency_overrides.clear()
+        await engine.dispose()
+
+
+async def test_concurrent_approvals_of_overlapping_requests_exactly_one_wins(
+    authed_client: httpx.AsyncClient,
+    authed_client_b: httpx.AsyncClient,
+    listing: Listing,
+    host_a: User,
+    auth_headers: Callable[[User], dict[str, str]],
+    db_session: AsyncSession,
+) -> None:
+    first = await request_booking(
+        authed_client, await make_quote(authed_client, listing, 10, 12), "race-a"
+    )
+    second = await request_booking(
+        authed_client_b, await make_quote(authed_client_b, listing, 11, 13), "race-b"
+    )
+
+    responses = await _concurrent_posts(
+        [(host_a, f"/v1/bookings/{r.json()['id']}/approve") for r in (first, second)],
+        auth_headers,
+    )
+
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    db_session.expire_all()
+    payments = (await db_session.execute(select(Payment))).scalars().all()
+    assert sorted(p.status.value for p in payments) == ["paid", "pending"]
+
+
+async def test_concurrent_approve_and_cancel_leave_consistent_payment(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    host_a: User,
+    driver_a: User,
+    auth_headers: Callable[[User], dict[str, str]],
+    db_session: AsyncSession,
+) -> None:
+    pending = await request_booking(
+        authed_client, await make_quote(authed_client, listing, 10, 12), "race-c"
+    )
+    base = f"/v1/bookings/{pending.json()['id']}"
+
+    approve, cancel = await _concurrent_posts(
+        [(host_a, f"{base}/approve"), (driver_a, f"{base}/cancel")], auth_headers
+    )
+
+    assert cancel.status_code == 200, cancel.text
+    assert approve.status_code in (200, 409), approve.text
+    db_session.expire_all()
+    booking = (await db_session.execute(select(Booking))).scalar_one()
+    payment = (await db_session.execute(select(Payment))).scalar_one()
+    assert booking.status is BookingStatus.CANCELLED
+    assert payment.status.value == ("refunded" if approve.status_code == 200 else "failed")
+
+
+@pytest.mark.parametrize(
+    ("change", "value"),
+    [
+        ("state", ListingState.PAUSED),
+        ("rental_eligibility", "unknown"),
+    ],
+)
+async def test_approval_revalidates_listing_and_does_not_charge(
+    authed_client: httpx.AsyncClient,
+    authed_host_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    change: str,
+    value: object,
+) -> None:
+    pending = await request_booking(
+        authed_client, await make_quote(authed_client, listing, 10, 12), f"reval-{change}"
+    )
+    setattr(listing, change, value)
+    await db_session.commit()
+
+    resp = await authed_host_client.post(f"/v1/bookings/{pending.json()['id']}/approve")
+
+    assert resp.status_code == 422, resp.text
+    db_session.expire_all()
+    assert (await db_session.execute(select(Payment))).scalar_one().status.value == "pending"
+
+
+async def test_approving_a_started_request_declines_it_without_charge(
+    authed_client: httpx.AsyncClient,
+    authed_host_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    frozen_clock: dict[str, datetime],
+) -> None:
+    pending = await request_booking(
+        authed_client, await make_quote(authed_client, listing, 10, 12), "late"
+    )
+    frozen_clock["now"] = at(10)
+
+    resp = await authed_host_client.post(f"/v1/bookings/{pending.json()['id']}/approve")
+
+    assert resp.status_code == 410, resp.text
+    db_session.expire_all()
+    assert (await db_session.execute(select(Booking))).scalar_one().status.value == "declined"
+    assert (await db_session.execute(select(Payment))).scalar_one().status.value == "failed"
 
 
 async def test_booking_confirms_with_valid_quote(
@@ -351,3 +557,76 @@ async def test_booking_rejected_when_windows_replaced_after_quote(
     resp = await book(authed_client, qid, "w1")
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "NOT_AVAILABLE"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("rental_eligibility", None), ("parking_right_type", "shared")],
+)
+async def test_request_that_could_never_be_approved_is_refused_up_front(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    field: str,
+    value: str | None,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    setattr(listing, field, value)
+    await db_session.commit()
+
+    response = await request_booking(authed_client, qid, "ineligible")
+
+    assert response.status_code == 422, response.text
+    assert (await db_session.execute(select(Booking))).scalars().all() == []
+
+
+async def test_concurrent_approval_and_instant_booking_confirm_only_one(
+    authed_client: httpx.AsyncClient,
+    authed_client_b: httpx.AsyncClient,
+    listing: Listing,
+    host_a: User,
+    driver_b: User,
+    auth_headers: Callable[[User], dict[str, str]],
+    db_session: AsyncSession,
+) -> None:
+    pending = await request_booking(
+        authed_client, await make_quote(authed_client, listing, 10, 12), "race-d"
+    )
+    instant_quote = await make_quote(authed_client_b, listing, 11, 13)
+    engine = create_async_engine(TEST_DATABASE_URL, pool_size=2)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def per_request_session() -> AsyncGenerator[AsyncSession]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = per_request_session
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            approve, instant = await asyncio.gather(
+                client.post(
+                    f"/v1/bookings/{pending.json()['id']}/approve", headers=auth_headers(host_a)
+                ),
+                client.post(
+                    "/v1/bookings",
+                    json={"quote_id": instant_quote, "idempotency_key": "race-e"},
+                    headers=auth_headers(driver_b),
+                ),
+            )
+    finally:
+        app.dependency_overrides.clear()
+        await engine.dispose()
+
+    assert (approve.status_code, instant.status_code) in {(200, 409), (409, 201)}, (
+        approve.text,
+        instant.text,
+    )
+    db_session.expire_all()
+    statuses = [b.status for b in (await db_session.execute(select(Booking))).scalars()]
+    assert statuses.count(BookingStatus.CONFIRMED) == 1
+    paid = [
+        p for p in (await db_session.execute(select(Payment))).scalars() if p.status.value == "paid"
+    ]
+    assert len(paid) == 1

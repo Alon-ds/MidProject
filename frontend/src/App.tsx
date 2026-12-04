@@ -9,6 +9,8 @@ import { GateCameraPage } from "./pages/GateCameraPage";
 import { HostPage } from "./pages/HostPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyBookingsPage } from "./pages/MyBookingsPage";
+import { ProfilePage } from "./pages/ProfilePage";
+import { RoutinesPage } from "./pages/RoutinesPage";
 import { SearchPage } from "./pages/SearchPage";
 
 export function App() {
@@ -26,10 +28,12 @@ export function App() {
         <Route path="/" element={<SearchPage />} />
         <Route path="/book" element={<BookingPage />} />
         <Route path="/bookings" element={<MyBookingsPage />} />
+        <Route path="/routines" element={<RoutinesPage />} />
         <Route path="/host" element={<HostPage />} />
         <Route path="/host/camera" element={<GateCameraPage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/appeals" element={<AppealsPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
       </Route>
     </Routes>
   );
