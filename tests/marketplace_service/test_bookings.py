@@ -217,6 +217,7 @@ async def _concurrent_posts(
         async with factory() as session:
             yield session
 
+    original_session = app.dependency_overrides.get(get_session)
     app.dependency_overrides[get_session] = per_request_session
     try:
         async with httpx.AsyncClient(
@@ -229,7 +230,10 @@ async def _concurrent_posts(
                 )
             )
     finally:
-        app.dependency_overrides.clear()
+        if original_session is None:
+            app.dependency_overrides.pop(get_session, None)
+        else:
+            app.dependency_overrides[get_session] = original_session
         await engine.dispose()
 
 
