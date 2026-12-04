@@ -161,3 +161,54 @@ def test_a_two_percent_improvement_does_not_satisfy_the_release_gate() -> None:
 
     slightly_better = evaluate_model("m", y, probs, baseline_brier=0.0102)
     assert release_gate({**base, **slightly_better}) is False
+
+
+def test_normalize_rejects_future_observations_relative_to_their_fetch() -> None:
+    obs = frame([("a", 0, "AVAILABLE"), ("b", 15, "FULL")])
+    obs.loc[1, "fetched_at"] = START
+    assert t.normalize(obs)["lot_id"].tolist() == ["a"]
+
+
+def test_normalize_does_not_invent_fetch_times() -> None:
+    obs = frame([("a", 0, "AVAILABLE")]).drop(columns="fetched_at")
+    assert t.normalize(obs).empty
+
+
+def test_normalize_rejects_naive_invalid_and_missing_timestamps() -> None:
+    obs = frame([("a", 0, "AVAILABLE"), ("b", 15, "FULL"), ("c", 30, "FULL")])
+    obs["observed_at"] = [START.isoformat(), "2026-01-01T00:15:00", "broken"]
+    obs["fetched_at"] = [(START + timedelta(seconds=20)).isoformat(), None, None]
+    assert t.normalize(obs)["lot_id"].tolist() == ["a"]
+
+
+def test_build_examples_handles_no_valid_observations() -> None:
+    obs = frame([("a", 0, "AVAILABLE")]).drop(columns="fetched_at")
+    assert t.build_examples(t.normalize(obs), horizon_minutes=30).empty
+
+
+def test_partition_rejects_late_labels_even_if_the_target_was_observed_earlier() -> None:
+    examples = pd.DataFrame(
+        {
+            "as_of": [START, START + timedelta(hours=1), START + timedelta(hours=10)],
+            "target_observed_at": [
+                START + timedelta(hours=1),
+                START + timedelta(hours=2),
+                START + timedelta(hours=11),
+            ],
+            "target_fetched_at": [
+                START + timedelta(hours=6),
+                START + timedelta(hours=2),
+                START + timedelta(hours=11),
+            ],
+        }
+    )
+    train = t.split_by_time(examples, embargo_minutes=0)["train"]
+    assert train["as_of"].tolist() == [START + timedelta(hours=1)]
+
+
+def test_simulated_fetch_delay_has_explicit_provenance() -> None:
+    df, manifest = generate_research_dataset(seed=2, n_days=1, n_lots=1)
+    observed = pd.to_datetime(df["observed_at"], utc=True)
+    fetched = pd.to_datetime(df["fetched_at"], utc=True)
+    assert ((fetched - observed).dt.total_seconds() == manifest["fetch_delay_seconds"]).all()
+    assert set(df["source_type"]) == {"synthetic"}

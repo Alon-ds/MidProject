@@ -9,7 +9,8 @@ Protocol
   forward-filled.
 * Four chronological partitions with an embargo of the longest horizon:
   train fits models, validation selects, calibration fits sigmoid calibrators, and the
-  holdout is read once for the final report. Nothing is chosen on the holdout.
+  holdout is read once for the final report. Labels received after a partition cutoff
+  are purged. Nothing is chosen on the holdout.
 * Provenance is derived from the rows themselves. Anything not positively marked as a
   real GIS export is treated as synthetic.
 
@@ -59,21 +60,27 @@ TEMPORAL_FEATURES = [
 FEATURES = [*TEMPORAL_FEATURES, "cur_limited", "age_seconds", "recent_available_share"]
 
 
+def _timestamp_utc(values: pd.Series) -> pd.Series:
+    """Parse only timestamps with an explicit timezone offset."""
+    aware = values.astype("string").str.contains(r"(?:[Zz]|[+-]\d{2}:?\d{2})$", na=False)
+    return pd.to_datetime(values.where(aware), utc=True, format="ISO8601", errors="coerce")
+
+
 def normalize(df: pd.DataFrame) -> pd.DataFrame:
     """Observation rows as lot_id, observed_at, fetched_at, status, source_type.
 
-    Rows without an observation are dropped. Identical duplicates keep the earliest fetch;
+    Rows with missing or inconsistent clock evidence are excluded. Identical duplicates keep the earliest fetch;
     conflicting statuses for one lot and observation time are all quarantined.
     """
     if "status" in df.columns:
         status = df["status"].fillna("").astype(str)
     else:
         status = pd.Series(np.where(df["available"] == 1, "AVAILABLE", "FULL"), index=df.index)
-    observed = pd.to_datetime(df["observed_at"], utc=True, format="ISO8601")
+    observed = _timestamp_utc(df["observed_at"])
     fetched = (
-        pd.to_datetime(df["fetched_at"], utc=True, format="ISO8601")
+        _timestamp_utc(df["fetched_at"])
         if "fetched_at" in df.columns
-        else observed
+        else pd.Series(pd.NaT, index=df.index, dtype=observed.dtype)
     )
     out = pd.DataFrame(
         {
@@ -84,7 +91,12 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
             "source_type": df["source_type"].astype(str) if "source_type" in df.columns else "",
         }
     )
-    out = out[out["observed_at"].notna() & out["fetched_at"].notna() & (out["status"] != "")]
+    out = out[
+        out["observed_at"].notna()
+        & out["fetched_at"].notna()
+        & (out["observed_at"] <= out["fetched_at"])
+        & (out["status"] != "")
+    ]
     key = ["lot_id", "observed_at"]
     conflicting = out.groupby(key)["status"].transform("nunique") > 1
     out = out[~conflicting].sort_values([*key, "fetched_at"]).drop_duplicates(key)
@@ -135,12 +147,16 @@ def _lot_examples(
     slots = len(issue)
     age = (issue["as_of"] - issue["state_observed_at"]).dt.total_seconds()
     issue = issue.assign(age_seconds=age)
-    issue = issue[issue["state_status"].isin(LABELS) & (age <= MAX_STATE_AGE_SECONDS)]
+    issue = issue[issue["state_status"].isin(LABELS) & age.between(0, MAX_STATE_AGE_SECONDS)]
     eligible = len(issue)
 
     issue = issue.assign(arrival_at=issue["as_of"] + horizon).sort_values("arrival_at")
-    targets = lot[["observed_at", "status"]].rename(
-        columns={"observed_at": "target_observed_at", "status": "target_status"}
+    targets = lot[["observed_at", "fetched_at", "status"]].rename(
+        columns={
+            "observed_at": "target_observed_at",
+            "fetched_at": "target_fetched_at",
+            "status": "target_status",
+        }
     )
     joined = pd.merge_asof(
         issue,
@@ -162,6 +178,8 @@ def build_examples(
     """Point-in-time supervised rows for one horizon, from ``normalize`` output."""
     horizon = pd.Timedelta(minutes=horizon_minutes)
     parts = [_lot_examples(lot, horizon, issue_stride_minutes) for _, lot in obs.groupby("lot_id")]
+    if not parts:
+        return pd.DataFrame(columns=["as_of", "target_observed_at", "target_fetched_at", "target"])
     rows = pd.concat([p[0] for p in parts], ignore_index=True)
     local = rows["arrival_at"].dt.tz_convert(TIMEZONE)
     hour = local.dt.hour + local.dt.minute / 60
@@ -170,6 +188,7 @@ def build_examples(
             "lot_id": rows["lot_id"],
             "as_of": rows["as_of"],
             "target_observed_at": rows["target_observed_at"],
+            "target_fetched_at": rows["target_fetched_at"],
             "target_hour": local.dt.hour,
             "target_weekday": local.dt.weekday,
             "target_hour_sin": np.sin(2 * np.pi * hour / 24),
@@ -187,6 +206,9 @@ def build_examples(
     examples["recent_available_share"] = examples["recent_available_share"].fillna(
         examples["cur_available"]
     )
+    offset = pd.Timedelta(seconds=ISSUE_OFFSET_SECONDS)
+    examples.attrs["issue_start"] = obs["fetched_at"].min() + offset
+    examples.attrs["issue_end"] = obs["fetched_at"].max() + offset
     examples.attrs["issue_slots"] = sum(p[1] for p in parts)
     examples.attrs["eligible_issues"] = sum(p[2] for p in parts)
     return examples
@@ -196,7 +218,10 @@ def split_by_time(
     examples: pd.DataFrame, embargo_minutes: int = EMBARGO_MINUTES
 ) -> dict[str, pd.DataFrame]:
     """Four consecutive time ranges; rows that reach into the next range are purged."""
-    start, end = examples["as_of"].min(), examples["as_of"].max()
+    if examples.empty:
+        return {name: examples.copy() for name in PARTITIONS}
+    start = examples.attrs.get("issue_start", examples["as_of"].min())
+    end = examples.attrs.get("issue_end", examples["as_of"].max())
     cumulative = np.cumsum((0.0, *PARTITION_FRACTIONS[:-1]))
     bounds = [start + (end - start) * float(f) for f in cumulative]
     parts: dict[str, pd.DataFrame] = {}
@@ -205,7 +230,7 @@ def split_by_time(
         if i + 1 < len(PARTITIONS):
             limit = bounds[i + 1]
             inside &= examples["as_of"] < limit - pd.Timedelta(minutes=embargo_minutes)
-            inside &= examples["target_observed_at"] < limit
+            inside &= examples["target_fetched_at"] < limit
         parts[name] = examples[inside].reset_index(drop=True)
     return parts
 

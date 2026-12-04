@@ -337,14 +337,16 @@ def generate_research_dataset(
     Returns (df, manifest).  manifest contains hash, row_count, and all
     generation parameters so the dataset is reproducible.
 
-    Columns: observed_at (UTC ISO), lot_id, zone, weekday, hour, hour_sin,
-    hour_cos, available (0/1).
+    Columns include aware observed_at and fetched_at, zone, temporal features,
+    and binary availability. Fetches follow a fixed simulated 20-second delay.
     """
     from math import cos, pi, sin
 
     rng = np.random.default_rng(seed)
     resolved_zones = zones or list(ZONE_PROFILES.keys())
     start_dt = start or datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    fetch_delay_seconds = 20
+    fetch_delay = timedelta(seconds=fetch_delay_seconds)
     intervals_per_day = (24 * 3600) // interval_seconds
     n_steps = n_days * intervals_per_day
     times = _make_time_sequence(start_dt, n_steps, interval_seconds)
@@ -366,6 +368,7 @@ def generate_research_dataset(
             rows.append(
                 {
                     "observed_at": times[step].isoformat(),
+                    "fetched_at": (times[step] + fetch_delay).isoformat(),
                     "source_type": "synthetic",
                     "lot_id": f"synthetic_lot_{lot:02d}",
                     "zone": zone,
@@ -388,6 +391,7 @@ def generate_research_dataset(
         "n_lots": n_lots,
         "zones": resolved_zones,
         "interval_seconds": interval_seconds,
+        "fetch_delay_seconds": fetch_delay_seconds,
         "start_utc": start_dt.isoformat(),
         "row_count": len(df),
         "sha256": df_hash,
@@ -441,6 +445,7 @@ def evaluate_synthetic_quality(df: pd.DataFrame) -> dict:
     # 6. All required columns present
     required = {
         "observed_at",
+        "fetched_at",
         "lot_id",
         "zone",
         "weekday",

@@ -1,7 +1,7 @@
 """Run the offline prediction tournament on an observation CSV and write a JSON report.
 
 The input needs lot_id, observed_at and status (or a binary available column);
-fetched_at and source_type are used when present. Nothing is written to a database
+Explicit timezone-aware fetched_at timestamps are required for evaluation. Nothing is written to a database
 and no model is saved or activated.
 """
 

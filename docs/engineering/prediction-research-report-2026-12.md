@@ -271,3 +271,18 @@ Ruff format, ruff check, and mypy: all clean.
 - No fabricated research results
 - Synthetic and real datasets remain strictly separate
 - Historical observations preserved (export is read-only)
+
+## Temporal integrity follow-up, 2026-12-04
+
+The tournament requires explicit timezone-aware observation and fetch times. Rows
+with missing or invalid clocks, or an observation later than its fetch, stay out of
+examples. Targets carry both their observation and fetch times. A training,
+validation, or calibration row enters its partition only if its target reached
+the collector before that partition's cutoff. The timeline used for partitioning
+comes from issue opportunities, including times without resolved labels.
+
+New synthetic research data records a fixed 20-second simulated fetch delay and
+stores it in the manifest. Historical experiments above used an earlier temporal
+protocol. Their negative findings remain part of the record. The timed revision
+passed the offline forecast test suite. No revised claim about live quality or
+production readiness has been made.
