@@ -1,11 +1,13 @@
+import hmac
 import uuid
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.marketplace_service.services import bookings as booking_svc
 from services.marketplace_service.services import quotes as quote_svc
 from services.shared.auth import get_current_user, require_role
+from services.shared.config import settings
 from services.shared.database import get_session
 from services.shared.errors import FORBIDDEN, NOT_FOUND, AppError
 from services.shared.models import Quote, User
@@ -123,3 +125,21 @@ async def cancel_booking(
     session: AsyncSession = Depends(get_session),
 ) -> BookingOut:
     return await booking_svc.cancel_booking(session, user.id, booking_id)
+
+
+def _require_internal_key(x_internal_key: str | None = Header(default=None)) -> None:
+    expected = settings.INTERNAL_API_KEY
+    if (
+        not expected
+        or not x_internal_key
+        or not hmac.compare_digest(x_internal_key.encode(), expected.encode())
+    ):
+        raise AppError("UNAUTHORIZED", "Invalid or missing internal key", 401)
+
+
+@router.post("/expire-stale", dependencies=[Depends(_require_internal_key)])
+async def expire_stale_requests(
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, int]:
+    count = await booking_svc.expire_stale_requests(session)
+    return {"expired": count}

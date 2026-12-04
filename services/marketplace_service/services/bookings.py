@@ -1,7 +1,7 @@
 import uuid
 from typing import NoReturn
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -167,7 +167,9 @@ async def create_booking(
     if quote.expires_at <= clock.utcnow():
         await session.rollback()
         raise AppError(EXPIRED, "Quote has expired", 410)
-    if listing.state is not ListingState.ACTIVE:
+    if listing.state is not ListingState.ACTIVE or not is_rentable(
+        listing.parking_right_type, listing.rental_eligibility
+    ):
         await session.rollback()
         raise AppError(NOT_AVAILABLE, "Listing is not available", 422)
     windows = list(
@@ -385,6 +387,26 @@ async def decline_booking_request(
     payment.status = PaymentStatus.FAILED
     await session.commit()
     return await _booking_out(session, booking)
+
+
+async def expire_stale_requests(session: AsyncSession) -> int:
+    """Decline pending booking requests whose start time has passed. Returns count expired."""
+    now = clock.utcnow()
+    result = await session.execute(
+        update(Booking)
+        .where(Booking.status == BookingStatus.PENDING, Booking.start_at <= now)
+        .values(status=BookingStatus.DECLINED)
+        .returning(Booking.id)
+    )
+    expired_ids = list(result.scalars().all())
+    if expired_ids:
+        await session.execute(
+            update(Payment)
+            .where(Payment.booking_id.in_(expired_ids), Payment.status == PaymentStatus.PENDING)
+            .values(status=PaymentStatus.FAILED)
+        )
+        await session.commit()
+    return len(expired_ids)
 
 
 async def cancel_booking(
