@@ -163,13 +163,14 @@ button.secondary:disabled:hover { background: #fff; }
 .paying { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
 
 /* Loading states */
+.route-loading { display: flex; justify-content: center; align-items: center; gap: .5rem; min-height: 160px; }
 .spinner {
   width: 1.25rem; height: 1.25rem;
   border: 3px solid var(--border); border-top-color: var(--primary);
   border-radius: 50%; animation: spin .7s linear infinite; display: inline-block;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 /* Chat */
 .chat { display: flex; flex-direction: column; gap: .6rem; }
@@ -257,7 +258,7 @@ progress { width: 100%; }
 .radius-field { display: flex; flex-direction: column; gap: .3rem; }
 .radius-header { display: flex; justify-content: space-between; align-items: baseline; }
 .radius-value { font-size: var(--text-label); font-weight: 600; color: var(--primary); font-variant-numeric: tabular-nums; }
-.radius-field input[type="range"] { width: 100%; accent-color: var(--primary); min-height: 24px; padding: 0; border: none; background: none; }
+.radius-field input[type="range"] { width: 100%; accent-color: var(--primary); min-height: 44px; padding: 0; border: none; background: none; }
 .radius-field input[type="number"] { max-width: 100px; }
 
 /* Recommended lot card */
