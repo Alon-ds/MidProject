@@ -2,6 +2,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-change-me"
+MIN_JWT_SECRET_BYTES = 32
 
 
 class Settings(BaseSettings):
@@ -50,6 +51,7 @@ class Settings(BaseSettings):
     # Public URL of the demo appeal form (served by appeals-service), opened by the local autofill
     # script. Production: https://<domain>/api/appeals/v1/appeals/demo-form
     APPEALS_DEMO_FORM_URL: str = "http://localhost:5173/api/appeals/v1/appeals/demo-form"
+    PUBLIC_LOT_FORECASTS_ENABLED: bool = False
     GIS_LAYER_970_URL: str = (
         "https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/970/query"
     )
@@ -61,14 +63,23 @@ settings = Settings()
 _DEV_HINT = " (ENV defaults to 'prod'; for local development set ENV=dev in .env)"
 
 
+def check_jwt_secret(s: Settings) -> None:
+    if s.ENV != "dev" and (
+        s.JWT_SECRET == DEV_JWT_SECRET or len(s.JWT_SECRET.strip().encode()) < MIN_JWT_SECRET_BYTES
+    ):
+        raise RuntimeError(
+            f"JWT_SECRET must contain at least {MIN_JWT_SECRET_BYTES} bytes when ENV != 'dev'"
+            + _DEV_HINT
+        )
+
+
 def check_production_settings(s: Settings | None = None) -> None:
     """Refuse to start with unsafe settings when ENV != 'dev'."""
     s = s or settings
     if s.ENV == "dev":
         return
-    if s.JWT_SECRET in ("", DEV_JWT_SECRET):
+    check_jwt_secret(s)
+    if s.INTERNAL_API_KEY.strip().lower() in {"", "change_me", "change-me"}:
         raise RuntimeError(
-            "JWT_SECRET must be set to a non-default value when ENV != 'dev'" + _DEV_HINT
+            "INTERNAL_API_KEY must be set to a non-default value when ENV != 'dev'" + _DEV_HINT
         )
-    if not s.INTERNAL_API_KEY:
-        raise RuntimeError("INTERNAL_API_KEY must be set when ENV != 'dev'" + _DEV_HINT)
