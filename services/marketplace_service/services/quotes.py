@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,14 @@ from services.shared.models import (
 )
 
 NOT_AVAILABLE = "NOT_AVAILABLE"
+
+
+@runtime_checkable
+class TimeInterval(Protocol):
+    @property
+    def start_at(self) -> datetime: ...
+    @property
+    def end_at(self) -> datetime: ...
 QUOTE_TTL = timedelta(minutes=15)
 PAST_START_GRACE = timedelta(minutes=5)
 RATE_VERSION = "v1"
@@ -42,9 +50,12 @@ def price_for(window: AvailabilityWindow, start_at: datetime, end_at: datetime) 
     return total.quantize(CENT)
 
 
+_T = TypeVar("_T", bound=TimeInterval)
+
+
 def covering_window(
-    windows: list[AvailabilityWindow], start_at: datetime, end_at: datetime
-) -> AvailabilityWindow | None:
+    windows: list[_T], start_at: datetime, end_at: datetime
+) -> _T | None:
     """The first single window containing [start_at, end_at)."""
     for window in sorted(windows, key=lambda w: w.start_at):
         if window.start_at <= start_at and end_at <= window.end_at:
