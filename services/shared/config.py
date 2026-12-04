@@ -38,10 +38,10 @@ class Settings(BaseSettings):
     SEARCH_V2_ROUTE_CALLS_PER_USER_PER_MINUTE: int = Field(default=100, ge=1)
     SEARCH_V2_ROUTE_CALLS_PER_DAY: int = Field(default=2000, ge=0)
     BEDROCK_MODEL: str = "us.anthropic.claude-sonnet-5-5"
+    APPEALS_EXTRACTION_PROVIDER: str = "disabled"
     # Fernet key (urlsafe base64, 32 bytes) for ticket files at rest. Required when ENV != 'dev'.
     # Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-    APPEALS_EXTRACTION_PROVIDER: str = ""
     APPEALS_FILE_KEY: str = ""
     APPEALS_SERVICE_URL: str = "http://localhost:8005"
     # Public URL of the demo appeal form (served by appeals-service), opened by the local autofill
