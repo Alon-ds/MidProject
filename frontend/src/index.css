@@ -200,6 +200,7 @@ button.secondary:disabled:hover { background: #fff; }
   .search-layout { grid-template-columns: 1fr; }
   .page { padding: 1rem; }
   .topbar { padding: .6rem 1rem; }
+  .topbar nav { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
   .msg { max-width: 95%; }
   button, .btn { width: 100%; }
   .booking-actions button, .booking-actions .btn { width: auto; }
