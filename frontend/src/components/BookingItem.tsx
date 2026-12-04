@@ -20,7 +20,7 @@ export function BookingItem({ booking, testId, onCancel, busy }: Props) {
         </h3>
         <span className={`badge ${
           booking.status === "confirmed" || booking.status === "in_use" ? "status-AVAILABLE" :
-          booking.status === "cancelled" || booking.status === "declined" ? "status-FULL" :
+          booking.status === "cancelled" || booking.status === "declined" || booking.status === "expired" ? "status-FULL" :
           booking.status === "completed" ? "status-LIMITED" :
           booking.status === "pending" ? "status-UNKNOWN" :
           "status-UNKNOWN"

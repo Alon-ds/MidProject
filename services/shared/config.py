@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     USER_SERVICE_URL: str = "http://localhost:8001"
     PUBLIC_LOTS_SERVICE_URL: str = "http://localhost:8002"
     MARKETPLACE_SERVICE_URL: str = "http://localhost:8003"
+    MARKETPLACE_REQUEST_BOOKING_ENABLED: bool = False
     # cv-edge-service (gate camera demo)
     CV_MODEL: str = "yolov8n.pt"  # ultralytics downloads it on first use if not on disk
     YOLO_CONFIDENCE: float = Field(default=0.45, ge=0.0, le=1.0, allow_inf_nan=False)

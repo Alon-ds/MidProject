@@ -20,6 +20,7 @@ class BookingStatus(enum.StrEnum):
     COMPLETED = "completed"
     CANCELLED = "cancelled"
     DECLINED = "declined"
+    EXPIRED = "expired"
     DISPUTED = "disputed"
 
 

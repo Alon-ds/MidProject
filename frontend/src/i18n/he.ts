@@ -233,6 +233,7 @@ export const he = {
       in_use: "\u05d1\u05e9\u05d9\u05de\u05d5\u05e9",
       completed: "\u05d4\u05d5\u05e9\u05dc\u05de\u05d4",
       pending: "\u05de\u05de\u05ea\u05d9\u05e0\u05d4 \u05dc\u05d0\u05d9\u05e9\u05d5\u05e8",
+      expired: "\u05e4\u05d2 \u05ea\u05d5\u05e7\u05e3",
       declined: "\u05e0\u05d3\u05d7\u05ea\u05d4",
     } as Record<string, string>,
     navigate: "\u05e0\u05d5\u05d5\u05d8 \u05dc\u05d7\u05e0\u05d9\u05d4",

@@ -9,7 +9,7 @@ import type { Booking } from "../types";
 type BookingFilter = "all" | "active" | "past" | "cancelled";
 
 const ACTIVE_STATUSES = new Set(["confirmed", "held", "quoted", "in_use", "pending"]);
-const TERMINAL_CANCELLED = new Set(["cancelled", "declined"]);
+const TERMINAL_CANCELLED = new Set(["cancelled", "declined", "expired"]);
 
 function filterBookings(bookings: Booking[], filter: BookingFilter): Booking[] {
   switch (filter) {

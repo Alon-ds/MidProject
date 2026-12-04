@@ -12,6 +12,7 @@ from services.marketplace_service.services.quotes import (
     covering_window,
     overlapping_bookings_stmt,
 )
+from services.shared.config import settings
 from services.shared.errors import CONFLICT, EXPIRED, FORBIDDEN, NOT_FOUND, AppError
 from services.shared.models import (
     AvailabilityWindow,
@@ -247,6 +248,12 @@ async def create_booking_request(
     if replay is not None:
         await session.rollback()
         return replay, False
+    if not settings.MARKETPLACE_REQUEST_BOOKING_ENABLED:
+        await session.rollback()
+        raise AppError(FORBIDDEN, "Host-approved booking requests are disabled", 403)
+    if quote.start_at <= clock.utcnow():
+        await session.rollback()
+        raise AppError(EXPIRED, "Booking request has expired", 410)
     if quote.expires_at <= clock.utcnow():
         await session.rollback()
         raise AppError(EXPIRED, "Quote has expired", 410)
@@ -299,42 +306,41 @@ async def create_booking_request(
 
 async def _get_host_booking(
     session: AsyncSession, host_id: uuid.UUID, booking_id: uuid.UUID
-) -> Booking:
-    booking = (
-        await session.execute(
-            select(Booking)
-            .join(Listing, Listing.id == Booking.listing_id)
-            .where(Booking.id == booking_id, Listing.host_id == host_id)
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
+) -> tuple[Booking, Listing]:
+    # Keep the same lock order as booking creation and availability edits.
+    listing = await session.scalar(
+        select(Listing)
+        .join(Booking, Booking.listing_id == Listing.id)
+        .where(Booking.id == booking_id, Listing.host_id == host_id)
+        .with_for_update(of=Listing)
+    )
+    if listing is None:
+        raise AppError(NOT_FOUND, "Booking request not found", 404)
+    booking = await session.get(Booking, booking_id, with_for_update=True)
     if booking is None:
         raise AppError(NOT_FOUND, "Booking request not found", 404)
-    return booking
+    return booking, listing
 
 
 async def approve_booking_request(
     session: AsyncSession, host_id: uuid.UUID, booking_id: uuid.UUID
 ) -> BookingOut:
-    booking = await _get_host_booking(session, host_id, booking_id)
+    booking, listing = await _get_host_booking(session, host_id, booking_id)
+    if booking.status is BookingStatus.EXPIRED:
+        await session.rollback()
+        raise AppError(EXPIRED, "Booking request has expired", 410)
     if booking.status is not BookingStatus.PENDING:
         current = booking.status.value
         await session.rollback()
         raise AppError(CONFLICT, f"Cannot approve a {current} request", 409)
-    if booking.end_at <= clock.utcnow() or booking.start_at <= clock.utcnow():
-        booking.status = BookingStatus.DECLINED
+    if booking.start_at <= clock.utcnow():
+        booking.status = BookingStatus.EXPIRED
         payment = (
             await session.execute(select(Payment).where(Payment.booking_id == booking.id))
         ).scalar_one()
         payment.status = PaymentStatus.FAILED
         await session.commit()
         raise AppError(EXPIRED, "Booking request has expired", 410)
-    # Serialize approvals for one listing before checking the active interval.
-    listing = (
-        await session.execute(
-            select(Listing).where(Listing.id == booking.listing_id).with_for_update()
-        )
-    ).scalar_one()
     if listing.state is not ListingState.ACTIVE or not is_rentable(
         listing.parking_right_type, listing.rental_eligibility
     ):
@@ -379,7 +385,7 @@ async def approve_booking_request(
 async def decline_booking_request(
     session: AsyncSession, host_id: uuid.UUID, booking_id: uuid.UUID
 ) -> BookingOut:
-    booking = await _get_host_booking(session, host_id, booking_id)
+    booking, _listing = await _get_host_booking(session, host_id, booking_id)
     if booking.status is not BookingStatus.PENDING:
         current = booking.status.value
         await session.rollback()
@@ -394,12 +400,12 @@ async def decline_booking_request(
 
 
 async def expire_stale_requests(session: AsyncSession) -> int:
-    """Decline pending booking requests whose start time has passed. Returns count expired."""
+    """Expire pending booking requests whose start time has passed; return the count."""
     now = clock.utcnow()
     result = await session.execute(
         update(Booking)
         .where(Booking.status == BookingStatus.PENDING, Booking.start_at <= now)
-        .values(status=BookingStatus.DECLINED)
+        .values(status=BookingStatus.EXPIRED)
         .returning(Booking.id)
     )
     expired_ids = list(result.scalars().all())

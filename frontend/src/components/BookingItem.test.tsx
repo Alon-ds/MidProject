@@ -49,6 +49,12 @@ describe("BookingItem", () => {
     expect(screen.queryByRole("button", { name: he.bookings.cancel })).not.toBeInTheDocument();
   });
 
+  it("renders expired booking with its terminal status label", () => {
+    renderItem({ ...base, status: "expired" }, vi.fn());
+    expect(screen.getByText(he.booking.statusValues.expired)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: he.bookings.cancel })).not.toBeInTheDocument();
+  });
+
   it("calls onCancel when cancel button is clicked", async () => {
     const onCancel = vi.fn();
     const user = userEvent.setup();
@@ -69,6 +75,7 @@ describe("BookingItem", () => {
       ["in_use", "status-AVAILABLE"],
       ["cancelled", "status-FULL"],
       ["declined", "status-FULL"],
+      ["expired", "status-FULL"],
       ["completed", "status-LIMITED"],
       ["pending", "status-UNKNOWN"],
     ] as const) {

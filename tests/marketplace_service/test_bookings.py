@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 import httpx
 import pytest
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from services.marketplace_service.main import app
 from services.marketplace_service.services import bookings as booking_svc
+from services.shared.config import settings
 from services.shared.database import get_session
 from services.shared.models import (
     AvailabilityWindow,
@@ -36,6 +38,22 @@ async def request_booking(client: httpx.AsyncClient, quote_id: str, key: str) ->
     return await client.post(
         "/v1/bookings/requests", json={"quote_id": quote_id, "idempotency_key": key}
     )
+
+
+async def test_disabled_request_booking_creates_no_booking_or_payment(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    monkeypatch.setattr(settings, "MARKETPLACE_REQUEST_BOOKING_ENABLED", False)
+
+    response = await request_booking(authed_client, qid, "disabled-request")
+
+    assert response.status_code == 403, response.text
+    assert (await db_session.execute(select(Booking))).first() is None
+    assert (await db_session.execute(select(Payment))).first() is None
 
 
 async def test_booking_request_is_pending_and_host_approval_charges_once(
@@ -295,7 +313,7 @@ async def test_approval_revalidates_listing_and_does_not_charge(
     assert (await db_session.execute(select(Payment))).scalar_one().status.value == "pending"
 
 
-async def test_approving_a_started_request_declines_it_without_charge(
+async def test_approving_a_started_request_expires_it_without_charge(
     authed_client: httpx.AsyncClient,
     authed_host_client: httpx.AsyncClient,
     listing: Listing,
@@ -311,8 +329,96 @@ async def test_approving_a_started_request_declines_it_without_charge(
 
     assert resp.status_code == 410, resp.text
     db_session.expire_all()
-    assert (await db_session.execute(select(Booking))).scalar_one().status.value == "declined"
+    assert (await db_session.execute(select(Booking))).scalar_one().status.value == "expired"
     assert (await db_session.execute(select(Payment))).scalar_one().status.value == "failed"
+
+
+async def test_internal_expiration_expires_only_started_pending_requests(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    frozen_clock: dict[str, datetime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stale_quote = await make_quote(authed_client, listing, 10, 12)
+    stale = await request_booking(authed_client, stale_quote, "expire-stale")
+    future_quote = await make_quote(authed_client, listing, 13, 14)
+    future = await request_booking(authed_client, future_quote, "expire-future")
+    confirmed_quote = await make_quote(authed_client, listing, 15, 16)
+    confirmed = await book(authed_client, confirmed_quote, "expire-confirmed")
+    assert stale.status_code == future.status_code == confirmed.status_code == 201
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "test-internal-key")
+    frozen_clock["now"] = at(10)
+
+    response = await authed_client.post(
+        "/v1/bookings/expire-stale", headers={"X-Internal-Key": "test-internal-key"}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"expired": 1}
+    db_session.expire_all()
+    rows = (await db_session.execute(select(Booking).order_by(Booking.start_at))).scalars().all()
+    payments = (await db_session.execute(select(Payment))).scalars().all()
+    states = {row.id: row.status.value for row in rows}
+    payment_states = {row.booking_id: row.status.value for row in payments}
+    assert states == {
+        UUID(stale.json()["id"]): "expired",
+        UUID(future.json()["id"]): "pending",
+        UUID(confirmed.json()["id"]): "confirmed",
+    }
+    assert payment_states[UUID(stale.json()["id"])] == "failed"
+    assert payment_states[UUID(future.json()["id"])] == "pending"
+    assert payment_states[UUID(confirmed.json()["id"])] == "paid"
+
+    repeated = await authed_client.post(
+        "/v1/bookings/expire-stale", headers={"X-Internal-Key": "test-internal-key"}
+    )
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json() == {"expired": 0}
+
+
+async def test_expiration_and_approval_at_deadline_never_charge(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    host_a: User,
+    auth_headers: Callable[[User], dict[str, str]],
+    db_session: AsyncSession,
+    frozen_clock: dict[str, datetime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    created = await request_booking(authed_client, qid, "deadline-race")
+    assert created.status_code == 201, created.text
+    booking_id = created.json()["id"]
+    frozen_clock["now"] = at(10)
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "test-internal-key")
+
+    def internal_headers(user: User) -> dict[str, str]:
+        return {**auth_headers(user), "X-Internal-Key": "test-internal-key"}
+
+    approval, sweep = await _concurrent_posts(
+        [(host_a, f"/v1/bookings/{booking_id}/approve"), (host_a, "/v1/bookings/expire-stale")],
+        internal_headers,
+    )
+
+    assert approval.status_code == 410, approval.text
+    assert sweep.status_code == 200, sweep.text
+    replay = await request_booking(authed_client, qid, "deadline-race")
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == booking_id
+    assert replay.json()["status"] == "expired"
+    assert replay.json()["payment_status"] == "failed"
+    assert len((await db_session.execute(select(Payment))).scalars().all()) == 1
+
+
+async def test_internal_expiration_rejects_missing_and_invalid_keys(
+    authed_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", "test-internal-key")
+    missing = await authed_client.post("/v1/bookings/expire-stale")
+    invalid = await authed_client.post(
+        "/v1/bookings/expire-stale", headers={"X-Internal-Key": "wrong-key"}
+    )
+    assert missing.status_code == invalid.status_code == 401
 
 
 async def test_booking_confirms_with_valid_quote(
