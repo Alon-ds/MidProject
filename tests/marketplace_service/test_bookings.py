@@ -101,6 +101,79 @@ async def test_instant_replay_finds_booking_stored_with_legacy_unprefixed_key(
     assert retry.json()["id"] == first.json()["id"]
 
 
+@pytest.mark.parametrize("legacy_key", [False, True])
+async def test_instant_booking_replays_after_cancellation(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    legacy_key: bool,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    first = await book(authed_client, qid, "retry-cancelled")
+    assert first.status_code == 201, first.text
+    if legacy_key:
+        stored = (await db_session.execute(select(Booking))).scalar_one()
+        stored.idempotency_key = "retry-cancelled"
+        await db_session.commit()
+    booking_id = first.json()["id"]
+    assert (await authed_client.post(f"/v1/bookings/{booking_id}/cancel")).status_code == 200
+
+    retry = await book(authed_client, qid, "retry-cancelled")
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == booking_id
+    assert retry.json()["status"] == "cancelled"
+    assert retry.json()["payment_status"] == "refunded"
+    assert len((await db_session.execute(select(Payment))).scalars().all()) == 1
+
+
+@pytest.mark.parametrize(
+    ("action", "status", "payment"),
+    [
+        ("approve", "confirmed", "paid"),
+        ("decline", "declined", "failed"),
+        ("cancel", "cancelled", "failed"),
+    ],
+)
+async def test_booking_request_replays_after_host_or_driver_action(
+    authed_client: httpx.AsyncClient,
+    authed_host_client: httpx.AsyncClient,
+    listing: Listing,
+    db_session: AsyncSession,
+    action: str,
+    status: str,
+    payment: str,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    created = await request_booking(authed_client, qid, "request-replay")
+    assert created.status_code == 201, created.text
+    booking_id = created.json()["id"]
+    actor = authed_client if action == "cancel" else authed_host_client
+    assert (await actor.post(f"/v1/bookings/{booking_id}/{action}")).status_code == 200
+
+    replay = await request_booking(authed_client, qid, "request-replay")
+
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == booking_id
+    assert replay.json()["status"] == status
+    assert replay.json()["payment_status"] == payment
+    assert len((await db_session.execute(select(Payment))).scalars().all()) == 1
+
+
+@pytest.mark.parametrize("request_first", [False, True])
+async def test_booking_key_cannot_be_reused_for_another_mode(
+    authed_client: httpx.AsyncClient, listing: Listing, request_first: bool
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    first, second = (request_booking, book) if request_first else (book, request_booking)
+    assert (await first(authed_client, qid, "cross-mode")).status_code == 201
+
+    conflict = await second(authed_client, qid, "cross-mode")
+
+    assert conflict.status_code == 409, conflict.text
+    assert "booking mode" in conflict.json()["error"]["message"]
+
+
 async def test_instant_key_cannot_replay_a_namespaced_request(
     authed_client: httpx.AsyncClient, listing: Listing
 ) -> None:
@@ -114,7 +187,9 @@ async def test_instant_key_cannot_replay_a_namespaced_request(
 
 
 async def _concurrent_posts(
-    calls: list[tuple[User, str]], auth_headers: Callable[[User], dict[str, str]]
+    calls: list[tuple[User, str]],
+    auth_headers: Callable[[User], dict[str, str]],
+    payload: dict[str, str] | None = None,
 ) -> list[httpx.Response]:
     """Run POSTs at the same time, each request on its own database session."""
     engine = create_async_engine(TEST_DATABASE_URL, pool_size=len(calls))
@@ -130,7 +205,10 @@ async def _concurrent_posts(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             return await asyncio.gather(
-                *(client.post(path, headers=auth_headers(user)) for user, path in calls)
+                *(
+                    client.post(path, headers=auth_headers(user), json=payload)
+                    for user, path in calls
+                )
             )
     finally:
         app.dependency_overrides.clear()
@@ -357,6 +435,25 @@ async def test_concurrent_overlapping_bookings_exactly_one_wins(
         .all()
     )
     assert len(confirmed) == 1
+
+
+async def test_concurrent_retries_create_a_single_booking_and_payment(
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+    driver_a: User,
+    auth_headers: Callable[[User], dict[str, str]],
+    db_session: AsyncSession,
+) -> None:
+    qid = await make_quote(authed_client, listing, 10, 12)
+    results = await _concurrent_posts(
+        [(driver_a, "/v1/bookings"), (driver_a, "/v1/bookings")],
+        auth_headers,
+        payload={"quote_id": qid, "idempotency_key": "parallel-retry"},
+    )
+
+    assert sorted(result.status_code for result in results) == [200, 201]
+    assert results[0].json()["id"] == results[1].json()["id"]
+    assert len((await db_session.execute(select(Payment))).scalars().all()) == 1
 
 
 async def test_db_constraint_rejects_overlap_even_without_service_checks(

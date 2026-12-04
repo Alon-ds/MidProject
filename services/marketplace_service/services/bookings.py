@@ -1,7 +1,7 @@
 import uuid
 from typing import NoReturn
 
-from sqlalchemy import ColumnElement, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -114,19 +114,34 @@ async def _replay(
     key: str,
     driver_id: uuid.UUID,
     quote_id: uuid.UUID,
-    expected_status: BookingStatus | None = None,
+    *,
+    prefix: str,
 ) -> BookingOut | None:
-    """Idempotent replay of ``key``; a key bound to another driver or quote is a conflict."""
-    existing = (
-        await session.execute(select(Booking).where(Booking.idempotency_key == key))
-    ).scalar_one_or_none()
-    if existing is None:
-        return None
-    if existing.driver_id != driver_id or existing.quote_id != quote_id:
-        raise AppError(CONFLICT, "Idempotency key already used for a different request", 409)
-    if expected_status is not None and existing.status is not expected_status:
+    """Bind one client key to its original quote, driver, and booking mode."""
+    # Both modes must serialize the same key even when their quotes use different listings.
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"booking:{key}", 0)))
+    )
+    instant_key = f"{INSTANT_IDEMPOTENCY_PREFIX}{key}"
+    request_key = f"{REQUEST_IDEMPOTENCY_PREFIX}{key}"
+    keys = [instant_key, request_key]
+    # Only instant bookings predate namespacing. A raw key using a reserved prefix
+    # cannot be distinguished from another namespaced booking's stored key.
+    legacy_key = not key.startswith((INSTANT_IDEMPOTENCY_PREFIX, REQUEST_IDEMPOTENCY_PREFIX))
+    if legacy_key:
+        keys.append(key)
+    rows = await session.scalars(select(Booking).where(Booking.idempotency_key.in_(keys)))
+    by_key = {booking.idempotency_key: booking for booking in rows}
+    existing = by_key.get(f"{prefix}{key}")
+    if existing is None and legacy_key and prefix == INSTANT_IDEMPOTENCY_PREFIX:
+        existing = by_key.get(key)
+    if existing is not None:
+        if existing.driver_id != driver_id or existing.quote_id != quote_id:
+            raise AppError(CONFLICT, "Idempotency key already used for a different request", 409)
+        return await _booking_out(session, existing)
+    if by_key:
         raise AppError(CONFLICT, "Idempotency key already used for a different booking mode", 409)
-    return await _booking_out(session, existing)
+    return None
 
 
 async def create_booking(
@@ -148,19 +163,8 @@ async def create_booking(
     ).scalar_one()
 
     replay = await _replay(
-        session,
-        f"{INSTANT_IDEMPOTENCY_PREFIX}{idempotency_key}",
-        driver_id,
-        quote_id,
-        BookingStatus.CONFIRMED,
+        session, idempotency_key, driver_id, quote_id, prefix=INSTANT_IDEMPOTENCY_PREFIX
     )
-    # Instant bookings created before keys were namespaced are stored under the raw key.
-    if replay is None and not idempotency_key.startswith(
-        (INSTANT_IDEMPOTENCY_PREFIX, REQUEST_IDEMPOTENCY_PREFIX)
-    ):
-        replay = await _replay(
-            session, idempotency_key, driver_id, quote_id, BookingStatus.CONFIRMED
-        )
     if replay is not None:
         await session.rollback()  # release the listing lock
         return replay, False
@@ -238,7 +242,7 @@ async def create_booking_request(
         )
     ).scalar_one()
     replay = await _replay(
-        session, f"{REQUEST_IDEMPOTENCY_PREFIX}{idempotency_key}", driver_id, quote_id
+        session, idempotency_key, driver_id, quote_id, prefix=REQUEST_IDEMPOTENCY_PREFIX
     )
     if replay is not None:
         await session.rollback()
