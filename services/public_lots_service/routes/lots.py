@@ -1,6 +1,5 @@
 import asyncio
 import hmac
-import math as _math
 from collections.abc import Awaitable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -20,13 +19,14 @@ from services.public_lots_service.services.occupancy_provider import (
     get_occupancies,
     get_occupancy,
 )
-from services.public_lots_service.services.pricing import Tariff, calculate_price
+from services.public_lots_service.services.pricing import billable_minutes, calculate_price
 from services.public_lots_service.services.ranking_v2 import CandidateV2 as _CandidateV2
 from services.public_lots_service.services.routing_policy import (
     ROUTES_BUDGET_EXHAUSTED,
     ROUTES_RATE_LIMITED,
     routing_policy,
 )
+from services.public_lots_service.services.tariff_registry import resolve_tariff
 from services.shared.auth import UNAUTHENTICATED, get_current_user
 from services.shared.config import settings
 from services.shared.database import get_session
@@ -327,66 +327,38 @@ async def search_v2(
                 reachable.append(c)
         routed = reachable
 
-    # 7. Pricing — uses candidate-specific parking_arrival_at when routing succeeded (INT-013).
-    #    GIS tariffs are unverified; pricing always returns "unavailable" until a verified
-    #    tariff registry is integrated.
+    # Price the stay using the same verified tariff as a stand-alone price quote.
     priced: list[_CandidateV2] = []
+    prices: dict[str, PriceEstimateSchema] = {}
+    arrival_times: dict[str, datetime | None] = {}
     for c in routed:
-        lot = lot_lookup[c.lot_id]
-
-        # Explicit manual arrival wins. Without it, a route is required to know
-        # when the vehicle reaches the lot; never use departure as a fake arrival.
-        lot_arrival: datetime | None = body.arrival_at
+        lot_arrival = body.arrival_at
         if lot_arrival is None and c.drive_seconds is not None:
             lot_arrival = departure + _td(seconds=c.drive_seconds)
+        arrival_times[c.lot_id] = lot_arrival
 
         lot_exit = body.exit_at
-        dur_minutes: int | None = body.duration_minutes
-        if dur_minutes is None and lot_exit is not None and lot_arrival is not None:
-            dur_minutes = _math.ceil((lot_exit - lot_arrival).total_seconds() / 60)
-            if dur_minutes <= 0:
-                dur_minutes = None
-
-        hourly_agorot: int | None = None
-        if lot.tariff_day is not None:
-            try:
-                val = float(lot.tariff_day)
-                if 0 <= val and val == val and val != float("inf"):
-                    hourly_agorot = round(val * 100)
-            except (TypeError, ValueError):
-                pass
-
-        if lot_arrival is not None and dur_minutes and hourly_agorot is not None:
-            # Tariff is unverified (GIS source) — calculate_price returns unavailable.
-            calc = calculate_price(
-                duration_minutes=dur_minutes,
-                tariff=Tariff(hourly_agorot=hourly_agorot, verified=False),
+        if lot_exit is None and lot_arrival is not None and body.duration_minutes is not None:
+            lot_exit = lot_arrival + _td(minutes=body.duration_minutes)
+        if lot_arrival is None or lot_exit is None:
+            price = PriceEstimateSchema(
+                status=PriceStatus.unavailable,
+                unavailable_reason="arrival time and parking duration are required",
             )
         else:
-
-            class _Stub:
-                status = "unavailable"
-                total_agorot = None
-                billed_hours = 0
-                capped_by_daily_maximum = False
-                reason = "pricing not applicable"
-
-            calc = _Stub()  # type: ignore[assignment]
-
-        priced.append(
-            _CandidateV2(
-                lot_id=c.lot_id,
-                status=c.status,
-                confidence=c.confidence,
-                is_stale=c.is_stale,
-                source=c.source,
-                freshness_minutes=c.freshness_minutes,
-                distance_m=c.distance_m,
-                total_cost_agorot=calc.total_agorot,
-                cost_status=calc.status,
-                drive_seconds=c.drive_seconds,
-                walk_seconds=c.walk_seconds,
+            tariff, _ = resolve_tariff(c.lot_id, lot_arrival, lot_exit)
+            minutes = billable_minutes(lot_exit.astimezone(UTC) - lot_arrival.astimezone(UTC))
+            calc = calculate_price(duration_minutes=minutes, tariff=tariff)
+            price = PriceEstimateSchema(
+                status=PriceStatus(calc.status),
+                total_agorot=calc.total_agorot,
+                billed_hours=calc.billed_hours if calc.status == "exact" else None,
+                capped_by_daily_maximum=calc.capped_by_daily_maximum,
+                unavailable_reason=calc.reason,
             )
+        prices[c.lot_id] = price
+        priced.append(
+            replace(c, total_cost_agorot=price.total_agorot, cost_status=price.status.value)
         )
 
     # 8. Re-apply budget constraint now that we have per-candidate prices.
@@ -407,10 +379,8 @@ async def search_v2(
         c = sc.candidate
         lot = lot_lookup[c.lot_id]
 
-        drive_arrival: datetime | None = body.arrival_at
+        drive_arrival = arrival_times[c.lot_id]
         dest_arrival: datetime | None = None
-        if drive_arrival is None and c.drive_seconds is not None:
-            drive_arrival = departure + _td(seconds=c.drive_seconds)
         if drive_arrival is not None and c.walk_seconds is not None:
             dest_arrival = drive_arrival + _td(seconds=c.walk_seconds)
 
@@ -437,14 +407,7 @@ async def search_v2(
                     else RouteStatus.unavailable,
                     provider="amazon_location_routes_v2" if c.walk_seconds is not None else None,
                 ),
-                price=PriceEstimateSchema(
-                    total_agorot=c.total_cost_agorot,
-                    status=PriceStatus(c.cost_status),
-                    billed_hours=None,
-                    unavailable_reason="tariff not verified"
-                    if c.total_cost_agorot is None
-                    else None,
-                ),
+                price=prices[c.lot_id],
                 availability=AvailabilityEvidenceSchema(
                     tier=_lot_status_to_tier(c.status),
                     source=_availability_source(c.source),

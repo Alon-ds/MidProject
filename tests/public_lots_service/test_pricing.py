@@ -1,5 +1,10 @@
+from datetime import timedelta
+
+import pytest
+
 from services.public_lots_service.services.pricing import (
     Tariff,
+    billable_minutes,
     calculate_price,
 )
 
@@ -100,9 +105,10 @@ def test_59_minutes_bills_one_hour() -> None:
 
 
 def test_60_minutes_1_second_bills_two_hours() -> None:
-    # 60m1s → ceil(61/60) = 2 billed hours.  The old floor-to-minutes logic
-    # would compute 60 minutes → 1 billed hour, undercounting by one.
-    quote = calculate_price(duration_minutes=61, tariff=Tariff(hourly_agorot=600, **VERIFIED))
+    quote = calculate_price(
+        duration_minutes=billable_minutes(timedelta(hours=1, seconds=1)),
+        tariff=Tariff(hourly_agorot=600, **VERIFIED),
+    )
 
     assert quote.billed_hours == 2
     assert quote.total_agorot == 1200
@@ -140,7 +146,9 @@ def test_very_long_stay_bills_correctly() -> None:
 def test_daily_maximum_caps_the_verified_hourly_total() -> None:
     quote = calculate_price(
         duration_minutes=8 * 60,
-        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000, **VERIFIED),
+        tariff=Tariff(
+            hourly_agorot=700, daily_max_agorot=3000, cap_policy="rolling_24_hours", **VERIFIED
+        ),
     )
 
     assert quote.total_agorot == 3000
@@ -150,7 +158,9 @@ def test_daily_maximum_caps_the_verified_hourly_total() -> None:
 def test_stay_below_daily_max_is_not_capped() -> None:
     quote = calculate_price(
         duration_minutes=2 * 60,
-        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000, **VERIFIED),
+        tariff=Tariff(
+            hourly_agorot=700, daily_max_agorot=3000, cap_policy="rolling_24_hours", **VERIFIED
+        ),
     )
 
     assert quote.total_agorot == 1400
@@ -180,3 +190,35 @@ def test_negative_hourly_tariff_is_unavailable() -> None:
 
     assert quote.status == "unavailable"
     assert quote.reason == "hourly tariff is unavailable"
+
+
+@pytest.mark.parametrize(
+    ("hours", "total"), [(23, 3000), (24, 3000), (25, 3700), (48, 6000), (72, 9000)]
+)
+def test_verified_rolling_cap_applies_to_each_24_hour_period(hours: int, total: int) -> None:
+    quote = calculate_price(
+        duration_minutes=hours * 60,
+        tariff=Tariff(
+            hourly_agorot=700, daily_max_agorot=3000, cap_policy="rolling_24_hours", **VERIFIED
+        ),
+    )
+    assert quote.status == "exact"
+    assert quote.total_agorot == total
+
+
+def test_verified_entry_cap_applies_once() -> None:
+    quote = calculate_price(
+        duration_minutes=48 * 60,
+        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000, cap_policy="entry", **VERIFIED),
+    )
+    assert quote.total_agorot == 3000
+
+
+@pytest.mark.parametrize("hours", [8, 24, 25, 48, 72])
+def test_unknown_daily_cap_policy_cannot_produce_an_exact_price(hours: int) -> None:
+    quote = calculate_price(
+        duration_minutes=hours * 60,
+        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000, **VERIFIED),
+    )
+    assert quote.status == "unavailable"
+    assert quote.total_agorot is None
