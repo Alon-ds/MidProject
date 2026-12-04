@@ -2,7 +2,8 @@
  * Real-backend user journeys. Nothing is mocked in the browser.
  *
  * Needs a disposable local stack (ENV=dev for dev-login) with seeded public lots and
- * no usable provider credentials. Skipped unless E2E_REAL_BACKEND=1, because it writes data.
+ * disabled assistant and ticket extraction. Enable request booking only in this
+ * disposable stack to run the approval journey. Skipped unless E2E_REAL_BACKEND=1, because it writes data.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { he } from "../src/i18n/he";
@@ -163,9 +164,8 @@ test("assistant: without a model key the UI says it is unavailable", async ({ pa
   await expect(page.getByText(he.chat.unavailable)).toBeVisible({ timeout: 30_000 });
 });
 
-// The default extraction provider is Amazon Bedrock: run the stack with unusable AWS
-// credentials so this journey cannot create billable calls.
-test("appeals: upload with extraction unreachable never submits anything", async ({
+// The default disabled extraction provider exercises manual entry without external calls.
+test("appeals: upload with extraction disabled never submits anything", async ({
   page,
 }) => {
   const posts: string[] = [];
