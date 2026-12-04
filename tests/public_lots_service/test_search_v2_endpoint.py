@@ -29,7 +29,20 @@ def search(authed_client: httpx.AsyncClient) -> Search:
 @pytest.fixture
 def verified_tariffs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stands in for a verified tariff registry, which does not exist yet."""
-    monkeypatch.setattr(lots, "Tariff", lambda **kw: Tariff(**{**kw, "verified": True}))
+    monkeypatch.setattr(
+        lots,
+        "Tariff",
+        lambda **kw: Tariff(
+            **{
+                **kw,
+                "verified": True,
+                "source": "verified test registry",
+                "currency": "ILS",
+                "billing_unit": "hour",
+                "billing_increment_minutes": 60,
+            }
+        ),
+    )
 
 
 async def lot(session: AsyncSession, tariff_day: float | None) -> None:
