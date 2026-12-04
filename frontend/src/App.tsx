@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { he } from "./i18n/he";
 import { LoginPage } from "./pages/LoginPage";
@@ -18,6 +19,7 @@ const RoutinesPage = lazy(() => import("./pages/RoutinesPage").then((m) => ({ de
 
 export function App() {
   return (
+    <ErrorBoundary>
     <Suspense fallback={
       <div className="route-loading" role="status">
         <span className="spinner" aria-hidden="true" />
@@ -46,5 +48,6 @@ export function App() {
         </Route>
       </Routes>
     </Suspense>
+    </ErrorBoundary>
   );
 }

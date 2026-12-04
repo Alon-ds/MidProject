@@ -34,6 +34,10 @@ export default defineConfig({
     exclude: ["e2e/**", "node_modules/**"],
     // Node ≥25 ships a broken built-in localStorage that shadows jsdom's.
     pool: "forks",
-    execArgv: ["--no-experimental-webstorage"],
+    poolOptions: {
+      forks: {
+        execArgv: ["--no-experimental-webstorage"],
+      },
+    },
   },
 });

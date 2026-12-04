@@ -31,6 +31,9 @@ build/
 node_modules/
 frontend/dist/
 
+# Temporary and local test files
+tmp/
+
 # cv-edge-service: uploaded/downloaded demo videos and YOLO weights
 data/
 *.pt
