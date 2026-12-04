@@ -14,7 +14,7 @@ from pydantic import create_model
 from services.ai_service.agent.context import AgentContext
 from services.ai_service.agent.places import TEL_AVIV_PLACES
 from services.ai_service.rag.retriever import retrieve
-from services.public_lots_service.services import ranking
+from services.shared import ranking
 from services.shared.config import settings
 from services.shared.models import LotStatus
 from services.shared.schemas.search import RankedOption
