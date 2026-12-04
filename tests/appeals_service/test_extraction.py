@@ -222,9 +222,9 @@ async def test_live_bedrock_png_extraction() -> None:
         assert fd["source"] == "extracted"
         if fd["value"] is not None:
             expected_unc = fd["confidence"] < extraction.UNCERTAIN_BELOW
-            assert fd["uncertain"] == expected_unc, (
-                f"{name}: conf={fd['confidence']}, uncertain={fd['uncertain']}"
-            )
+            assert (
+                fd["uncertain"] == expected_unc
+            ), f"{name}: conf={fd['confidence']}, uncertain={fd['uncertain']}"
 
 
 async def test_live_bedrock_pdf_extraction() -> None:
@@ -274,16 +274,17 @@ async def test_empty_field_values_mark_extraction_failed() -> None:
     assert all(field["value"] is None for field in fields.values())
 
 
-def test_auto_provider_prefers_anthropic_when_key_set(
+def test_auto_provider_defaults_to_bedrock_even_with_anthropic_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """When APPEALS_EXTRACTION_PROVIDER is unset, default to bedrock regardless of API key."""
     from services.shared.config import settings
 
     extraction.set_extractor(None)
     monkeypatch.setattr(settings, "APPEALS_EXTRACTION_PROVIDER", "")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test-key")
     try:
-        assert isinstance(extraction.get_extractor(), extraction.AnthropicExtractor)
+        assert isinstance(extraction.get_extractor(), extraction.BedrockExtractor)
     finally:
         extraction.set_extractor(None)
 
