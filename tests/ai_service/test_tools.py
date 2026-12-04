@@ -75,6 +75,18 @@ async def test_search_parking_displays_only_the_verified_total_for_a_budget_matc
     assert "60.00" in out
 
 
+async def test_search_parking_keeps_opted_in_unknown_prices_distinct_from_budget_matches(
+    ctx: AgentContext,
+) -> None:
+    out = await build_tools(ctx)["search_parking"].ainvoke(
+        {**SEARCH, "max_price": 25, "include_unknown_price_alternatives": True}
+    )
+    section = "Parking alternatives with prices unavailable for budget verification:"
+    assert "lot-unknown" in out.split(section)[1]
+    assert "lot-unknown" not in out.split(section)[0]
+    assert "lot-near" not in out
+
+
 async def test_search_parking_partial_failure_still_reports_the_rest(
     ctx: AgentContext, mock_services: MockServices
 ) -> None:

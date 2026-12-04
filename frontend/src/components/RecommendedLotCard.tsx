@@ -30,7 +30,7 @@ function formatPrice(total_agorot: number | null, status: string): string {
 
 interface Props {
   lot: RecommendedLot;
-  rank: number;
+  rank?: number;
   selected?: boolean;
   onSelect?: () => void;
   comparing?: boolean;
@@ -49,7 +49,7 @@ export function RecommendedLotCard({ lot, rank, selected, onSelect, comparing, o
       style={{ cursor: onSelect ? "pointer" : undefined }}
     >
       <header className="card-head">
-        <span className="rank-badge">{rank}</span>
+        {rank !== undefined && <span className="rank-badge">{rank}</span>}
         <h3>{lot.name}</h3>
         <span className={`badge status-${lot.availability.tier}`}>
           {statusLabel(lot.availability.tier)}

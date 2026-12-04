@@ -51,7 +51,26 @@ export interface LotSearchResult {
   partial_error: string | null;
 }
 
-/** Mirrors services/shared/schemas/search_v2.py — RecommendedLotSchema */
+export interface CoordV2 {
+  lat: number;
+  lon: number;
+}
+
+export interface SearchRequestV2 {
+  destination: CoordV2;
+  origin?: CoordV2 | null;
+  departure_at?: string | null;
+  arrival_at?: string | null;
+  exit_at?: string | null;
+  duration_minutes?: number | null;
+  radius_m?: number;
+  city?: string;
+  max_total_agorot?: number | null;
+  include_unknown_price_alternatives?: boolean;
+  parking_kind?: "public" | "private" | "both";
+  routing_enabled?: boolean;
+}
+
 export interface JourneyLeg {
   duration_seconds: number | null;
   status: "exact" | "unavailable";
@@ -61,21 +80,29 @@ export interface JourneyLeg {
 export interface PriceEstimate {
   total_agorot: number | null;
   status: "exact" | "unavailable";
-  currency: string;
-  breakdown_note: string | null;
+  billed_hours: number | null;
+  capped_by_daily_maximum: boolean;
+  unavailable_reason: string | null;
 }
 
 export interface AvailabilityEvidence {
-  tier: LotStatus;
-  source: string;
-  freshness_minutes: number | null;
+  tier: "AVAILABLE" | "LIMITED" | "FULL" | "CLOSED" | "UNKNOWN";
+  source: "live" | "forecast" | "sample" | "none";
   is_stale: boolean;
-  observed_at: string | null;
+  freshness_minutes: number | null;
+  confidence: number;
 }
 
 export interface RankingExplanation {
   score: number;
-  reason: string | null;
+  availability_score: number;
+  price_score: number;
+  drive_score: number;
+  walk_score: number;
+  distance_score: number;
+  reasons: string[];
+  missing: string[];
+  limitations: string[];
 }
 
 export interface RecommendedLot {
@@ -96,6 +123,7 @@ export interface RecommendedLot {
 
 export interface SearchResponseV2 {
   recommendations: RecommendedLot[];
+  unknown_price_alternatives?: RecommendedLot[];
   total_candidates: number;
   shortlisted: number;
   routing_active: boolean;
@@ -434,5 +462,6 @@ export interface SearchFormState {
   durationMinutes: number; // used when exitTimeFixed is false
   radiusM: number;
   maxPrice: string;
+  includeUnknownPriceAlternatives: boolean;
   parkingKind: ParkingKind;
 }

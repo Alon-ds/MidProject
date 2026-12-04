@@ -22,6 +22,7 @@ import type { ListingSearchItem, ParkingKind, Routine, SavedLocation, SearchForm
 
 interface Results {
   recommendations: RecommendedLot[] | null;
+  unknownPriceAlternatives: RecommendedLot[];
   v2Degradations: string[];
   listings: ListingSearchItem[] | null;
   startAt: string;
@@ -56,6 +57,7 @@ function initialFormState(): SearchFormState {
     durationMinutes: DEFAULT_DURATION_MINUTES,
     radiusM: 800,
     maxPrice: "",
+    includeUnknownPriceAlternatives: false,
     parkingKind: "both",
   };
 }
@@ -430,10 +432,11 @@ export function SearchPage() {
             duration_minutes: exitTimeFixed ? undefined : durationMinutes,
             radius_m: form.radiusM,
             max_total_agorot: maxTotalAgorot,
+            include_unknown_price_alternatives: maxTotalAgorot !== null && form.includeUnknownPriceAlternatives,
             parking_kind: parkingKind === "both" ? "public" : parkingKind,
             routing_enabled: originAtSearch !== null,
           })
-        : Promise.resolve({ recommendations: [], v2Degradations: [], total_candidates: 0, shortlisted: 0, routing_active: false, generated_at: "", constraint_messages: [], degradation_messages: [] }),
+        : Promise.resolve(null),
       shouldSearchListings
         ? marketplaceApi.searchListings({
             lat: target.lat,
@@ -468,7 +471,8 @@ export function SearchPage() {
 
     const v2Response = lotsRes.status === "fulfilled" ? lotsRes.value : null;
     setResults({
-      recommendations: v2Response ? v2Response.recommendations : null,
+      recommendations: v2Response?.recommendations ?? null,
+      unknownPriceAlternatives: v2Response?.unknown_price_alternatives ?? [],
       v2Degradations: v2Response ? [...v2Response.degradation_messages, ...v2Response.constraint_messages] : [],
       listings: listingsRes.status === "fulfilled" ? listingsRes.value : null,
       startAt,
@@ -481,7 +485,7 @@ export function SearchPage() {
   }
 
   const markers: MapMarker[] = [
-    ...(results?.recommendations ?? []).map((r) => ({
+    ...[...(results?.recommendations ?? []), ...(results?.unknownPriceAlternatives ?? [])].map((r) => ({
       id: `lot:${r.lot_id}`,
       lat: r.lat,
       lon: r.lon,
@@ -654,6 +658,16 @@ export function SearchPage() {
               onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
             />
           </label>
+          {form.parkingKind !== "private" && shekelsToAgorot(form.maxPrice) !== null && (
+            <label className="inline">
+              <input
+                type="checkbox"
+                checked={form.includeUnknownPriceAlternatives}
+                onChange={(e) => setForm((f) => ({ ...f, includeUnknownPriceAlternatives: e.target.checked }))}
+              />
+              {he.search.showUnknownPrices}
+            </label>
+          )}
           <button type="submit" disabled={busy || !confirmedDest}>
             {busy ? he.search.searching : he.search.submit}
           </button>
@@ -754,6 +768,21 @@ export function SearchPage() {
                   onClose={() => setCompareIds([])}
                 />
               )}
+            </section>
+          )}
+          {results.unknownPriceAlternatives.length > 0 && (
+            <section aria-labelledby="unknown-price-heading">
+              <h2 id="unknown-price-heading">{he.search.unknownPricesHeading}</h2>
+              <div className="cards">
+                {results.unknownPriceAlternatives.map((lot) => (
+                  <RecommendedLotCard
+                    key={lot.lot_id}
+                    lot={lot}
+                    selected={selected === `lot:${lot.lot_id}`}
+                    onSelect={() => setSelected(`lot:${lot.lot_id}`)}
+                  />
+                ))}
+              </div>
             </section>
           )}
           {results.arrivalUnconfirmed && (

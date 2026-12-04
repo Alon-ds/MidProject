@@ -181,11 +181,18 @@ class MockServices:
         payload = json.loads(request.content)
         budget = payload.get("max_total_agorot")
         recommendations = []
+        alternatives = []
         for lot in self.lots["lots"]:
             total = lot.get("verified_total_agorot")
-            if budget is not None and (total is None or total > budget):
-                continue
-            recommendations.append(
+            bucket = recommendations
+            if budget is not None:
+                if total is not None and total > budget:
+                    continue
+                if total is None:
+                    if not payload.get("include_unknown_price_alternatives"):
+                        continue
+                    bucket = alternatives
+            bucket.append(
                 {
                     "lot_id": lot["id"],
                     "name": lot["name"],
@@ -222,6 +229,7 @@ class MockServices:
             200,
             json={
                 "recommendations": recommendations,
+                "unknown_price_alternatives": alternatives,
                 "total_candidates": len(self.lots["lots"]),
                 "shortlisted": len(self.lots["lots"]),
                 "routing_active": False,

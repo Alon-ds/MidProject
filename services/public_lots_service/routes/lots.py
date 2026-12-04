@@ -361,21 +361,23 @@ async def search_v2(
             replace(c, total_cost_agorot=price.total_agorot, cost_status=price.status.value)
         )
 
-    # 8. Re-apply budget constraint now that we have per-candidate prices.
+    # Keep the budget strict even when the driver asks to see unknown prices.
+    unknown_prices: list[_CandidateV2] = []
     if body.max_total_agorot is not None:
         budget_result = ranking_v2.apply_hard_constraints(
             priced, max_total_agorot=body.max_total_agorot
         )
-        for _, reason in budget_result.removed:
+        for candidate, reason in budget_result.removed:
             constraint_messages.append(reason)
+            if (
+                body.include_unknown_price_alternatives
+                and candidate.cost_status == PriceStatus.unavailable
+                and candidate.status != LotStatus.CLOSED
+            ):
+                unknown_prices.append(candidate)
         priced = budget_result.passed
 
-    # 9. Rank and take top 3.
-    ranked = ranking_v2.rank(priced, radius_m=body.radius_m)
-    top3 = ranked[:3]
-
-    recommendations: list[RecommendedLotSchema] = []
-    for sc in top3:
+    def recommendation(sc: ranking_v2.ScoredCandidate) -> RecommendedLotSchema:
         c = sc.candidate
         lot = lot_lookup[c.lot_id]
 
@@ -384,54 +386,56 @@ async def search_v2(
         if drive_arrival is not None and c.walk_seconds is not None:
             dest_arrival = drive_arrival + _td(seconds=c.walk_seconds)
 
-        recommendations.append(
-            RecommendedLotSchema(
-                lot_id=lot.id,
-                name=lot.name,
-                lat=lot.lat,
-                lon=lot.lon,
-                address=lot.address,
-                parking_arrival_at=drive_arrival,
-                destination_arrival_at=dest_arrival,
-                driving=JourneyLegSchema(
-                    duration_seconds=c.drive_seconds,
-                    status=RouteStatus.exact
-                    if c.drive_seconds is not None
-                    else RouteStatus.unavailable,
-                    provider="amazon_location_routes_v2" if c.drive_seconds is not None else None,
-                ),
-                walking=JourneyLegSchema(
-                    duration_seconds=c.walk_seconds,
-                    status=RouteStatus.exact
-                    if c.walk_seconds is not None
-                    else RouteStatus.unavailable,
-                    provider="amazon_location_routes_v2" if c.walk_seconds is not None else None,
-                ),
-                price=prices[c.lot_id],
-                availability=AvailabilityEvidenceSchema(
-                    tier=_lot_status_to_tier(c.status),
-                    source=_availability_source(c.source),
-                    is_stale=c.is_stale,
-                    freshness_minutes=c.freshness_minutes,
-                    confidence=c.confidence,
-                ),
-                distance_m=c.distance_m,
-                ranking=RankingExplanationSchema(
-                    score=sc.score,
-                    availability_score=sc.availability_score,
-                    price_score=sc.price_score,
-                    drive_score=sc.drive_score,
-                    walk_score=sc.walk_score,
-                    distance_score=sc.distance_score,
-                    reasons=sc.reasons,
-                    missing=sc.missing,
-                    limitations=sc.limitations,
-                ),
-            )
+        return RecommendedLotSchema(
+            lot_id=lot.id,
+            name=lot.name,
+            lat=lot.lat,
+            lon=lot.lon,
+            address=lot.address,
+            parking_arrival_at=drive_arrival,
+            destination_arrival_at=dest_arrival,
+            driving=JourneyLegSchema(
+                duration_seconds=c.drive_seconds,
+                status=RouteStatus.exact
+                if c.drive_seconds is not None
+                else RouteStatus.unavailable,
+                provider="amazon_location_routes_v2" if c.drive_seconds is not None else None,
+            ),
+            walking=JourneyLegSchema(
+                duration_seconds=c.walk_seconds,
+                status=RouteStatus.exact if c.walk_seconds is not None else RouteStatus.unavailable,
+                provider="amazon_location_routes_v2" if c.walk_seconds is not None else None,
+            ),
+            price=prices[c.lot_id],
+            availability=AvailabilityEvidenceSchema(
+                tier=_lot_status_to_tier(c.status),
+                source=_availability_source(c.source),
+                is_stale=c.is_stale,
+                freshness_minutes=c.freshness_minutes,
+                confidence=c.confidence,
+            ),
+            distance_m=c.distance_m,
+            ranking=RankingExplanationSchema(
+                score=sc.score,
+                availability_score=sc.availability_score,
+                price_score=sc.price_score,
+                drive_score=sc.drive_score,
+                walk_score=sc.walk_score,
+                distance_score=sc.distance_score,
+                reasons=sc.reasons,
+                missing=sc.missing,
+                limitations=sc.limitations,
+            ),
         )
 
     return SearchResponseV2(
-        recommendations=recommendations,
+        recommendations=[
+            recommendation(item) for item in ranking_v2.rank(priced, radius_m=body.radius_m)[:3]
+        ],
+        unknown_price_alternatives=[
+            recommendation(item)
+            for item in ranking_v2.rank(unknown_prices, radius_m=body.radius_m)[:3]
+        ],
         total_candidates=total_candidates,
         shortlisted=len(shortlist),
         routing_active=routing_active,

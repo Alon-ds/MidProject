@@ -231,3 +231,26 @@ async def test_price_quote_treats_placeholder_tariffs_as_unavailable(
     assert quote.json()["calculation_status"] == "unavailable"
     assert quote.json()["total_agorot"] is None
     assert quote.json()["billing_policy"] is None
+
+
+async def test_unknown_price_alternatives_require_opt_in_and_do_not_include_over_budget(
+    search: Search,
+    db_session: AsyncSession,
+    verified_tariffs: Callable[[int], None],
+) -> None:
+    verified_tariffs(2000)
+    await lot(db_session, 20.0)
+    await add_lot(db_session, "unknown-price", CENTER[0], CENTER[1], tariff_day=0.0)
+    await db_session.commit()
+
+    strict = (await search(**stay(), max_total_agorot=0)).json()
+    alternatives = (
+        await search(**stay(), max_total_agorot=0, include_unknown_price_alternatives=True)
+    ).json()
+
+    assert strict["unknown_price_alternatives"] == strict["recommendations"] == []
+    assert alternatives["recommendations"] == []
+    (unknown,) = alternatives["unknown_price_alternatives"]
+    assert unknown["lot_id"] == "unknown-price"
+    assert unknown["price"]["status"] == "unavailable"
+    assert unknown["price"]["total_agorot"] is None

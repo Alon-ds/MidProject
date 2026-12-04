@@ -77,6 +77,7 @@ class SearchRequestV2(BaseModel):
 
     # Constraints
     max_total_agorot: int | None = Field(default=None, ge=0)
+    include_unknown_price_alternatives: bool = False
     parking_kind: ParkingKind = ParkingKind.both
 
     # Provider flags
@@ -192,6 +193,7 @@ class RecommendedLotSchema(BaseModel):
 
 class SearchResponseV2(BaseModel):
     recommendations: list[RecommendedLotSchema]  # up to 3
+    unknown_price_alternatives: list[RecommendedLotSchema] = Field(default_factory=list)
     total_candidates: int
     shortlisted: int
     routing_active: bool

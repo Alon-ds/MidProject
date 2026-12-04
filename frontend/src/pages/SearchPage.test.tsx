@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -238,6 +238,33 @@ describe("SearchPage redesigned form", () => {
   function enterArrival() {
     fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "2026-12-02T16:45" } });
   }
+
+  it("only asks for unknown-price alternatives after the driver opts in", async () => {
+    const user = userEvent.setup();
+    renderSearchPage();
+    await pickDestination(user);
+    expect(screen.queryByRole("checkbox", { name: he.search.showUnknownPrices })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("spinbutton", { name: he.search.maxPrice }), "0");
+    const preference = screen.getByRole("checkbox", { name: he.search.showUnknownPrices });
+    expect(preference).not.toBeChecked();
+    await user.click(preference);
+    searchV2Spy.mockResolvedValue({
+      ...makeV2Response(),
+      unknown_price_alternatives: [makeRecommendedLot("alternative")],
+    });
+
+    await user.click(screen.getByRole("button", { name: he.search.submit }));
+
+    expect(searchV2Spy).toHaveBeenCalledWith(expect.objectContaining({
+      max_total_agorot: 0,
+      include_unknown_price_alternatives: true,
+    }));
+    const alternatives = await screen.findByRole("region", { name: he.search.unknownPricesHeading });
+    expect(within(alternatives).getByText("Lot alternative")).toBeInTheDocument();
+    expect(within(alternatives).getByText(he.lot.unknownCost)).toBeInTheDocument();
+    expect(screen.getByText(he.search.noRecommendations)).toBeInTheDocument();
+  });
+
 
   it("passes vehicle_type=car to the marketplace API", async () => {
     const user = userEvent.setup();

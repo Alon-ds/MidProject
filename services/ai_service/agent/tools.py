@@ -216,6 +216,7 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         end_at: str,
         radius_m: int = 800,
         max_price: float | None = None,
+        include_unknown_price_alternatives: bool = False,
     ) -> ToolOutput:
         start, end = _time_range(start_at, end_at)
         radius_m = max(50, min(radius_m, MAX_RADIUS_M))
@@ -229,6 +230,9 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
                 arrival_at=start,
                 exit_at=end,
                 max_total_agorot=int(budget * 100) if budget is not None else None,
+                include_unknown_price_alternatives=(
+                    budget is not None and include_unknown_price_alternatives
+                ),
                 parking_kind=ParkingKind.public,
                 routing_enabled=False,
             )
@@ -246,6 +250,7 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
 
         failures: list[str] = []
         lots: list[RecommendedLotSchema] = []
+        alternatives: list[RecommendedLotSchema] = []
         listings: list[dict[str, Any]] = []
         try:
             data = await api.request(
@@ -255,7 +260,10 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
                 "/v1/lots/search/v2",
                 json=lot_request.model_dump(mode="json", exclude_none=True),
             )
-            lots = SearchResponseV2.model_validate(data).recommendations
+            public_search = SearchResponseV2.model_validate(data)
+            lots = public_search.recommendations
+            if lot_request.include_unknown_price_alternatives:
+                alternatives = public_search.unknown_price_alternatives
         except ToolError as exc:
             failures.append(
                 f"\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05e6\u05d9\u05d1\u05d5\u05e8\u05d9\u05d9\u05dd: {exc} (\u05dc\u05d0 \u05d6\u05de\u05d9\u05df, \u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05e0\u05d9\u05dd \u05e2\u05dc\u05d9\u05d4\u05dd)"
@@ -292,6 +300,10 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
         footer = (["\u05d4\u05e2\u05e8\u05d4: " + " ".join(failures)] if failures else []) + [
             "\u05d6\u05de\u05d9\u05e0\u05d5\u05ea \u05de\u05d5\u05e6\u05d2\u05ea \u05e8\u05e7 \u05db\u05e4\u05d9 \u05e9\u05de\u05d5\u05e4\u05d9\u05e2\u05d4 \u05dc\u05e2\u05d9\u05dc; \u05d0\u05d9\u05df \u05dc\u05e9\u05e2\u05e8 \u05d6\u05de\u05d9\u05e0\u05d5\u05ea \u05e2\u05d1\u05d5\u05e8 '\u05d0\u05d9\u05df \u05e0\u05ea\u05d5\u05df \u05d6\u05de\u05d9\u05e0\u05d5\u05ea'."
         ]
+        if alternatives:
+            lines.append("Parking alternatives with prices unavailable for budget verification:")
+            lines.extend(_lot_line(index, lot) for index, lot in enumerate(alternatives, start=1))
+            sources.extend(f"lot:{lot.lot_id}" for lot in alternatives)
         return "\n".join([header, *lines, *footer]), {"sources": sources}
 
     async def get_tariff_rules(lot_id: str) -> ToolOutput:
@@ -434,7 +446,8 @@ def build_tools(ctx: AgentContext) -> dict[str, StructuredTool]:
             + places
             + "). "
             "radius_m: \u05e8\u05d3\u05d9\u05d5\u05e1 \u05d1\u05de\u05d8\u05e8\u05d9\u05dd. start_at/end_at: \u05d6\u05de\u05e0\u05d9\u05dd \u05d1-ISO 8601 (\u05e9\u05e2\u05d5\u05df \u05d9\u05e9\u05e8\u05d0\u05dc). "
-            "max_price: \u05ea\u05e7\u05e8\u05ea \u05de\u05d7\u05d9\u05e8 \u05d0\u05d5\u05e4\u05e6\u05d9\u05d5\u05e0\u05dc\u05d9\u05ea.",
+            "include_unknown_price_alternatives: true only if the user explicitly asks to see them. "
+            "max_price is the total stay budget in ILS. max_price: \u05ea\u05e7\u05e8\u05ea \u05de\u05d7\u05d9\u05e8 \u05d0\u05d5\u05e4\u05e6\u05d9\u05d5\u05e0\u05dc\u05d9\u05ea.",
         ),
         (
             get_tariff_rules,
