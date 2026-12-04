@@ -206,3 +206,31 @@ test("profile logout clears the session and redirects to login", async ({ page }
   await expect(page).toHaveURL(/login/);
   expect(await page.evaluate((key) => localStorage.getItem(key), tokenKey)).toBeNull();
 });
+
+test("refresh recovers the existing quote and confirmation key after a lost response", async ({ page }) => {
+  let newQuotes = 0;
+  await page.route("**/api/marketplace/v1/quotes", (route) => {
+    newQuotes += 1;
+    return route.fulfill({ status: 201, json: quote });
+  });
+  await page.route(`**/api/marketplace/v1/quotes/${quoteId}`, (route) =>
+    route.fulfill({ json: { ...quote, expires_at: "2000-01-01T00:00:00Z" } }));
+  const keys: string[] = [];
+  await page.route("**/api/marketplace/v1/bookings", (route) => {
+    keys.push(route.request().postDataJSON().idempotency_key);
+    return keys.length === 1
+      ? route.abort("connectionreset")
+      : route.fulfill({ status: 200, json: booking });
+  });
+
+  await openQuote(page);
+  await page.getByRole("button", { name: he.booking.confirm }).click();
+  await expect(page.getByRole("button", { name: he.booking.retryConfirm })).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: he.booking.retryConfirm }).click();
+
+  await expect(page.getByRole("heading", { name: he.booking.confirmed })).toBeVisible();
+  expect(newQuotes).toBe(1);
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
