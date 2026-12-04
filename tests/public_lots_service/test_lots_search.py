@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
+import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,11 @@ from services.shared.models import LotStatus, OccupancySnapshot, PublicLot
 from tests.public_lots_service.conftest import CENTER, add_lot, add_snapshot
 
 SEARCH = "/v1/lots/search"
+
+
+@pytest.fixture(autouse=True)
+def enable_forecast_for_historical_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "PUBLIC_LOT_FORECASTS_ENABLED", True)
 
 
 async def test_search_returns_lots_within_radius(authed_client: httpx.AsyncClient, seeded_lots):

@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -124,6 +125,38 @@ async def test_partial_update_keeps_other_fields(
     body = resp.json()
     assert body["access_type"] == "gate_code"
     assert len(body["availability_windows"]) == 1
+
+
+async def test_availability_update_cannot_remove_confirmed_booking_coverage(
+    authed_host_client: httpx.AsyncClient,
+    authed_client: httpx.AsyncClient,
+    listing: Listing,
+) -> None:
+    start = at(10)
+    end = at(12)
+    quote = await authed_client.post(
+        "/v1/quotes",
+        json={"listing_id": str(listing.id), "start_at": iso(start), "end_at": iso(end)},
+    )
+    assert quote.status_code == 201, quote.text
+    booking = await authed_client.post(
+        "/v1/bookings",
+        json={"quote_id": quote.json()["id"], "idempotency_key": "reserve-before-edit"},
+    )
+    assert booking.status_code == 201, booking.text
+
+    changed_window = {
+        "start_at": iso(start + timedelta(hours=3)),
+        "end_at": iso(end + timedelta(hours=3)),
+        "package_type": "hourly",
+        "price": 15.0,
+    }
+    update = await authed_host_client.put(
+        f"/v1/listings/{listing.id}", json={"availability_windows": [changed_window]}
+    )
+
+    assert update.status_code == 409
+    assert update.json()["error"]["code"] == "AVAILABILITY_CONFLICT"
 
 
 async def test_edit_listing_by_other_host_forbidden(

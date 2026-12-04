@@ -1,16 +1,14 @@
 """Authenticated route estimate endpoint."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-import boto3
-from botocore.config import Config
 from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, Field
 
-from services.public_lots_service.services.navigation_provider import driving_eta
+from services.public_lots_service.routes.lots import require_internal_key
+from services.public_lots_service.services.routing_policy import routing_policy
 from services.shared.auth import get_current_user
-from services.shared.config import settings
 from services.shared.models import User
 
 router = APIRouter(prefix="/v1/navigation", tags=["navigation"])
@@ -36,20 +34,23 @@ class RouteEstimate(BaseModel):
 
 @router.post("/driving-eta")
 async def estimate_route(
-    request: RouteRequest, _user: Annotated[User, Depends(get_current_user)]
+    request: RouteRequest, user: Annotated[User, Depends(get_current_user)]
 ) -> RouteEstimate:
-    departure = request.departure_at or datetime.now(UTC)
-    client = boto3.client(
-        "geo-routes",
-        region_name=settings.AWS_REGION,
-        config=Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
-    )
-    seconds, arrival = await driving_eta(
-        client,
+    departure = (request.departure_at or datetime.now(UTC)).astimezone(UTC)
+    seconds = await routing_policy.drive(
+        user.id,
         (request.origin.lat, request.origin.lon),
         (request.destination.lat, request.destination.lon),
         departure,
     )
     return RouteEstimate(
-        departure_at=departure.astimezone(UTC), arrival_at=arrival, duration_seconds=seconds
+        departure_at=departure,
+        arrival_at=departure + timedelta(seconds=seconds),
+        duration_seconds=seconds,
     )
+
+
+@router.get("/usage", dependencies=[Depends(require_internal_key)])
+async def provider_usage() -> dict[str, object]:
+    """Provider call counters of this process only."""
+    return routing_policy.usage()
