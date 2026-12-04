@@ -7,10 +7,17 @@ from services.shared.ranking import (
     W_DISTANCE,
     W_PREFERENCE,
     W_PRICE,
+    PreferenceProfile,
+    RankingExplanation,
+    SearchConstraints,
+    UncertaintyFlag,
+    apply_constraints,
     availability,
+    explain,
     price_norm,
     rank,
     score,
+    uncertainty_flags,
 )
 
 __all__ = [
@@ -22,8 +29,15 @@ __all__ = [
     "W_DISTANCE",
     "W_PREFERENCE",
     "W_PRICE",
+    "PreferenceProfile",
+    "RankingExplanation",
+    "SearchConstraints",
+    "UncertaintyFlag",
+    "apply_constraints",
     "availability",
+    "explain",
     "price_norm",
     "rank",
     "score",
+    "uncertainty_flags",
 ]
