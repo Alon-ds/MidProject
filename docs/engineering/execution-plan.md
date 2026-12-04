@@ -121,3 +121,11 @@
 | Routing before pricing (INT-013) | Correct semantics: parking arrival time determines which tariff period applies. For now all tariffs are unverified so the difference is structural; it matters when verified tariffs arrive. |
 | Semaphore(4) not Semaphore(SHORTLIST_CAP) (INT-015) | 4 is a conservative limit that prevents AWS rate-limit errors under concurrent user load while allowing most shortlists to route in one batch. Configurable via constant. |
 | No IP geolocation (RANK-003) | Accuracy is too low for meaningful routing (city-level only). Degrade to distance-only search rather than fabricate routing from an inaccurate origin. |
+
+## Master integration checkpoint, December 4, 2026
+
+The canonical draft is [PR #72](https://github.com/Alon-ds/just4park/pull/72).
+Historical statuses above refer to their original branches. The current evidence
+and open work are in the [release handoff](release-readiness-2026-12-04.md) and
+[open PR reconciliation](pr-reconciliation-2026-12-04.md). [Issue #59](https://github.com/Alon-ds/just4park/issues/59)
+carries the latest exact commit and CI run links.
