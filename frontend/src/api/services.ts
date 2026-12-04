@@ -15,6 +15,7 @@ import type {
   ListingCreate,
   ListingSearchItem,
   ListingState,
+  ListingUpdate,
   LotSearchResult,
   Quote,
   Routine,
@@ -108,6 +109,8 @@ export const marketplaceApi = {
     http.get<Listing[]>(`${API.marketplace}/v1/listings/mine`).then((r) => r.data),
   createListing: (body: ListingCreate) =>
     http.post<Listing>(`${API.marketplace}/v1/listings`, body).then((r) => r.data),
+  updateListing: (id: string, body: ListingUpdate) =>
+    http.put<Listing>(`${API.marketplace}/v1/listings/${id}`, body).then((r) => r.data),
   setListingState: (id: string, state: ListingState) =>
     http.put<Listing>(`${API.marketplace}/v1/listings/${id}`, { state }).then((r) => r.data),
   createQuote: (listing_id: string, start_at: string, end_at: string) =>

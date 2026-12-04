@@ -94,10 +94,19 @@ export interface Listing {
 export interface ListingCreate {
   lat: number;
   lon: number;
+  city?: string;
   access_type: string;
   parking_right_type: string;
   rental_eligibility: string;
+  vehicle_limits?: Record<string, unknown> | null;
   availability_windows: AvailabilityWindowCreate[];
+}
+
+export interface ListingUpdate {
+  access_type?: string;
+  state?: ListingState;
+  vehicle_limits?: Record<string, unknown> | null;
+  availability_windows?: AvailabilityWindowCreate[];
 }
 
 export interface Quote {
