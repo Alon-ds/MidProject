@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- English-only source text; Hebrew only via `he.ts` Unicode escapes — verify with `grep -rn $'א' frontend/src --include="*.tsx" --include="*.ts" --exclude-dir=i18n`
+- English-only source text; Hebrew only via `he.ts` Unicode escapes — verify with `rg -n --pcre2 '[\x{0590}-\x{05FF}]' frontend/src -g '*.tsx' -g '*.ts' --exclude-dir=i18n`
 - RTL layout via existing CSS; no new CSS framework
 - `ruff format . && ruff check .` must be clean before every commit
 - `mypy` must be clean on modified Python files
@@ -28,7 +28,7 @@
 - **Manual arrival override is never overwritten by auto-calculation** — once the user edits the arrival field directly, recalculating travel time must not replace the value. Task 4 owns this; its test must set auto-ETA, then manually edit arrival, then trigger a "recalculate" action and assert the manual value survives.
 - **Vehicle-type filter is forwarded to both lots and listings search** — `VehicleTypeSelect` state must reach both `lotsApi.search` and `marketplaceApi.searchListings`. Task 5's integration test must assert both API calls carry `vehicle_type`.
 - **Departure after exit time is rejected before search** — if `exitAt <= departureAt` or `arrivalAt >= exitAt`, the form must show an error without calling any API. Task 5 owns this validation test.
-- **PLACES suggestions are case-insensitive and match partial Hebrew strings** — `filterPlaces("דיזנ")` must return Dizengoff Square. Task 2 owns this; its test covers Hebrew substring matching.
+- **PLACES suggestions are case-insensitive and match partial Hebrew strings** — `filterPlaces("\u05d3\u05d9\u05d6\u05e0")` must return Dizengoff Square. Task 2 owns this; its test covers Hebrew substring matching.
 - **PriceQuoteContract cross-midnight correctness** — `arrival_at` on Friday evening with `exit_at` Saturday morning must produce a `PriceQuote` with `spans_midnight: true`. Task 7 owns this test on the Python schema.
 
 ---
@@ -248,7 +248,7 @@ import { filterPlaces } from "./places";
 
 describe("filterPlaces", () => {
   it("matches Hebrew substring case-insensitively", () => {
-    const results = filterPlaces("דיזנ"); // "דיזנ"
+    const results = filterPlaces("\u05d3\u05d9\u05d6\u05e0"); // "\u05d3\u05d9\u05d6\u05e0"
     expect(results.some((p) => p.id === "dizengoff")).toBe(true);
   });
 
@@ -291,18 +291,18 @@ describe("AddressInput", () => {
   it("shows dropdown suggestions when user types a known place substring", async () => {
     const user = userEvent.setup();
     render(<AddressInput value="" onChange={vi.fn()} />);
-    await user.type(screen.getByRole("combobox"), "דיזנ");
-    expect(screen.getByText(/דיזנגוף/)).toBeInTheDocument();
+    await user.type(screen.getByRole("combobox"), "\u05d3\u05d9\u05d6\u05e0");
+    expect(screen.getByText(/\u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3/)).toBeInTheDocument();
   });
 
   it("calls onChange with coords when suggestion is selected", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<AddressInput value="" onChange={onChange} />);
-    await user.type(screen.getByRole("combobox"), "דיזנ");
-    await user.click(screen.getByText(/דיזנגוף/));
+    await user.type(screen.getByRole("combobox"), "\u05d3\u05d9\u05d6\u05e0");
+    await user.click(screen.getByText(/\u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3/));
     expect(onChange).toHaveBeenCalledWith(
-      expect.stringContaining("דיזנגוף"),
+      expect.stringContaining("\u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3"),
       { lat: 32.0777, lon: 34.7745 },
     );
   });
@@ -310,7 +310,7 @@ describe("AddressInput", () => {
   it("calls onChange with null coords when user clears the field", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<AddressInput value="כיכר דיזנגוף" onChange={onChange} />);
+    render(<AddressInput value="\u05db\u05d9\u05db\u05e8 \u05d3\u05d9\u05d6\u05e0\u05d2\u05d5\u05e3" onChange={onChange} />);
     await user.clear(screen.getByRole("combobox"));
     expect(onChange).toHaveBeenCalledWith("", null);
   });
@@ -364,17 +364,17 @@ git commit -m "feat(search): AddressInput with PLACES suggestions and filterPlac
 New i18n entries to add to `he.ts`:
 ```typescript
 vehicleType: {
-  label: "סוג רכב",
-  car: "רכב",
-  motorcycle: "אופנוע",
-  suv: "ג'יפ",
-  truck: "משאית",
+  label: "\u05e1\u05d5\u05d2 \u05e8\u05db\u05d1",
+  car: "\u05e8\u05db\u05d1",
+  motorcycle: "\u05d0\u05d5\u05e4\u05e0\u05d5\u05e2",
+  suv: "\u05d2'\u05d9\u05e4",
+  truck: "\u05de\u05e9\u05d0\u05d9\u05ea",
 },
 parkingKind: {
-  label: "סוג חניה",
-  public: "ציבורי",
-  private: "פרטי",
-  both: "הכל",
+  label: "\u05e1\u05d5\u05d2 \u05d7\u05e0\u05d9\u05d4",
+  public: "\u05e6\u05d9\u05d1\u05d5\u05e8\u05d9",
+  private: "\u05e4\u05e8\u05d8\u05d9",
+  both: "\u05d4\u05db\u05dc",
 },
 ```
 
@@ -450,12 +450,12 @@ git commit -m "feat(search): VehicleTypeSelect component with car/motorcycle/SUV
 New i18n entries:
 ```typescript
 arrivalTime: {
-  departure: "שעת יציאה",
-  arrival: "שעת הגעה לחניון",
-  exit: "שעת עזיבה מוערכת",
-  autoHint: "מחושב אוטומטית",
-  manualOverride: "ערוך ידנית",
-  restoreAuto: "חזור לחישוב אוטומטי",
+  departure: "\u05e9\u05e2\u05ea \u05d9\u05e6\u05d9\u05d0\u05d4",
+  arrival: "\u05e9\u05e2\u05ea \u05d4\u05d2\u05e2\u05d4 \u05dc\u05d7\u05e0\u05d9\u05d5\u05df",
+  exit: "\u05e9\u05e2\u05ea \u05e2\u05d6\u05d9\u05d1\u05d4 \u05de\u05d5\u05e2\u05e8\u05db\u05ea",
+  autoHint: "\u05de\u05d7\u05d5\u05e9\u05d1 \u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9\u05ea",
+  manualOverride: "\u05e2\u05e8\u05d5\u05da \u05d9\u05d3\u05e0\u05d9\u05ea",
+  restoreAuto: "\u05d7\u05d6\u05d5\u05e8 \u05dc\u05d7\u05d9\u05e9\u05d5\u05d1 \u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9",
 },
 ```
 
@@ -501,7 +501,7 @@ describe("ArrivalTimeField", () => {
   it("shows auto-calculated arrival with hint label when not manual", () => {
     render(<ArrivalTimeField {...BASE_PROPS} />);
     expect(screen.getByTestId("arrival-hint")).toHaveTextContent(
-      /אוטומטי/,
+      /\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9/,
     );
   });
 
@@ -509,7 +509,7 @@ describe("ArrivalTimeField", () => {
     const user = userEvent.setup();
     const onArrivalChange = vi.fn();
     render(<ArrivalTimeField {...BASE_PROPS} onArrivalChange={onArrivalChange} />);
-    const input = screen.getByLabelText(/שעת הגעה/);
+    const input = screen.getByLabelText(/\u05e9\u05e2\u05ea \u05d4\u05d2\u05e2\u05d4/);
     await user.clear(input);
     await user.type(input, "2026-12-02T17:00");
     expect(onArrivalChange).toHaveBeenLastCalledWith(expect.any(String), true);
@@ -519,7 +519,7 @@ describe("ArrivalTimeField", () => {
     const user = userEvent.setup();
     const onArrivalChange = vi.fn();
     render(<ArrivalTimeField {...BASE_PROPS} arrivalIsManual={true} onArrivalChange={onArrivalChange} />);
-    const btn = screen.getByRole("button", { name: /אוטומטי/ });
+    const btn = screen.getByRole("button", { name: /\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9/ });
     await user.click(btn);
     expect(onArrivalChange).toHaveBeenCalledWith(BASE_PROPS.arrivalAt, false);
   });
@@ -527,7 +527,7 @@ describe("ArrivalTimeField", () => {
   it("auto ETA update does not overwrite a manual arrival", () => {
     const { rerender } = render(<ArrivalTimeField {...BASE_PROPS} arrivalIsManual={true} />);
     rerender(<ArrivalTimeField {...BASE_PROPS} arrivalIsManual={true} etaSeconds={9999} />);
-    const input = screen.getByLabelText(/שעת הגעה/);
+    const input = screen.getByLabelText(/\u05e9\u05e2\u05ea \u05d4\u05d2\u05e2\u05d4/);
     // Value should remain the original manual value, not recalculated from etaSeconds
     expect((input as HTMLInputElement).value).toBe("2026-12-02T16:30");
   });
@@ -578,11 +578,11 @@ New i18n entries:
 ```typescript
 search: {
   ...existing,
-  departure: "שעת יציאה",
-  parkingKind: "סוג חניה",
-  topLotsHeading: "חניונים מומלצים",
-  exitTimeBeforeArrival: "שעת היציאה חייבת להיות אחרי שעת הגעה.",
-  addressPlaceholder: "הכנס כתובת או שם מקום",
+  departure: "\u05e9\u05e2\u05ea \u05d9\u05e6\u05d9\u05d0\u05d4",
+  parkingKind: "\u05e1\u05d5\u05d2 \u05d7\u05e0\u05d9\u05d4",
+  topLotsHeading: "\u05d7\u05e0\u05d9\u05d5\u05e0\u05d9\u05dd \u05de\u05d5\u05de\u05dc\u05e6\u05d9\u05dd",
+  exitTimeBeforeArrival: "\u05e9\u05e2\u05ea \u05d4\u05d9\u05e6\u05d9\u05d0\u05d4 \u05d7\u05d9\u05d9\u05d1\u05ea \u05dc\u05d4\u05d9\u05d5\u05ea \u05d0\u05d7\u05e8\u05d9 \u05e9\u05e2\u05ea \u05d4\u05d2\u05e2\u05d4.",
+  addressPlaceholder: "\u05d4\u05db\u05e0\u05e1 \u05db\u05ea\u05d5\u05d1\u05ea \u05d0\u05d5 \u05e9\u05dd \u05de\u05e7\u05d5\u05dd",
 },
 ```
 
@@ -634,11 +634,11 @@ describe("SearchPage redesigned form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     // Set exit time earlier than the default arrival
-    const exitInput = screen.getByLabelText(/שעת עזיבה/);
+    const exitInput = screen.getByLabelText(/\u05e9\u05e2\u05ea \u05e2\u05d6\u05d9\u05d1\u05d4/);
     await user.clear(exitInput);
     await user.type(exitInput, "2026-12-02T14:00");
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/חייבת להיות אחרי/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/\u05d7\u05d9\u05d9\u05d1\u05ea \u05dc\u05d4\u05d9\u05d5\u05ea \u05d0\u05d7\u05e8\u05d9/);
     expect(lotsSearch).not.toHaveBeenCalled();
   });
 
@@ -698,8 +698,8 @@ Expected: all PASS.
 - [ ] **Step 7: Run Hebrew literal check**
 
 ```bash
-grep -rn $'א' frontend/src --include="*.tsx" --include="*.ts" \
-  --exclude-dir=i18n --exclude="*.test.*"
+rg -n --pcre2 '[\x{0590}-\x{05FF}]' frontend/src -g '*.tsx' -g '*.ts' \
+  -g '!**/i18n/**' -g '!*.test.*'
 ```
 Expected: no output (all Hebrew via `he.*`).
 
@@ -960,8 +960,8 @@ Expected: no errors.
 - [ ] **Step 4: Run Hebrew literal check on all source**
 
 ```bash
-grep -rn $'א' frontend/src --include="*.tsx" --include="*.ts" \
-  --exclude-dir=i18n --exclude="*.test.*"
+rg -n --pcre2 '[\x{0590}-\x{05FF}]' frontend/src -g '*.tsx' -g '*.ts' \
+  -g '!**/i18n/**' -g '!*.test.*'
 ```
 Expected: no output.
 

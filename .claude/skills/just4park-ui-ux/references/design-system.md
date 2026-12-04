@@ -59,9 +59,9 @@ Minimum touch target: **44px** height for all interactive elements.
 
 | Status | Class | Color |
 |---|---|---|
-| Available / פנוי | `.status-AVAILABLE` | `--green` |
-| Limited / מקומות מעטים | `.status-LIMITED` | `--yellow` |
-| Full / מלא | `.status-FULL` | `--red` |
+| Available / \u05e4\u05e0\u05d5\u05d9 | `.status-AVAILABLE` | `--green` |
+| Limited / \u05de\u05e7\u05d5\u05de\u05d5\u05ea \u05de\u05e2\u05d8\u05d9\u05dd | `.status-LIMITED` | `--yellow` |
+| Full / \u05de\u05dc\u05d0 | `.status-FULL` | `--red` |
 | Closed / Unknown | `.status-CLOSED`, `.status-UNKNOWN` | `--grey` |
 | Private listing | `.badge.private` | `--blue` |
 | Sample data | `.badge.sample` | `--grey` |

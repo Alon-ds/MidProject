@@ -66,7 +66,7 @@ interface AvailabilityEvidence {
 
 - `total_agorot / 100` → ILS string with 2 decimal places, prefixed `₪`.
 - `total_agorot === null` → show `he.lot.unknownCost`, never `₪0.00`.
-- `total_agorot === 0` AND `status === "exact"` → show `חינם`.
+- `total_agorot === 0` AND `status === "exact"` → show `\u05d7\u05d9\u05e0\u05dd`.
 - `status === "unavailable"` → show `he.lot.unknownCost`.
 
 ## Time display rules
@@ -82,7 +82,7 @@ interface AvailabilityEvidence {
 interface OriginCoords {
   lat: number;
   lon: number;
-  label: string; // display label, e.g. address or "מיקום נוכחי"
+  label: string; // display label, e.g. address or "\u05de\u05d9\u05e7\u05d5\u05dd \u05e0\u05d5\u05db\u05d7\u05d9"
   source: "gps" | "manual" | "saved" | "map_pin" | "ip";
 }
 ```

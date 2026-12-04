@@ -29,12 +29,12 @@ Run this checklist in Loop 3 (functional validation) for every screen.
 ### Results
 - [ ] Public lots: at most 3 shown.
 - [ ] Lot card: name, status badge, address (if present), distances, times, price.
-- [ ] Price: `₪X.XX` when known; `מחיר לא ידוע` when unknown; `חינם` when 0+exact.
+- [ ] Price: `₪X.XX` when known; `\u05de\u05d7\u05d9\u05e8 \u05dc\u05d0 \u05d9\u05d3\u05d5\u05e2` when unknown; `\u05d7\u05d9\u05e0\u05dd` when 0+exact.
 - [ ] Stale data: warning shown when `is_stale === true`.
 - [ ] Source labels: live/forecast/sample/none shown appropriately.
 - [ ] Map marker click: selects matching lot/listing card (and vice versa).
-- [ ] "הצג תעריפים" button: toggles tariff info; shows "אין מידע" if unavailable.
-- [ ] "נווט לחניון" link: opens navigation to lot coordinates in new tab.
+- [ ] "\u05d4\u05e6\u05d2 \u05ea\u05e2\u05e8\u05d9\u05e4\u05d9\u05dd" button: toggles tariff info; shows "\u05d0\u05d9\u05df \u05de\u05d9\u05d3\u05e2" if unavailable.
+- [ ] "\u05e0\u05d5\u05d5\u05d8 \u05dc\u05d7\u05e0\u05d9\u05d5\u05df" link: opens navigation to lot coordinates in new tab.
 - [ ] Private listings: shown in separate section; hidden when parkingKind=public.
 - [ ] Partial failure: warning shown, successful source still rendered.
 - [ ] Total failure: error alert shown, no fabricated results.
@@ -47,11 +47,11 @@ Run this checklist in Loop 3 (functional validation) for every screen.
 - [ ] Extraction: all 11 fields shown with values, confidence, uncertain badge.
 - [ ] Missing required fields highlighted visually.
 - [ ] User can edit any extracted field; edits not overwritten by late response.
-- [ ] "אשר פרטים" blocked if required fields missing/uncertain and unconfirmed.
-- [ ] Draft step: "צור נוסח" calls API and shows loading.
-- [ ] Draft: placeholders highlighted; "שמור שינויים" saves edits.
-- [ ] Draft: "אני מאשר את הנוסח" enables send step.
-- [ ] Draft: "העתק ערעור" copies text to clipboard.
+- [ ] "\u05d0\u05e9\u05e8 \u05e4\u05e8\u05d8\u05d9\u05dd" blocked if required fields missing/uncertain and unconfirmed.
+- [ ] Draft step: "\u05e6\u05d5\u05e8 \u05e0\u05d5\u05e1\u05d7" calls API and shows loading.
+- [ ] Draft: placeholders highlighted; "\u05e9\u05de\u05d5\u05e8 \u05e9\u05d9\u05e0\u05d5\u05d9\u05d9\u05dd" saves edits.
+- [ ] Draft: "\u05d0\u05e0\u05d9 \u05de\u05d0\u05e9\u05e8 \u05d0\u05ea \u05d4\u05e0\u05d5\u05e1\u05d7" enables send step.
+- [ ] Draft: "\u05d4\u05e2\u05ea\u05e7 \u05e2\u05e8\u05e2\u05d5\u05e8" copies text to clipboard.
 - [ ] Send step: shows autofill instructions; no auto-submit button.
 - [ ] Cancel: requires confirmation dialog (not `window.confirm`).
 
