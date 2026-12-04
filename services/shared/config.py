@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8001/auth/google/callback"
     ANTHROPIC_API_KEY: str = ""
+    ASSISTANT_PROVIDER: str = "disabled"
+    ASSISTANT_TURN_TIMEOUT_SECONDS: float = Field(default=60, gt=0, le=120)
     LANGFUSE_PUBLIC_KEY: str = ""
     LANGFUSE_SECRET_KEY: str = ""
     INTERNAL_API_KEY: str = ""

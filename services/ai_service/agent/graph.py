@@ -113,6 +113,7 @@ def build_llm() -> BaseChatModel:
         api_key=settings.ANTHROPIC_API_KEY,  # type: ignore[arg-type]
         timeout=LLM_TIMEOUT_S,
         max_retries=1,
+        max_tokens=1024,
     )
 
 
