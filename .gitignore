@@ -21,6 +21,7 @@ venv/
 .pytest_cache/
 .coverage
 htmlcov/
+tmp/ocr-test/real_ticket.jpg
 
 # Build artifacts
 dist/
