@@ -34,7 +34,7 @@ No deployment was dispatched.
 | M-060 through M-070 | REVIEW_REQUIRED | Forecast timing corrections and offline tests live on a separate research branch. Existing benchmark reports are historical. Production forecast serving requires explicit approval and adequate real observation history. |
 | M-071 through M-073 | REVIEW_REQUIRED | The real YOLO check passed in CI. Production camera scope stays vehicle-counting only. Continuous occupancy reconciliation and privacy acceptance remain open. |
 | M-074 through M-079 | REVIEW_REQUIRED | JWT signing and startup share a 32-byte production minimum, and known internal-key placeholders are rejected. Roles still resolve from the database. Existing auth, ownership and isolation regressions ran in CI. A complete endpoint authorization matrix, Python dependency audit, retention review and independent application security review remain open. |
-| M-080 through M-089 | IMPLEMENTED_PENDING_INTEGRATION | Existing route policy, query batching and deployment gates are in place. Incremental forecast rebuilds on real data, load measurements, multi-instance limits, backup restores, current cloud cost estimates and infrastructure acceptance remain open. |
+| M-080 through M-089 | IMPLEMENTED_PENDING_INTEGRATION | Existing route policy, query batching and deployment gates are in place. Incremental forecast rebuilds on real data, load measurements, multi-instance limits, backup restores and infrastructure acceptance remain open. AWS Price List access returned an expired-session error, so the architecture options list cost inputs rather than verified totals. [Deployment options](../deployment.md#cloud-options-for-owner-review) |
 | M-090 through M-100 | REVIEW_REQUIRED | Offline checks, baseline CI, selected real dependencies and Chromium fixtures provide regression evidence. Integrated local and live provider journeys are outstanding. No product acceptance score is assigned without those results. |
 
 Booking requests reserve and charge only upon host approval. A driver may
@@ -43,7 +43,9 @@ request without a charge. Instant cancellation marks the mock payment refunded.
 In-use and completed rows remain replayable through their original operation.
 This checkpoint adds no transition into those states. A protected internal sweep
 can expire pending requests whose start time has arrived. Scheduling the sweep is
-an environment decision. The approval path enforces the same deadline.
+an environment decision. The approval path enforces the same deadline. The frontend
+preserves the quote and operation key in the current tab through refresh and can
+explicitly retry an uncertain request after quote expiry.
 
 An exact tariff needs a verified operator identity, authoritative source URL,
 effective date range and supported billing rule. The calculator supports a flat
@@ -73,12 +75,11 @@ database used by the running services must be separate.
 
 ## Verification summary
 
-- Local Chromium passed 26 checks, including 11 authenticated journeys with
+- Local Chromium passed 27 checks, including 12 authenticated journeys with
   intercepted API responses. The API fixture suite also runs in the integration
   workflow. Authenticated real-backend browser journeys are still queued.
-- Frontend lint, 187 Vitest tests across 32 files, TypeScript and the production
-  build passed with the new dependency pins. Initial application JavaScript was
-  467.21 kB before compression on the local build.
+- Frontend lint, 189 Vitest tests across 32 files, TypeScript and the production
+  build passed with the new dependency pins.
 - The npm production audit returned zero advisories. The full dependency tree
   still reported seven moderate and two low findings. An audit is evidence for
   the known advisories returned by the registry on this date.

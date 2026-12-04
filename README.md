@@ -39,8 +39,9 @@ remaining acceptance work.
 Host-approved requests, historical forecasts, assistant inference and external
 ticket extraction require explicit configuration. The example environment keeps
 these gates closed. For an approved disposable acceptance stack, enable
-`MARKETPLACE_REQUEST_BOOKING_ENABLED` only when running the host flow. Paid
-inference requires the corresponding assistant or extraction provider opt-in.
+`MARKETPLACE_REQUEST_BOOKING_ENABLED` only when running the host flow. Set
+`VITE_REQUEST_BOOKING_ENABLED=true` on the frontend dev server or build to expose
+the request option in that stack. Paid inference requires the corresponding assistant or extraction provider opt-in.
 
 ## Gate camera demo (cv-edge-service)
 
