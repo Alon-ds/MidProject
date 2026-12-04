@@ -54,8 +54,9 @@ class TestPolicies:
     def test_search_not_financial(self):
         assert not is_financial("search_parking")
 
-    def test_cancel_is_destructive(self):
-        assert is_destructive("cancel_booking")
+    def test_cancel_policy_is_destructive(self):
+        policy = POLICIES[ActionType.CANCEL_BOOKING]
+        assert policy.is_destructive
 
     def test_search_not_destructive(self):
         assert not is_destructive("search_parking")
