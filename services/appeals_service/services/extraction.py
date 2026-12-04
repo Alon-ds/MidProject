@@ -236,14 +236,12 @@ def get_extractor() -> Extractor:
             _extractor = BedrockExtractor()
             logger.info("Extraction provider: bedrock (model=%s)", settings.BEDROCK_MODEL)
         elif provider == "":
-            if settings.ANTHROPIC_API_KEY.strip():
-                _extractor = AnthropicExtractor()
-                logger.info(
-                    "Extraction provider: anthropic (auto, model=%s)", settings.ANTHROPIC_MODEL
-                )
-            else:
-                _extractor = BedrockExtractor()
-                logger.info("Extraction provider: bedrock (auto, model=%s)", settings.BEDROCK_MODEL)
+            logger.warning(
+                "APPEALS_EXTRACTION_PROVIDER is not set; defaulting to bedrock. "
+                "Set it explicitly to 'anthropic' or 'bedrock' to avoid unintended paid calls."
+            )
+            _extractor = BedrockExtractor()
+            logger.info("Extraction provider: bedrock (auto, model=%s)", settings.BEDROCK_MODEL)
         else:
             raise RuntimeError(
                 f"Unknown APPEALS_EXTRACTION_PROVIDER={provider!r}; use 'anthropic' or 'bedrock'"
