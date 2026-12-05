@@ -3,20 +3,25 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { he } from "../i18n/he";
-import type { Lot, Routine } from "../types";
+import type { RecommendedLot } from "../api/services";
+import type { Routine } from "../types";
 import { SearchPage } from "./SearchPage";
 
 const listRoutines = vi.fn();
-const lotsSearch = vi.fn();
+const searchV2Spy = vi.fn();
 const searchListings = vi.fn();
 const drivingEta = vi.fn();
+
 vi.mock("../api/services", () => ({
   routinesApi: {
     list: () => listRoutines(),
     create: vi.fn(),
     remove: vi.fn(),
   },
-  lotsApi: { search: (p: unknown) => lotsSearch(p), drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at) },
+  lotsApi: {
+    searchV2: (p: unknown) => searchV2Spy(p),
+    drivingEta: (o: unknown, d: unknown, at: string) => drivingEta(o, d, at),
+  },
   marketplaceApi: { searchListings: (p: unknown) => searchListings(p) },
 }));
 vi.mock("../components/Map", () => ({
@@ -27,7 +32,7 @@ vi.mock("../components/Map", () => ({
 const routine: Routine = {
   id: "r1",
   user_id: "u1",
-  label: "\u05e2\u05d1\u05d5\u05d3\u05d4",
+  label: "עבודה",
   destination_lat: 32.0853,
   destination_lon: 34.7818,
   day_of_week: 0, // Sunday
@@ -35,12 +40,66 @@ const routine: Routine = {
   city: "tel_aviv",
 };
 
+/** Build a minimal RecommendedLot for use in mock returns. */
+function makeRecommendedLot(id: string, overrides: Partial<RecommendedLot> = {}): RecommendedLot {
+  return {
+    lot_id: id,
+    name: `Lot ${id}`,
+    lat: 32.07,
+    lon: 34.77,
+    address: null,
+    parking_arrival_at: null,
+    destination_arrival_at: null,
+    driving: { duration_seconds: null, status: "unavailable", provider: null },
+    walking: { duration_seconds: null, status: "unavailable", provider: null },
+    price: {
+      total_agorot: null,
+      status: "unavailable",
+      billed_hours: null,
+      capped_by_daily_maximum: false,
+      unavailable_reason: "not verified",
+    },
+    availability: {
+      tier: "AVAILABLE",
+      source: "live",
+      is_stale: false,
+      freshness_minutes: 5,
+      confidence: 1,
+    },
+    distance_m: 500,
+    ranking: {
+      score: 0.8,
+      availability_score: 0.9,
+      price_score: 0.5,
+      drive_score: 0.5,
+      walk_score: 0.5,
+      distance_score: 0.9,
+      reasons: [],
+      missing: [],
+      limitations: [],
+    },
+    ...overrides,
+  };
+}
+
+function makeV2Response(recommendations: RecommendedLot[] = []) {
+  return {
+    recommendations,
+    total_candidates: recommendations.length,
+    shortlisted: recommendations.length,
+    routing_active: false,
+    generated_at: new Date().toISOString(),
+    constraint_messages: [],
+    degradation_messages: [],
+  };
+}
+
 describe("SearchPage proactive suggestion", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-29T06:00:00Z")); // Sunday 08:00 Jerusalem
     listRoutines.mockReset().mockResolvedValue([routine]);
-    lotsSearch.mockReset().mockResolvedValue({ lots: [], partial_error: null });
+    searchV2Spy.mockReset().mockResolvedValue(makeV2Response());
     searchListings.mockReset().mockResolvedValue([]);
     drivingEta.mockReset().mockResolvedValue({ arrival_at: "2026-11-29T07:15:00Z", duration_seconds: 4500 });
   });
@@ -54,13 +113,12 @@ describe("SearchPage proactive suggestion", () => {
       </MemoryRouter>,
     );
     const card = await screen.findByTestId("suggestion");
-    expect(card).toHaveTextContent("\u05d9\u05d5\u05e6\u05d0 \u05d4\u05d9\u05d5\u05dd \u05d1-08:30 \u05dc\u05e2\u05d1\u05d5\u05d3\u05d4");
+    expect(card).toHaveTextContent("יוצא היום ב-08:30 לעבודה");
     await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
-    await waitFor(() => expect(lotsSearch).toHaveBeenCalledTimes(1));
-    expect(lotsSearch.mock.calls[0][0]).toMatchObject({
-      lat: 32.0853,
-      lon: 34.7818,
-      at: "2026-11-29T06:30:00.000Z",
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledTimes(1));
+    expect(searchV2Spy.mock.calls[0][0]).toMatchObject({
+      destination: { lat: 32.0853, lon: 34.7818 },
+      departure_at: "2026-11-29T06:30:00.000Z",
     });
     expect(searchListings.mock.calls[0][0]).toMatchObject({ start_at: "2026-11-29T06:30:00.000Z" });
   });
@@ -76,7 +134,7 @@ describe("SearchPage proactive suggestion", () => {
     expect(screen.queryByTestId("suggestion")).not.toBeInTheDocument();
   });
 
-  it("passes the chosen start time as `at` on a manual search", async () => {
+  it("passes the departure time as departure_at on a manual search", async () => {
     listRoutines.mockResolvedValue([]);
     const user = userEvent.setup();
     render(
@@ -85,47 +143,39 @@ describe("SearchPage proactive suggestion", () => {
       </MemoryRouter>,
     );
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
-    expect(lotsSearch.mock.calls[0][0].at).toBe("2026-11-29T06:30:00.000Z"); // now + 30 min
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalled());
+    expect(searchV2Spy.mock.calls[0][0].departure_at).toBe("2026-11-29T06:30:00.000Z"); // now + 30 min
   });
 
   it("adjusts exitAt when suggestion arrival would fall after the current exit time", async () => {
-    // departure = 08:30 Jerusalem (now+30min), default exit = 10:30 Jerusalem (now+2.5h)
-    // Routine at 11:00 Jerusalem is later than current exit 10:30 → stale-closure bug would
-    // reject with "exit before arrival"; the fix must bump exit to arrival + 2h.
     listRoutines.mockResolvedValue([{ ...routine, departure_time: "11:00" }]);
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await screen.findByTestId("suggestion");
     await user.click(screen.getByRole("button", { name: he.search.suggestion.action }));
-    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
-    // Arrival is the suggestion time; exit should be arrival + at-least-2h (not the old exitAt).
-    const { at: arrival, end_at: exit } = {
-      at: lotsSearch.mock.calls[0][0].at,
-      end_at: searchListings.mock.calls[0][0].end_at,
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
+    const { departure_at: arrival, exit_at: exit } = searchV2Spy.mock.calls[0][0] as {
+      departure_at: string;
+      exit_at: string;
     };
     expect(arrival).toBe("2026-11-29T09:00:00.000Z"); // 11:00 Jerusalem UTC
     const durationMs = new Date(exit).getTime() - new Date(arrival).getTime();
     expect(durationMs).toBeGreaterThanOrEqual(2 * 3600_000);
-    // No error must be shown.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("does not fire a concurrent search when busy", async () => {
-    let resolveLots!: (v: unknown) => void;
-    lotsSearch.mockReturnValue(new Promise((r) => { resolveLots = r; }));
+    let resolveV2!: (v: unknown) => void;
+    searchV2Spy.mockReturnValue(new Promise((r) => { resolveV2 = r; }));
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
-    // Wait for the suggestion card to appear (routines loaded).
     const card = await screen.findByTestId("suggestion");
     const actionBtn = within(card).getByRole("button", { name: he.search.suggestion.action });
-    // Start a hanging search via the submit button.
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
-    // Clicking the suggestion action while busy must be a no-op (busy guard).
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
     await user.click(actionBtn);
-    expect(lotsSearch).toHaveBeenCalledOnce();
-    resolveLots({ lots: [], partial_error: null });
+    expect(searchV2Spy).toHaveBeenCalledOnce();
+    resolveV2(makeV2Response());
   });
 });
 
@@ -134,52 +184,46 @@ describe("SearchPage redesigned form", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T14:00:00Z"));
     listRoutines.mockReset().mockResolvedValue([]);
-    lotsSearch.mockReset().mockResolvedValue({ lots: [], partial_error: null });
+    searchV2Spy.mockReset().mockResolvedValue(makeV2Response());
     searchListings.mockReset().mockResolvedValue([]);
     drivingEta.mockReset();
   });
   afterEach(() => vi.useRealTimers());
 
-  it("uses the private-car compatibility default for both API calls", async () => {
+  it("passes vehicle_type=car to the marketplace API", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    await waitFor(() => expect(lotsSearch).toHaveBeenCalled());
-    expect(lotsSearch.mock.calls[0][0].vehicle_type).toBe("car");
+    await waitFor(() => expect(searchListings).toHaveBeenCalled());
     expect(searchListings.mock.calls[0][0].vehicle_type).toBe("car");
   });
 
   it("shows error without calling API when exit time is before arrival time", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
-    // Set exit time earlier than the default arrival
     const exitInput = screen.getByLabelText(new RegExp(he.arrivalTime.exit));
     await user.clear(exitInput);
     await user.type(exitInput, "2026-12-02T14:00");
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(he.search.exitTimeBeforeArrival.slice(0, 10)));
-    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchV2Spy).not.toHaveBeenCalled();
   });
 
-  it("limits public lots display to top 3", async () => {
-    const lots: Lot[] = Array.from({ length: 5 }, (_, i) => ({
-      id: `lot${i}`, name: `Lot ${i}`, lat: 32.07, lon: 34.77, city: "tel_aviv",
-      status: "AVAILABLE" as const, source: "live", freshness_minutes: 1,
-      is_stale: false, confidence: 1, distance_m: i * 100, score: 10 - i,
-      tariff_day: null, tariff_night: null,
-    }));
-    lotsSearch.mockResolvedValue({ lots, partial_error: null });
+  it("shows recommended lot cards for V2 public lot results", async () => {
+    const recs = Array.from({ length: 3 }, (_, i) => makeRecommendedLot(`lot${i}`));
+    searchV2Spy.mockResolvedValue(makeV2Response(recs));
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    await waitFor(() => expect(screen.getAllByTestId("lot-card")).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByTestId("recommended-lot-card")).toHaveLength(3));
   });
+
   it("does not render or warn about private listings when searching public parking", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("radio", { name: he.parkingKind.public }));
     await user.click(screen.getByRole("button", { name: he.search.submit }));
-    await waitFor(() => expect(lotsSearch).toHaveBeenCalledOnce());
+    await waitFor(() => expect(searchV2Spy).toHaveBeenCalledOnce());
     expect(searchListings).not.toHaveBeenCalled();
     expect(screen.queryByText(he.search.listingsHeading)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -191,7 +235,7 @@ describe("SearchPage redesigned form", () => {
     await user.click(screen.getByRole("radio", { name: he.parkingKind.private }));
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     await waitFor(() => expect(searchListings).toHaveBeenCalledOnce());
-    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchV2Spy).not.toHaveBeenCalled();
     expect(screen.queryByText(he.search.topLotsHeading)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -214,13 +258,13 @@ describe("SearchPage redesigned form", () => {
     fireEvent.change(screen.getByPlaceholderText(he.search.addressPlaceholder), { target: { value: "unknown destination" } });
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(screen.getByRole("alert")).toHaveTextContent(he.search.chooseSuggestedDestination);
-    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchV2Spy).not.toHaveBeenCalled();
     expect(searchListings).not.toHaveBeenCalled();
   });
 
   it.each(["public", "private"] as const)("reports total failure when the only requested source fails: %s", async (kind) => {
     const user = userEvent.setup();
-    lotsSearch.mockRejectedValue(new Error("offline"));
+    searchV2Spy.mockRejectedValue(new Error("offline"));
     searchListings.mockRejectedValue(new Error("offline"));
     render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await user.click(screen.getByRole("radio", { name: he.parkingKind[kind] }));
@@ -234,7 +278,7 @@ describe("SearchPage redesigned form", () => {
     fireEvent.change(screen.getByLabelText(he.arrivalTime.arrival), { target: { value: "" } });
     await user.click(screen.getByRole("button", { name: he.search.submit }));
     expect(await screen.findByRole("alert")).toHaveTextContent(he.search.invalidRange);
-    expect(lotsSearch).not.toHaveBeenCalled();
+    expect(searchV2Spy).not.toHaveBeenCalled();
     expect(searchListings).not.toHaveBeenCalled();
   });
 
