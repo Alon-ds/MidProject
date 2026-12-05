@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   /* Light mode design tokens — clean white, blue primary */
   --bg: #FFFFFF;
   --bg-secondary: #F8FAFC;
