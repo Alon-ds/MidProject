@@ -5,7 +5,7 @@ from services.public_lots_service.services.pricing import (
 
 
 def test_missing_hourly_tariff_is_unavailable_not_free() -> None:
-    quote = calculate_price(duration_minutes=60, tariff=Tariff(hourly_agorot=None))
+    quote = calculate_price(duration_minutes=60, tariff=Tariff(hourly_agorot=None, verified=True))
 
     assert quote.status == "unavailable"
     assert quote.total_agorot is None
@@ -13,7 +13,7 @@ def test_missing_hourly_tariff_is_unavailable_not_free() -> None:
 
 
 def test_duration_rounds_up_to_a_billed_hour() -> None:
-    quote = calculate_price(duration_minutes=61, tariff=Tariff(hourly_agorot=600))
+    quote = calculate_price(duration_minutes=61, tariff=Tariff(hourly_agorot=600, verified=True))
 
     assert quote.status == "exact"
     assert quote.total_agorot == 1200
@@ -23,7 +23,7 @@ def test_duration_rounds_up_to_a_billed_hour() -> None:
 def test_daily_maximum_caps_the_verified_hourly_total() -> None:
     quote = calculate_price(
         duration_minutes=8 * 60,
-        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000),
+        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000, verified=True),
     )
 
     assert quote.total_agorot == 3000

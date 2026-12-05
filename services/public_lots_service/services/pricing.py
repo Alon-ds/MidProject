@@ -11,7 +11,8 @@ class Tariff:
 
     hourly_agorot: int | None
     daily_max_agorot: int | None = None
-    verified: bool = True
+    # Raw GIS tariffs are not provenance-verified by default.
+    verified: bool = False
 
 
 @dataclass(frozen=True)

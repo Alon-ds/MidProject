@@ -52,6 +52,10 @@ async def test_authenticated_route_endpoint_uses_aws(
 ) -> None:
     client = RoutesClient()
     monkeypatch.setattr(
+        "services.public_lots_service.routes.navigation.settings.SEARCH_V2_ROUTING_ENABLED",
+        True,
+    )
+    monkeypatch.setattr(
         "services.public_lots_service.routes.navigation.boto3.client",
         lambda *args, **kwargs: client,
     )
@@ -74,3 +78,23 @@ async def test_authenticated_route_endpoint_uses_aws(
     assert response.status_code == 200
     assert response.json()["arrival_at"] == "2026-12-02T16:31:00Z"
     assert response.json()["source"] == "amazon_location_routes"
+
+
+@pytest.mark.asyncio
+async def test_authenticated_route_endpoint_is_disabled_by_server_policy() -> None:
+    app.dependency_overrides[get_current_user] = lambda: object()
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as authed_client:
+            response = await authed_client.post(
+                "/v1/navigation/driving-eta",
+                json={
+                    "origin": {"lat": 31.9, "lon": 34.8},
+                    "destination": {"lat": 32.1, "lon": 34.8},
+                },
+            )
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "ROUTES_DISABLED"
