@@ -4,7 +4,7 @@ import pytest
 
 from services.shared.config import DEV_JWT_SECRET, Settings, check_production_settings
 
-_GOOD = {"ENV": "prod", "JWT_SECRET": "a-long-random-secret", "INTERNAL_API_KEY": "k"}
+_GOOD = {"ENV": "prod", "JWT_SECRET": "a" * 64, "INTERNAL_API_KEY": "k"}
 
 
 def _s(**over: str) -> Settings:
@@ -19,7 +19,7 @@ def test_prod_with_real_secrets_ok() -> None:
     check_production_settings(_s())
 
 
-@pytest.mark.parametrize("secret", ["", DEV_JWT_SECRET])
+@pytest.mark.parametrize("secret", ["", DEV_JWT_SECRET, "short-secret", "x" * 31])
 def test_prod_rejects_unsafe_jwt_secret(secret: str) -> None:
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
         check_production_settings(_s(JWT_SECRET=secret))

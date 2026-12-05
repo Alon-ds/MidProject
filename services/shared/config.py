@@ -2,6 +2,12 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-change-me"
+MIN_JWT_SECRET_LENGTH = 32  # HS256 key; deploy/env.example generates 64 hex chars
+
+
+def is_unsafe_jwt_secret(secret: str) -> bool:
+    """True for an empty, default or too-short signing secret (never acceptable outside dev)."""
+    return secret == DEV_JWT_SECRET or len(secret) < MIN_JWT_SECRET_LENGTH
 
 
 class Settings(BaseSettings):
@@ -56,9 +62,10 @@ def check_production_settings(s: Settings | None = None) -> None:
     s = s or settings
     if s.ENV == "dev":
         return
-    if s.JWT_SECRET in ("", DEV_JWT_SECRET):
+    if is_unsafe_jwt_secret(s.JWT_SECRET):
         raise RuntimeError(
-            "JWT_SECRET must be set to a non-default value when ENV != 'dev'" + _DEV_HINT
+            "JWT_SECRET must be a non-default value of at least "
+            f"{MIN_JWT_SECRET_LENGTH} characters when ENV != 'dev'" + _DEV_HINT
         )
     if not s.INTERNAL_API_KEY:
         raise RuntimeError("INTERNAL_API_KEY must be set when ENV != 'dev'" + _DEV_HINT)
