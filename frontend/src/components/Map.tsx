@@ -111,7 +111,7 @@ export function Map({
         <CircleMarker
           center={[pendingPin.lat, pendingPin.lon]}
           radius={12}
-          pathOptions={{ color: "#0f766e", weight: 3, dashArray: "4 4", fillOpacity: 0.15 }}
+          pathOptions={{ color: "#2563eb", weight: 3, dashArray: "4 4", fillOpacity: 0.15 }}
         />
       )}
       {markers.map((m) => (

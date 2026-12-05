@@ -1,14 +1,16 @@
 :root {
-  /* Approved design tokens — primary teal, warm white surfaces */
-  --bg: #F5F7F8;
+  color-scheme: light;
+  /* Light mode design tokens — clean white, blue primary */
+  --bg: #FFFFFF;
+  --bg-secondary: #F8FAFC;
   --card: #FFFFFF;
-  --text: #17232D;
-  --muted: #526372;
-  --border: #D7E0E5;
-  --primary: #0F766E;
-  --primary-hover: #115E59;
-  --primary-soft: #E6F5F2;
-  --focus: #1D4ED8;
+  --text: #0F172A;
+  --muted: #64748B;
+  --border: #E2E8F0;
+  --primary: #2563EB;
+  --primary-hover: #1D4ED8;
+  --primary-soft: #EFF6FF;
+  --focus: #2563EB;
   --green: #166534;
   --green-soft: #DCFCE7;
   --yellow: #92400E;
@@ -16,8 +18,8 @@
   --red: #B91C1C;
   --red-soft: #FEE2E2;
   --grey: #475569;
-  --grey-soft: #E2E8F0;
-  --blue: #1D4ED8;
+  --grey-soft: #F1F5F9;
+  --blue: #2563EB;
   --blue-soft: #DBEAFE;
   /* Typography scale */
   --text-page: 1.75rem;    /* 28px */
@@ -32,7 +34,7 @@
   --radius-dialog: 20px;
 }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, Arial, sans-serif; background: var(--bg); color: var(--text); direction: rtl; line-height: 1.5; font-size: var(--text-body); }
+body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); direction: rtl; line-height: 1.5; font-size: var(--text-body); -webkit-font-smoothing: antialiased; }
 h1 { font-size: var(--text-page); margin: 0 0 .5rem; font-weight: 700; }
 h2 { font-size: var(--text-section); margin: 1rem 0 .5rem; font-weight: 600; }
 h3 { font-size: var(--text-card); margin: 0; font-weight: 600; }
@@ -41,7 +43,7 @@ a { color: var(--primary); }
 /* Shell and navigation */
 .topbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem;
-  padding: .75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--border);
+  padding: .75rem 1.5rem; background: var(--bg); border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 100;
 }
 .brand { font-weight: 700; color: var(--primary); font-size: 1.1rem; letter-spacing: -.01em; }
@@ -71,7 +73,7 @@ a { color: var(--primary); }
 .card {
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--radius-card); padding: 1rem 1.25rem;
-  box-shadow: 0 1px 3px rgba(0,0,0,.04);
+  box-shadow: 0 1px 2px rgba(0,0,0,.03), 0 1px 3px rgba(0,0,0,.02);
 }
 .card.selected { outline: 3px solid var(--primary); outline-offset: 1px; }
 .card-head { display: flex; justify-content: space-between; gap: .5rem; align-items: start; margin-bottom: .5rem; }
@@ -176,7 +178,7 @@ button.secondary:disabled:hover { background: #fff; }
 .chat { display: flex; flex-direction: column; gap: .6rem; }
 .chat-log {
   min-height: 320px; max-height: 60vh; overflow-y: auto;
-  background: var(--card); border: 1px solid var(--border);
+  background: var(--bg-secondary); border: 1px solid var(--border);
   border-radius: var(--radius-card); padding: .8rem;
   display: flex; flex-direction: column; gap: .6rem;
 }
@@ -213,34 +215,6 @@ button.secondary:disabled:hover { background: #fff; }
   .row { flex-direction: column; }
 }
 
-/* Dark mode */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0F1419;
-    --card: #1A2332;
-    --text: #E8EAED;
-    --muted: #9AA5B4;
-    --border: #2D3B4D;
-    --primary: #2DD4BF;
-    --primary-hover: #5EEAD4;
-    --primary-soft: #0D3D38;
-    --focus: #60A5FA;
-    --green: #4ADE80;
-    --green-soft: #052E16;
-    --yellow: #FBBF24;
-    --yellow-soft: #422006;
-    --red: #F87171;
-    --red-soft: #450A0A;
-    --grey: #94A3B8;
-    --grey-soft: #1E293B;
-    --blue: #60A5FA;
-    --blue-soft: #172554;
-  }
-  input, select, textarea { background: #0F1419; color: var(--text); }
-  button.secondary, .btn.secondary { background: var(--card); }
-  button.danger { background: var(--card); }
-  button.secondary:disabled:hover { background: var(--card); }
-}
 
 /* Appeals: Hebrew body text in textareas, not the browser monospace default */
 textarea.letter { font-family: inherit; line-height: 1.6; text-align: right; }
