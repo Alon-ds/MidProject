@@ -61,6 +61,7 @@ services:
     environment:
       ENV: dev  # local compose only; production is deployed via systemd (deploy/env.example)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/just4park
+      MARKETPLACE_REQUEST_BOOKING_ENABLED: "true"
     ports:
       - "8003:8003"
     depends_on:
