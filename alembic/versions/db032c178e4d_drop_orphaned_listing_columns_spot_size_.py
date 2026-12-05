@@ -8,8 +8,6 @@ Create Date: 2026-12-04 23:11:33.665559
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
-
 from alembic import op
 
 revision: str = "db032c178e4d"
@@ -19,10 +17,13 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.drop_column("listings", "spot_size")
-    op.drop_column("listings", "address")
+    # These columns were present only in an abandoned branch of the initial
+    # marketplace schema. Keep the cleanup safe for databases created from
+    # either schema variant.
+    op.execute("ALTER TABLE listings DROP COLUMN IF EXISTS spot_size")
+    op.execute("ALTER TABLE listings DROP COLUMN IF EXISTS address")
 
 
 def downgrade() -> None:
-    op.add_column("listings", sa.Column("address", sa.TEXT(), nullable=True))
-    op.add_column("listings", sa.Column("spot_size", sa.VARCHAR(), nullable=True))
+    op.execute("ALTER TABLE listings ADD COLUMN IF NOT EXISTS address TEXT")
+    op.execute("ALTER TABLE listings ADD COLUMN IF NOT EXISTS spot_size VARCHAR")
