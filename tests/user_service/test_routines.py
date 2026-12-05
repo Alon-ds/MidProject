@@ -169,3 +169,29 @@ async def test_update_routine_enables_disabled(
     )
     assert resp.status_code == 200
     assert resp.json()["enabled"] is True
+
+
+async def test_legacy_update_preserves_routine_v2_fields(
+    authed_client: httpx.AsyncClient, routine_of_a: Routine
+) -> None:
+    await authed_client.put(
+        f"/v1/routines/{routine_of_a.id}",
+        json={**PAYLOAD, "origin_lat": 32.07, "origin_lon": 34.77, "max_budget_agorot": 5000},
+    )
+    resp = await authed_client.put(
+        f"/v1/routines/{routine_of_a.id}",
+        json={**PAYLOAD, "departure_time": "09:15"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["origin_lat"] == 32.07
+    assert resp.json()["max_budget_agorot"] == 5000
+
+
+async def test_partial_origin_is_rejected(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/routines", json={**PAYLOAD, "origin_lat": 32.07})
+    assert resp.status_code == 422
+
+
+async def test_radius_matches_search_limit(authed_client: httpx.AsyncClient) -> None:
+    resp = await authed_client.post("/v1/routines", json={**PAYLOAD, "radius_m": 5001})
+    assert resp.status_code == 422

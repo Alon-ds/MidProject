@@ -36,14 +36,21 @@ def _apply(r: Routine, data: RoutineCreate) -> None:
     r.day_of_week = data.day_of_week
     r.hour = int(data.departure_time[:2])
     r.minute = int(data.departure_time[3:])
-    r.enabled = data.enabled
-    r.origin_lat = data.origin_lat
-    r.origin_lon = data.origin_lon
-    r.days_of_week = data.days_of_week
-    r.duration_minutes = data.duration_minutes
-    r.max_budget_agorot = data.max_budget_agorot
-    r.radius_m = data.radius_m
-    r.parking_kind = data.parking_kind
+    if "enabled" in data.model_fields_set:
+        r.enabled = data.enabled
+    if "origin_lat" in data.model_fields_set or "origin_lon" in data.model_fields_set:
+        r.origin_lat = data.origin_lat
+        r.origin_lon = data.origin_lon
+    if "days_of_week" in data.model_fields_set:
+        r.days_of_week = data.days_of_week
+    if "duration_minutes" in data.model_fields_set:
+        r.duration_minutes = data.duration_minutes
+    if "max_budget_agorot" in data.model_fields_set:
+        r.max_budget_agorot = data.max_budget_agorot
+    if "radius_m" in data.model_fields_set:
+        r.radius_m = data.radius_m
+    if "parking_kind" in data.model_fields_set:
+        r.parking_kind = data.parking_kind
 
 
 async def _owned(session: AsyncSession, user: User, routine_id: uuid.UUID) -> Routine:
