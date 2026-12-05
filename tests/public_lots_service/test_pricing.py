@@ -3,6 +3,14 @@ from services.public_lots_service.services.pricing import (
     calculate_price,
 )
 
+VERIFIED = dict(
+    verified=True,
+    source="test-source",
+    currency="ILS",
+    billing_unit="hour",
+    billing_increment_minutes=60,
+)
+
 
 def test_missing_hourly_tariff_is_unavailable_not_free() -> None:
     quote = calculate_price(duration_minutes=60, tariff=Tariff(hourly_agorot=None))
@@ -13,7 +21,7 @@ def test_missing_hourly_tariff_is_unavailable_not_free() -> None:
 
 
 def test_duration_rounds_up_to_a_billed_hour() -> None:
-    quote = calculate_price(duration_minutes=61, tariff=Tariff(hourly_agorot=600))
+    quote = calculate_price(duration_minutes=61, tariff=Tariff(hourly_agorot=600, **VERIFIED))
 
     assert quote.status == "exact"
     assert quote.total_agorot == 1200
@@ -23,7 +31,7 @@ def test_duration_rounds_up_to_a_billed_hour() -> None:
 def test_daily_maximum_caps_the_verified_hourly_total() -> None:
     quote = calculate_price(
         duration_minutes=8 * 60,
-        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000),
+        tariff=Tariff(hourly_agorot=700, daily_max_agorot=3000, **VERIFIED),
     )
 
     assert quote.total_agorot == 3000

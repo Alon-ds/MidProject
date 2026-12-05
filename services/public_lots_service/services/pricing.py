@@ -7,11 +7,15 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Tariff:
-    """A verified hourly tariff in agorot and an optional daily maximum."""
+    """A tariff with explicit provenance and billing semantics."""
 
     hourly_agorot: int | None
     daily_max_agorot: int | None = None
-    verified: bool = True
+    verified: bool = False
+    source: str | None = None
+    currency: str | None = None
+    billing_unit: str | None = None
+    billing_increment_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -27,10 +31,10 @@ def calculate_price(*, duration_minutes: int, tariff: Tariff) -> PriceCalculatio
     """Calculate a conservative estimate; unknown tariffs never become free."""
     if duration_minutes <= 0:
         return PriceCalculation("unavailable", None, 0, False, "duration must be positive")
-    if not tariff.verified:
-        return PriceCalculation("unavailable", None, 0, False, "tariff provenance is not verified")
     if tariff.hourly_agorot is None or tariff.hourly_agorot < 0:
         return PriceCalculation("unavailable", None, 0, False, "hourly tariff is unavailable")
+    if not tariff.verified or not _has_exact_evidence(tariff):
+        return PriceCalculation("unavailable", None, 0, False, "tariff provenance is not verified")
     if tariff.daily_max_agorot is not None and tariff.daily_max_agorot < 0:
         return PriceCalculation("unavailable", None, 0, False, "daily maximum is invalid")
 
@@ -42,3 +46,12 @@ def calculate_price(*, duration_minutes: int, tariff: Tariff) -> PriceCalculatio
         total = tariff.daily_max_agorot
         capped = True
     return PriceCalculation("exact", total, billed_hours, capped)
+
+
+def _has_exact_evidence(tariff: Tariff) -> bool:
+    return (
+        bool(tariff.source)
+        and tariff.currency == "ILS"
+        and tariff.billing_unit == "hour"
+        and tariff.billing_increment_minutes == 60
+    )
